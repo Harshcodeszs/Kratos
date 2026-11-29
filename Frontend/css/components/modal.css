@@ -1,0 +1,2 @@
+.modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.62);display:grid;place-items:center;z-index:50}
+.modal{background:var(--card);border:1px solid #3A3A3D;border-radius:var(--radius-card);padding:28px;width:min(560px,92vw)}

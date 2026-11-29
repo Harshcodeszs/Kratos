@@ -1,0 +1,65 @@
+/* ===== Auth layout (login, signup, forgot password) =====
+   Left: rounded media panel (video + red gradient fallback). Right: form column. */
+.auth{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);min-height:100vh;padding:24px;gap:24px;background:var(--bg)}
+
+.auth--black{background:#000}
+
+/* media panel */
+.auth__panel{
+  position:sticky;top:24px;align-self:start;
+  height:calc(100vh - 48px);min-height:640px;
+  display:flex;flex-direction:column;align-items:center;justify-content:space-between;
+  padding:32px 40px 44px;border-radius:var(--radius-card);overflow:hidden;isolation:isolate;
+  /* neutral dark base: nothing red can leak around the rounded edge while the video loads or plays */
+  background:#0B0B0C;
+  /* keeps the video perfectly clipped to the rounded corners (no hairline seams) */
+  transform:translateZ(0);
+}
+/* red gradient only when the video files are missing or fail to load (class set by auth-form.js) */
+.auth__panel.is-fallback{background:linear-gradient(180deg,#EE4A52 0%,#A8202A 40%,#5E0F14 80%,#2A0709 100%)}
+.auth__video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2;display:block}
+.auth__video[hidden]{display:none}
+/* legibility scrim: soft at the top for the wordmark, heavy at the bottom for the copy */
+.auth__panel::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:linear-gradient(to bottom,rgba(0,0,0,.38) 0%,rgba(0,0,0,0) 24%,rgba(0,0,0,.45) 58%,rgba(0,0,0,.9) 100%)}
+
+/* brand variant (forgot password): red gradient panel with the logo lockup, no video */
+.auth__panel--brand{justify-content:flex-end;
+  background:
+    radial-gradient(ellipse 85% 38% at 50% 0%,rgba(255,123,123,.85) 0%,rgba(213,87,94,.55) 35%,rgba(182,42,45,0) 100%),
+    linear-gradient(180deg,#EE4A52 0%,#A8202A 40%,#5E0F14 80%,#2A0709 100%)}
+/* light blade running bottom-left to top-right (percent based, so it scales with the panel) */
+.auth__panel--brand::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:linear-gradient(to top right,rgba(255,255,255,0) 0%,rgba(255,255,255,.34) 55%,rgba(255,255,255,.5) 100%);
+  clip-path:polygon(8% 98%,96% 9%,97.5% 14%,13% 99.5%);filter:blur(1.2px)}
+.auth__mark{display:flex;flex-direction:column;align-items:center;margin-bottom:56px}
+.auth__mark img{width:120px;height:auto;display:block}
+.auth__mark-name{margin-top:6px;font-size:28px;font-weight:700;letter-spacing:.14em;color:#fff}
+.auth__mark-sub{margin-top:4px;font-size:12px;letter-spacing:.42em;color:#F3CFCF;padding-left:.42em}
+
+.auth__brand{font-size:15px;font-weight:700;letter-spacing:.22em;color:#fff;text-shadow:0 1px 10px rgba(0,0,0,.4)}
+.auth__intro{width:100%;display:flex;flex-direction:column;align-items:center;text-align:center}
+.auth__headline{font-size:clamp(26px,2.4vw,34px);font-weight:600;line-height:1.2;color:#fff}
+.auth__sub{margin-top:10px;font-size:15px;color:#F3CFCF}
+
+.auth__steps{list-style:none;margin:28px 0 0;padding:0;display:grid;gap:10px;width:min(340px,100%)}
+.auth__step{display:flex;align-items:center;gap:14px;height:48px;padding:0 14px;border-radius:10px;
+  background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.16);font-size:15px;color:#fff;text-align:left}
+.auth__step-num{flex:none;width:20px;height:20px;border-radius:50%;background:#4A4A4C;
+  display:grid;place-items:center;font-size:12px;line-height:1;color:#fff}
+.auth__step[aria-current="step"]{background:#fff;border-color:transparent;color:#111}
+.auth__step[aria-current="step"] .auth__step-num{background:#000}
+
+/* form column */
+.auth__form{display:flex;align-items:center;justify-content:center;padding:24px 0}
+.auth__card{width:100%;max-width:380px}
+
+@media (max-width:900px){
+  .auth{grid-template-columns:1fr;padding:16px;gap:16px}
+  .auth__panel{position:relative;top:auto;height:auto;min-height:220px;padding:24px 24px 28px}
+  .auth__sub,.auth__steps{display:none}
+  .auth__intro{margin-top:56px}
+  .auth__form{padding:8px 0 24px}
+  .auth__mark{margin-bottom:0}
+  .auth__panel--brand{min-height:260px}
+}

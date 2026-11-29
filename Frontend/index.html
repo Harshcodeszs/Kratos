@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kratos Athleta · Your next chapter starts here</title>
+  <meta name="description" content="Personal fitness guidance for beginners: nutrition targets, AI workout plans and flexible scheduling.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Serif+Display&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/main.css">
+  <link rel="stylesheet" href="css/pages/landing.css">
+</head>
+<body class="landing">
+
+  <!-- NAV -->
+  <header class="lp-nav">
+    <a class="lp-brand" href="#top" aria-label="Kratos Athleta home">
+      <img src="assets/images/kratos-k-logo.png" alt="" height="24">
+      <span>KRATOS ATHLETA</span>
+    </a>
+    <nav class="lp-nav__links" aria-label="Main">
+      <a href="#features">How it works</a>
+      <a class="lp-nav__login" href="pages/auth/login.html">Log in</a>
+      <a class="lp-btn lp-btn--red" href="pages/auth/signup.html">Sign Up</a>
+    </nav>
+  </header>
+
+  <main id="top">
+
+    <!-- HERO -->
+    <section class="lp-hero">
+      <div class="lp-hero__ring" aria-hidden="true"></div>
+      <h1 class="lp-hero__left">YOUR NEXT<br>CHAPTER</h1>
+      <div class="lp-hero__band">
+        <div class="lp-hero__right">
+          <p class="lp-hero__big">STARTS HERE.</p>
+          <p class="lp-hero__sub">No experience needed. No perfect starting point.</p>
+        </div>
+      </div>
+      <!-- Statue image: assets/images/landing page.png (rename to statue.png later and update this path) -->
+      <div class="lp-hero__statue">
+        <img src="assets/images/landingpage.png" alt="Statue of a figure raising a hammer">
+        <img class="lp-hero__shade" src="assets/images/landing%20page.png" alt="" aria-hidden="true">
+      </div>
+      <div class="lp-hero__cta">
+        <a class="lp-btn lp-btn--red lp-btn--lg" href="pages/auth/signup.html">Get Started</a>
+        <a class="lp-btn lp-btn--dark lp-btn--lg" href="#features">Explore</a>
+      </div>
+    </section>
+
+    <!-- FEATURES -->
+    <section class="lp-features" id="features">
+      <h2 class="lp-display lp-features__title">KRATOS FEATURES</h2>
+
+      <div class="lp-marquee" aria-hidden="true">
+        <div class="lp-marquee__track">
+          <div class="lp-marquee__group">
+            <span>PROGRESS</span><span>CONSISTENCY</span><span>SACRIFICE</span><span>HARDWORK</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Video file names live in assets/videos/web/. Change the data-video value to swap a clip. -->
+      <div class="lp-carousel" id="carousel" tabindex="0" role="region" aria-roledescription="carousel" aria-label="Kratos features">
+        <article class="lp-card" data-video="nutriton">
+          <video muted loop autoplay playsinline preload="auto">
+            <source src="assets/videos/web/nutriton.webm" type="video/webm">
+            <source src="assets/videos/web/nutriton.mp4" type="video/mp4">
+          </video>
+          <div class="lp-card__text">
+            <h3>Smart Nutrition</h3>
+            <p>Get personalized daily calorie and macronutrient targets based on your profile and fitness goals.</p>
+          </div>
+        </article>
+
+        <article class="lp-card" data-video="148196-793717922">
+          <video muted loop autoplay playsinline preload="auto">
+            <source src="assets/videos/web/148196-793717922.webm" type="video/webm">
+            <source src="assets/videos/web/148196-793717922.mp4" type="video/mp4">
+          </video>
+          <div class="lp-card__text">
+            <h3>AI Workout Plans</h3>
+            <p>Get customized workout routines with exercises, sets, reps, and beginner-friendly instructions.</p>
+          </div>
+        </article>
+
+        <article class="lp-card" data-video="scheduling">
+          <video muted loop autoplay playsinline preload="auto">
+            <source src="assets/videos/web/scheduling.webm" type="video/webm">
+            <source src="assets/videos/web/scheduling.mp4" type="video/mp4">
+          </video>
+          <div class="lp-card__text">
+            <h3>Flexible Scheduling</h3>
+            <p>Organize workout days and rest days around your available time.</p>
+          </div>
+        </article>
+
+        <article class="lp-card" data-video="community">
+          <video muted loop autoplay playsinline preload="auto">
+            <source src="assets/videos/web/community.webm" type="video/webm">
+            <source src="assets/videos/web/community.mp4" type="video/mp4">
+          </video>
+          <div class="lp-card__text">
+            <h3>Fitness Community</h3>
+            <p>Share your progress, interact with other members, and stay motivated.</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- STORY -->
+    <section class="lp-story">
+      <h2 class="lp-display lp-story__title">EVERY JOURNEY HAS A STORY.</h2>
+
+      <div class="lp-story__grid">
+        <div class="lp-story__card">
+          <h3>YOUR FITNESS, IN THE FEED.</h3>
+          <ol>
+            <li><strong>1. Share Your Progress</strong><p>Post workout photos, achievements, and fitness milestones.</p></li>
+            <li><strong>2. Discover Others</strong><p>Explore community posts and follow other fitness journeys.</p></li>
+            <li><strong>3. Stay Inspired</strong><p>Like, comment, and celebrate progress together.</p></li>
+          </ol>
+        </div>
+        <div class="lp-story__video">
+          <video muted loop autoplay playsinline preload="auto">
+            <source src="assets/videos/web/scrolling.webm" type="video/webm">
+            <source src="assets/videos/web/scrolling.mp4" type="video/mp4">
+          </video>
+        </div>
+      </div>
+
+      <div class="lp-cta">
+        <h3>Start where you are.</h3>
+        <p>Your first step doesn’t have to be a big one.</p>
+        <a class="lp-btn lp-btn--red" href="pages/auth/signup.html">Get started</a>
+      </div>
+    </section>
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="lp-footer">
+    <div class="lp-footer__row">
+      <a class="lp-brand" href="#top"><img src="assets/images/kratos-k-logo.png" alt="" height="22"><span>KRATOS ATHLETA</span></a>
+      <nav class="lp-footer__links" aria-label="Footer">
+        <a href="#">Privacy</a><a href="#">Terms</a><a href="#">Contact</a>
+      </nav>
+    </div>
+    <div class="lp-footer__row lp-footer__row--small">
+      <span>© 2026 KRATOS ATHLETA</span>
+      <span>General fitness guidance, not medical advice.</span>
+    </div>
+  </footer>
+
+  <script type="module" src="js/pages/landing.js"></script>
+</body>
+</html>

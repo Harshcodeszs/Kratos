@@ -1,0 +1,2 @@
+.toggle{width:44px;height:24px;border-radius:12px;background:#3A3A3D;position:relative;border:0;cursor:pointer}
+.toggle.is-on{background:var(--red)}

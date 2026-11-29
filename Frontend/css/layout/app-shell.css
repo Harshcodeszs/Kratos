@@ -1,0 +1,5 @@
+.app-shell{display:grid;grid-template-columns:240px 1fr;min-height:100vh}
+.sidebar{background:var(--sidebar);padding:24px 16px;display:flex;flex-direction:column}
+.main{padding:40px;max-width:1160px;width:100%}
+.page-header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:32px}
+.grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}

@@ -1,0 +1,66 @@
+// auth data layer. Pages call these functions; swap mock for real API here.
+import {USE_MOCK} from '../core/config.js';
+import {MOCK} from '../mock/mock-data.js';
+import {api} from '../core/api.js';
+
+// Where each kind of user lands after authenticating (paths are relative to pages/auth/).
+export const ROUTES = {
+  dashboard: '../app/dashboard.html',
+  assessment: '../onboarding/assessment.html',
+};
+
+// ---- mock helpers (UI only) ----
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const fail = (code, message) => Object.assign(new Error(message), {code});
+const STORE = 'kratos_mock_accounts'; // accounts created on the signup screen, so you can log in with them later
+const savedAccounts = () => JSON.parse(localStorage.getItem(STORE) || '[]');
+const allAccounts = () => [...MOCK.accounts, ...savedAccounts()];
+const publicUser = (a) => ({name: a.name, email: a.email, role: a.role});
+
+/**
+ * Log in.
+ * Resolves {user, redirect}. Rejects with an Error whose .code is 'INVALID_CREDENTIALS' (or anything else = generic failure).
+ */
+export async function login({email, password, remember}) {
+  if (USE_MOCK) {
+    await wait(700);
+    const account = allAccounts().find((a) => a.email === email.trim().toLowerCase() && a.password === password);
+    if (!account) throw fail('INVALID_CREDENTIALS', 'Email or password does not match.');
+    return {user: publicUser(account), remember, redirect: account.assessmentDone ? ROUTES.dashboard : ROUTES.assessment};
+  }
+  // TODO: backend: POST /auth/login {email, password, remember}. Expected: {user, redirect?} or a 401 mapped to code 'INVALID_CREDENTIALS'.
+  return api('/auth/login', {method: 'POST', body: JSON.stringify({email, password, remember})});
+}
+
+/**
+ * Create an account. New users always go to the fitness assessment.
+ * Resolves {user, redirect}. Rejects with .code 'EMAIL_TAKEN' when the email already has an account.
+ */
+export async function signup({name, email, password}) {
+  if (USE_MOCK) {
+    await wait(800);
+    const clean = email.trim().toLowerCase();
+    if (allAccounts().some((a) => a.email === clean)) throw fail('EMAIL_TAKEN', 'An account with this email already exists.');
+    const account = {name: name.trim(), email: clean, password, role: 'user', assessmentDone: false};
+    localStorage.setItem(STORE, JSON.stringify([...savedAccounts(), account]));
+    return {user: publicUser(account), redirect: ROUTES.assessment};
+  }
+  // TODO: backend: POST /auth/signup {name, email, password}. Expected: {user, redirect?}; 409 mapped to code 'EMAIL_TAKEN'.
+  return api('/auth/signup', {method: 'POST', body: JSON.stringify({name, email, password})});
+}
+
+/**
+ * Email a password-reset link. Also used by "Resend" on the Check Inbox screen.
+ * Resolves {ok:true} whether or not the account exists, so the screen never reveals which emails are registered.
+ * Rejects only for real failures (network/server). Mock: use fail@example.com to see the error state.
+ */
+export async function requestPasswordReset({email}) {
+  if (USE_MOCK) {
+    await wait(700);
+    if (email.trim().toLowerCase() === 'fail@example.com') throw fail('REQUEST_FAILED', 'Could not send the reset link.');
+    return {ok: true};
+  }
+  // TODO: backend: POST /auth/forgot-password {email}. Respond 200 for any email. The emailed link should open a reset page
+  // (e.g. reset-password.html?token=...) and expire after 30 minutes, as the Check Inbox screen promises.
+  return api('/auth/forgot-password', {method: 'POST', body: JSON.stringify({email})});
+}
