@@ -11,15 +11,43 @@
 </head>
 <body>
 <div class="app-shell">
-  <aside id="sidebar" class="sidebar"></aside>
-  <main class="main">
-    <header class="page-header"><div><h1>Dashboard</h1><p class="muted"></p></div></header>
-    <!-- SVG: 0.4-dashboard -->
-    <!-- SVG: 0.4b-dashboard-empty (state) -->
+  <aside id="sidebar" class="sidebar" aria-label="Workspace"></aside>
+
+  <main class="main dash-main">
+    <header class="page-header dash-header">
+      <div>
+        <h1 id="greeting">Good afternoon</h1>
+        <p class="muted" id="subtitle"></p>
+      </div>
+      <div class="avatar" id="avatar" role="img" aria-label="Your account"></div>
+    </header>
+
+    <!-- Cards are filled in by js/pages/dashboard.js from services/dashboard.service.js (mock data for now) -->
+    <div class="dash" id="dash" aria-busy="true">
+      <section class="card card--red hero" id="card-hero" aria-labelledby="hero-label"></section>
+      <section class="card week-card" id="card-week" aria-labelledby="week-label"></section>
+      <section class="card streak-card" id="card-streak" aria-labelledby="streak-label"></section>
+      <section class="card targets-card" id="card-targets" aria-labelledby="targets-label"></section>
+      <section class="card glance-card" id="card-glance" aria-labelledby="glance-label"></section>
+      <section class="card habit-card" id="card-habit" aria-labelledby="habit-label"></section>
+      <section class="card shortcuts-card" id="card-shortcuts" aria-labelledby="shortcuts-label"></section>
+    </div>
   </main>
 </div>
+
+  <!-- "Short on time?" dialog content (opened by dashboard.js) -->
+  <template id="tpl-short">
+    <h2 class="modal__title" id="short-title">Short on time?</h2>
+    <p class="muted modal__text">Pick how long you have and we’ll trim <span data-workout>your workout</span> to fit.</p>
+    <div class="short-options" role="group" aria-labelledby="short-title">
+      <button class="btn" type="button" data-minutes="20">20 min</button>
+      <button class="btn" type="button" data-minutes="35">35 min</button>
+      <button class="btn" type="button" data-minutes="45">45 min</button>
+    </div>
+    <div class="modal__actions"><button class="btn" type="button" data-close>Cancel</button></div>
+  </template>
   <div id="modal-root"></div>
   <div id="toast-root"></div>
   <script type="module" src="../../js/pages/dashboard.js"></script>
 </body>
-</html>
+</html>   

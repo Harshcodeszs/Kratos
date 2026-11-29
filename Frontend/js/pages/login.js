@@ -2,7 +2,7 @@
 import {$} from '../core/utils.js';
 import {setSession} from '../core/auth.js';
 import {login, ROUTES} from '../services/auth.service.js';
-import {initAuthVideo, initPasswordToggles, isEmail, setError, clearError, clearOnInput, setBusy} from '../components/auth-form.js';
+import {initAuthVideo, initPasswordToggles, isEmail, setError, clearError, clearOnInput, setBusy} from '../components/auth_form.js';
 
 const form = $('#login-form');
 const email = $('#email');

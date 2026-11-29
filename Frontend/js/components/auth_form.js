@@ -8,7 +8,10 @@ export function initAuthVideo() {
   if (!video) return;
   const lastSource = video.querySelector('source:last-of-type');
   const panel = video.closest('.auth__panel');
-  lastSource?.addEventListener('error', () => { video.hidden = true; panel?.classList.add('is-fallback'); });
+  lastSource?.addEventListener('error', () => {
+    video.hidden = true;
+    panel?.classList.add('is-fallback');
+  });
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     video.removeAttribute('autoplay');
     video.pause();

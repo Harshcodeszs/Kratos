@@ -11,12 +11,27 @@
 </head>
 <body>
 <div class="app-shell">
-  <aside id="sidebar" class="sidebar"></aside>
-  <main class="main">
-    <header class="page-header"><div><h1>Nutrition plan</h1><p class="muted"></p></div></header>
-    <!-- SVG: 05-nutrition-plan -->
-    <!-- SVG: 06e-download-pdf (modal) -->
-    <!-- SVG: 06f-pdf-preparing (state) -->
+  <aside id="sidebar" class="sidebar" aria-label="Workspace"></aside>
+
+  <main class="main nutri-main">
+    <header class="page-header nutri-header">
+      <div>
+        <h1>Nutrition plan</h1>
+        <p class="muted">Simple targets to fuel your training.</p>
+        <span class="pill nutri-pill" id="goal-pill" hidden></span>
+      </div>
+      <button class="btn nutri-pdf" type="button" id="pdf-btn">Download PDF</button>
+    </header>
+
+    <!-- Cards are filled in by js/pages/nutrition-plan.js from services/nutrition.service.js (mock data for now) -->
+    <div class="nutri" id="nutri" aria-busy="true">
+      <div class="nutri-stats" id="nutri-stats"></div>
+      <div class="nutri-mid">
+        <section class="card balance" id="card-balance" aria-labelledby="balance-title"></section>
+        <section class="card mean" id="card-mean" aria-labelledby="mean-title"></section>
+      </div>
+      <section class="card meals" id="card-meals" aria-labelledby="meals-title"></section>
+    </div>
   </main>
 </div>
   <div id="modal-root"></div>
