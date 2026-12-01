@@ -9,12 +9,10 @@
   <link rel="stylesheet" href="../../css/main.css">
   <link rel="stylesheet" href="../../css/pages/workout-session.css">
 </head>
-<body>
-<main class="focus">
-    <!-- SVG: 06d-start-workout -->
-    <!-- SVG: 06o-exit-confirm (modal) -->
-    <!-- SVG: 06n-workout-complete (state) -->
-</main>
+<body class="ws-body">
+  <!-- Filled in by js/pages/workout-session.js: the session (06d), and the finished screen (06n). The Leave dialog (06o) opens in #modal-root. -->
+  <main class="ws" id="ws" aria-busy="true"></main>
+  <p class="sr-only" id="ws-live" role="status" aria-live="polite"></p>
   <div id="modal-root"></div>
   <div id="toast-root"></div>
   <script type="module" src="../../js/pages/workout-session.js"></script>

@@ -1,0 +1,50 @@
+/* ===== Dialogs built with js/components/dialog.js (Short on time?, Regenerate your plan?, and their working states) ===== */
+.modal.dlg{width:min(540px,94vw);padding:28px;outline:none}
+.dlg__title{font-size:22px;font-weight:700;line-height:1.2}
+.dlg__sub{margin-top:8px;font-size:14px;line-height:1.6;color:var(--muted)}
+.dlg__label{margin-top:22px;font-size:13px}
+.dlg__fine{margin-top:10px;font-size:12px;line-height:1.5;color:var(--muted)}
+.dlg__actions{display:grid;grid-template-columns:auto 1fr;gap:12px;margin-top:24px}
+.dlg__actions .btn{height:48px;font-size:15px;color:#fff;display:inline-flex;align-items:center;justify-content:center}
+.dlg__actions [data-close]{padding:0 28px;color:var(--text-soft)}
+.dlg__actions [data-close]:hover{background:rgba(255,255,255,.05);border-color:#5A5A5D}
+.dlg__actions .btn--primary:hover:not(:disabled){background:#C8363A;border-color:#C8363A}
+.dlg .btn:focus-visible{outline:2px solid var(--coral);outline-offset:2px}
+
+/* time picker: 20 / 30 / 45 min */
+.dlg-times{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:22px 0 18px}
+.dlg-time{position:relative;display:grid;place-items:center;height:56px;border-radius:12px;background:var(--input);border:1px solid var(--border);font-size:15px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s}
+.dlg-time input{position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}
+.dlg-time:hover{border-color:#4A4A4D}
+.dlg-time:has(input:checked){background:var(--red-tint);border-color:var(--red)}
+.dlg-time:has(input:focus-visible),.dlg-opt:has(input:focus-visible){outline:2px solid var(--coral);outline-offset:2px}
+
+/* choice cards (radio) */
+.dlg-opts{display:grid;gap:10px;margin:12px 0 18px}
+.dlg-opt{position:relative;display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:12px;background:var(--input);border:1px solid var(--border);cursor:pointer;transition:background .15s,border-color .15s}
+.dlg-opt input{position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}
+.dlg-opt:hover{border-color:#4A4A4D}
+.dlg-opt__dot{flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid #5A5A5D;display:grid;place-items:center}
+.dlg-opt strong{display:block;font-size:14px;font-weight:600}
+.dlg-opt small{display:block;margin-top:2px;font-size:12px;color:var(--muted)}
+.dlg-opt:has(input:checked){background:var(--red-tint);border-color:var(--red)}
+.dlg-opt:has(input:checked) .dlg-opt__dot{border-color:var(--coral)}
+.dlg-opt:has(input:checked) .dlg-opt__dot::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--coral)}
+
+/* working state: spinner + checklist */
+.modal.dlg--status{text-align:center;padding:40px 28px 36px}
+.dlg-ring{width:84px;height:84px;margin:0 auto 24px}
+.dlg-ring svg{display:block;animation:dlg-spin 1.1s linear infinite}
+.dlg-ring__track{fill:none;stroke:#3A3A3D;stroke-width:8}
+.dlg-ring__arc{fill:none;stroke:var(--red);stroke-width:8;stroke-linecap:round;stroke-dasharray:70 200}
+@keyframes dlg-spin{to{transform:rotate(360deg)}}
+.dlg-steps{list-style:none;margin:24px auto 0;padding:0;display:inline-grid;gap:10px;text-align:left;font-size:14px}
+.dlg-steps li{display:flex;align-items:center;gap:10px;color:var(--muted)}
+.dlg-steps li::before{content:"○";width:14px;text-align:center;font-size:13px}
+.dlg-steps li[data-state="active"]{color:#fff}
+.dlg-steps li[data-state="active"]::before{content:"●"}
+.dlg-steps li[data-state="done"]{color:#fff}
+.dlg-steps li[data-state="done"]::before{content:"✓"}
+
+@media (max-width:480px){.dlg-times{gap:8px}}
+@media (prefers-reduced-motion:reduce){.dlg-ring svg{animation:none}.dlg-time,.dlg-opt{transition:none}}

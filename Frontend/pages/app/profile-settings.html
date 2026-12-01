@@ -11,12 +11,13 @@
 </head>
 <body>
 <div class="app-shell">
-  <aside id="sidebar" class="sidebar"></aside>
+  <aside id="sidebar" class="sidebar" aria-label="Workspace"></aside>
   <main class="main">
-    <header class="page-header"><div><h1>Profile settings</h1><p class="muted"></p></div></header>
-    <!-- SVG: 10-profile-settings -->
-    <!-- SVG: 10d-export-data (modal) -->
-    <!-- SVG: 10e-delete-account (modal) -->
+    <header class="page-header">
+      <div><h1>Profile settings</h1><p class="muted">Manage your account and plan.</p></div>
+    </header>
+    <!-- Filled in by js/pages/profile-settings.js from services/profile.service.js (mock data for now) -->
+    <div class="pf" id="pf" aria-busy="true"></div>
   </main>
 </div>
   <div id="modal-root"></div>
