@@ -8,7 +8,7 @@ export const MOCK={
   // Dashboard (UI only). TODO: backend/AI: replace with GET /dashboard (see services/dashboard.service.js).
   dashboard:{
     greeting:'Good afternoon', dateLabel:'Tuesday, 17 Nov', tagline:'Small steps, real progress.',
-    next:{whenLabel:'WED 18 NOV · 6:00 PM', title:'Pull Day', focus:'Back and biceps', minutes:60, exercises:6, note:'Today is a rest day. Recover well.'},
+    next:{dayId:'pull', lead:'back', whenLabel:'WED 18 NOV · 6:00 PM', title:'Pull Day', focus:'Back and biceps', minutes:60, exercises:6, note:'Today is a rest day. Recover well.'},
     weekProgress:{done:1, total:3, next:'Wednesday at 6 PM'},
     streak:{current:3, best:5},
     targetGoal:'lean-gain target',
@@ -89,6 +89,61 @@ export const MOCK={
     ]
   },
   // What "Regenerate" returns in the mock (a different set of exercises on the same split). TODO: backend/AI: the AI builds this.
+  // Sessions the schedule can place when someone changes their training days (Core, Cardio, Upper, Lower, Full body). Same shape as workoutPlan.days.
+  // They are not tabs on the workout plan screen; the schedule, the shorten dialog and the workout session find them by id (see services/workout.service.js getPlanDay).
+  // TODO: backend/AI: the real plan has one session per schedule day, so this list goes away.
+  extraSessions:[
+    {id:'core', tab:'Core Day', title:'Core Day', focus:'Abs, obliques and lower back', dateLabel:'This week', timeLabel:null, status:'upcoming', minutes:60,
+     shorten:{lead:'core', headline:'Core stays the priority', skippedNote:'These are extra work, so the main moves come first.'},
+     exercises:[
+      {name:'Dead bug', cue:'Press your lower back down, lower opposite arm and leg slowly.', sets:3, reps:'10 / side', restSec:45, equipment:'Mat', priority:1},
+      {name:'Plank', cue:'Forearms down, hold your body in one line.', sets:3, reps:'40 sec', restSec:45, equipment:'Mat', priority:2},
+      {name:'Side plank', cue:'Stack your feet, lift your hips, keep your neck long.', sets:3, reps:'30 sec', restSec:45, equipment:'Mat', priority:3},
+      {name:'Bird dog', cue:'Reach long, keep your hips level, pause for a second.', sets:3, reps:'10 / side', restSec:45, equipment:'Mat', priority:4},
+      {name:'Russian twist', cue:'Lean back a little, turn from your ribs, not your arms.', sets:3, reps:'20', restSec:45, equipment:'Dumbbells', priority:5},
+      {name:'Back extension on the floor', cue:'Lie face down, lift your chest a little, lower slowly.', sets:2, reps:'12', restSec:45, equipment:'Mat', priority:6}
+     ]},
+    {id:'cardio', tab:'Cardio Day', title:'Cardio Day', focus:'Heart and lungs', dateLabel:'This week', timeLabel:null, status:'upcoming', minutes:60,
+     shorten:{lead:'cardio', headline:'Steady effort stays the priority', skippedNote:'These are extra work, so the main moves come first.'},
+     exercises:[
+      {name:'March in place', cue:'Lift your knees, swing your arms, find an easy pace.', sets:3, reps:'60 sec', restSec:30, equipment:'Bodyweight', priority:1},
+      {name:'Jumping jacks', cue:'Land softly and breathe out as you jump.', sets:3, reps:'40 sec', restSec:30, equipment:'Bodyweight', priority:2},
+      {name:'High knees', cue:'Drive your knees up, stay tall, keep your core tight.', sets:3, reps:'30 sec', restSec:30, equipment:'Bodyweight', priority:3},
+      {name:'Skater steps', cue:'Step side to side, touch down with the opposite hand.', sets:3, reps:'30 sec', restSec:30, equipment:'Bodyweight', priority:4},
+      {name:'Mountain climbers', cue:'Hands under your shoulders, run your knees in.', sets:3, reps:'30 sec', restSec:30, equipment:'Mat', priority:5},
+      {name:'Slow cool-down walk', cue:'Walk it out until your breathing is easy again.', sets:1, reps:'3 min', restSec:30, equipment:'Bodyweight', priority:6}
+     ]},
+    {id:'upper', tab:'Upper Day', title:'Upper Day', focus:'Chest, back, shoulders and arms', dateLabel:'This week', timeLabel:null, status:'upcoming', minutes:60,
+     shorten:{lead:'upper-body', headline:'Upper body stays the priority', skippedNote:'These are extra work, so the main moves come first.'},
+     exercises:[
+      {name:'Dumbbell floor press', cue:'Lie on your back, press up smoothly with elbows at 45°.', sets:3, reps:'10', restSec:60, equipment:'Dumbbells', priority:1},
+      {name:'One-arm dumbbell row', cue:'Pull the weight to your hip and squeeze your back.', sets:3, reps:'10 / side', restSec:60, equipment:'Dumbbells', priority:2},
+      {name:'Dumbbell shoulder press', cue:'Sit tall, press overhead without arching your back.', sets:3, reps:'10', restSec:60, equipment:'Dumbbells', priority:3},
+      {name:'Dumbbell curl', cue:'Elbows by your sides, curl up, lower for 3 seconds.', sets:3, reps:'10', restSec:45, equipment:'Dumbbells', priority:4},
+      {name:'Overhead triceps extension', cue:'Lower the weight behind your head, press back up.', sets:3, reps:'12', restSec:45, equipment:'Dumbbells', priority:5},
+      {name:'Lateral raise', cue:'Lift your arms out to the sides to shoulder height.', sets:2, reps:'12', restSec:45, equipment:'Dumbbells', priority:6}
+     ]},
+    {id:'lower', tab:'Lower Day', title:'Lower Day', focus:'Legs and glutes', dateLabel:'This week', timeLabel:null, status:'upcoming', minutes:60,
+     shorten:{lead:'leg', headline:'Legs stay the priority', skippedNote:'These are extra work, so the main moves come first.'},
+     exercises:[
+      {name:'Goblet squat', cue:'Hold a weight at your chest, sit down between your hips.', sets:3, reps:'10', restSec:75, equipment:'Dumbbells', priority:1},
+      {name:'Romanian deadlift', cue:'Hinge at the hips, keep your back flat, lower to mid-shin.', sets:3, reps:'10', restSec:75, equipment:'Dumbbells', priority:2},
+      {name:'Reverse lunge', cue:'Step back, bend both knees, push through the front foot.', sets:3, reps:'8 / side', restSec:60, equipment:'Dumbbells', priority:3},
+      {name:'Glute bridge', cue:'Press through your heels, lift your hips, squeeze.', sets:3, reps:'12', restSec:45, equipment:'Mat', priority:4},
+      {name:'Standing calf raise', cue:'Rise onto your toes, pause, lower slowly.', sets:3, reps:'15', restSec:45, equipment:'Dumbbells', priority:5},
+      {name:'Wall sit', cue:'Back against the wall, thighs parallel to the floor.', sets:2, reps:'30 sec', restSec:45, equipment:'Bodyweight', priority:6}
+     ]},
+    {id:'full-body', tab:'Full Body Day', title:'Full Body Day', focus:'Your whole body', dateLabel:'This week', timeLabel:null, status:'upcoming', minutes:60,
+     shorten:{lead:'full-body', headline:'Big lifts stay the priority', skippedNote:'These are extra work, so the main moves come first.'},
+     exercises:[
+      {name:'Goblet squat', cue:'Hold a weight at your chest, sit down between your hips.', sets:3, reps:'10', restSec:75, equipment:'Dumbbells', priority:1},
+      {name:'Dumbbell floor press', cue:'Lie on your back, press up smoothly with elbows at 45°.', sets:3, reps:'10', restSec:60, equipment:'Dumbbells', priority:2},
+      {name:'One-arm dumbbell row', cue:'Pull the weight to your hip and squeeze your back.', sets:3, reps:'10 / side', restSec:60, equipment:'Dumbbells', priority:3},
+      {name:'Romanian deadlift', cue:'Hinge at the hips, keep your back flat, lower to mid-shin.', sets:3, reps:'10', restSec:75, equipment:'Dumbbells', priority:4},
+      {name:'Plank', cue:'Forearms down, hold your body in one line.', sets:2, reps:'40 sec', restSec:45, equipment:'Mat', priority:5},
+      {name:'Dumbbell curl', cue:'Elbows by your sides, curl up, lower for 3 seconds.', sets:2, reps:'10', restSec:45, equipment:'Dumbbells', priority:6}
+     ]}
+  ],
   workoutPlanAlt:{
     syncedWithSchedule:true, equipment:'Dumbbells and mat', activeDay:'pull',
     days:[
@@ -180,16 +235,19 @@ export const MOCK={
   // Community feed (UI only). TODO: backend: replace with GET /community/posts (see services/community.service.js).
   // Order = newest first. `mine` posts belong to the signed-in person; `inFeed: false` keeps them out of "For you" until they post again.
   community:{
-    me:{name:'Alex Morgan'},
+    me:{id:'u1', name:'Alex Morgan'},
+    // Authors the person follows (by authorId) and post ids they saved. TODO: backend: these come from the server.
+    following:['u3','u5'],
+    saved:[],
     posts:[
-      {id:'p1', author:'Jamie Rivera', when:'2 hours ago', topic:'Beginner strength', mine:false, inFeed:true, following:false, likes:24, liked:false,
+      {id:'p1', authorId:'u2', author:'Jamie Rivera', when:'2 hours ago', topic:'Beginner strength', mine:false, inFeed:true, likes:24, liked:false,
        text:'First week done! Three workouts felt impossible last month. Turns out starting small really helps.',
        image:{src:'../../assets/images/community/first-week.svg', alt:'A gym mat with two dumbbells and a water bottle on a wooden floor'},
        comments:[
          {id:'c1', author:'Sam Lee', when:'1h ago', text:'That’s a big win. The first week is the hardest!'},
          {id:'c2', author:'Maria Santos', when:'45m ago', text:'Love this. What weights are you using?'},
          {id:'c3', author:'Ken Villanueva', when:'20m ago', text:'Keep it up! Consistency wins.'}]},
-      {id:'p2', author:'Taylor Chen', when:'4 hours ago', topic:'Nutrition', mine:false, inFeed:true, following:true, likes:12, liked:false,
+      {id:'p2', authorId:'u3', author:'Taylor Chen', when:'4 hours ago', topic:'Nutrition', mine:false, inFeed:true, likes:12, liked:false,
        text:'What’s your go-to quick breakfast? Oats, yogurt and a banana have made my mornings much easier.', image:null,
        comments:[
          {id:'c4', author:'Priya Nair', when:'3h ago', text:'Overnight oats with berries for me.'},
@@ -198,30 +256,46 @@ export const MOCK={
          {id:'c7', author:'Ken Villanueva', when:'2h ago', text:'Same as you, plus peanut butter.'},
          {id:'c8', author:'Maria Santos', when:'1h ago', text:'Smoothie if I am in a hurry.'},
          {id:'c9', author:'Jamie Rivera', when:'1h ago', text:'Thanks for asking, saving these ideas.'}]},
-      {id:'p3', author:'Priya Nair', when:'Yesterday', topic:'Mobility', mine:false, inFeed:true, following:false, likes:9, liked:false,
+      {id:'p3', authorId:'u4', author:'Priya Nair', when:'Yesterday', topic:'Mobility', mine:false, inFeed:true, likes:9, liked:false,
        text:'Ten minutes of stretching after work has made my back feel so much better. Small habit, big difference.', image:null,
        comments:[{id:'c10', author:'Taylor Chen', when:'Yesterday', text:'Going to try this tonight.'}]},
-      {id:'p4', author:'Marcus Reyes', when:'Yesterday', topic:'Running', mine:false, inFeed:true, following:true, likes:17, liked:false,
+      {id:'p4', authorId:'u5', author:'Marcus Reyes', when:'Yesterday', topic:'Running', mine:false, inFeed:true, likes:17, liked:false,
        text:'Ran 3 km without stopping today. Slow pace, but I did not walk once.', image:null,
        comments:[
          {id:'c11', author:'Jamie Rivera', when:'Yesterday', text:'Slow and steady wins. Well done!'},
          {id:'c12', author:'Sam Lee', when:'Yesterday', text:'That is a great start.'}]},
-      {id:'m1', author:'Alex Morgan', when:'Today', topic:'Beginner strength', mine:true, inFeed:false, following:false, likes:12, liked:false,
-       text:'Finished Pull Day. First week done and feeling strong! Thanks everyone for the encouragement.', image:null,
+      {id:'m1', authorId:'u1', author:'Alex Morgan', when:'Today', topic:'Beginner strength', mine:true, inFeed:false, likes:12, liked:false,
+       text:'Finished Pull Day. First week done and feeling strong! Thanks everyone for the encouragement.', image:null, streak:3,
        comments:[
          {id:'c13', author:'Jamie Rivera', when:'1h ago', text:'Proud of you!'},
          {id:'c14', author:'Taylor Chen', when:'1h ago', text:'Nice work, Alex.'}]},
-      {id:'m2', author:'Alex Morgan', when:'Yesterday', topic:'Nutrition', mine:true, inFeed:false, following:false, likes:8, liked:false,
+      {id:'m2', authorId:'u1', author:'Alex Morgan', when:'Yesterday', topic:'Nutrition', mine:true, inFeed:false, likes:8, liked:false,
        text:'Oats, yogurt and a banana are now my go-to breakfast. Quick, easy and keeps me full until lunch.', image:null,
        comments:[{id:'c15', author:'Priya Nair', when:'Yesterday', text:'Same here, it works.'}]}
     ]
   },
   // Profile settings (UI only). TODO: backend: replace with GET /me/profile (see services/profile.service.js).
-  // `plan` is a read-only summary built from the saved assessment. The Update assessment screen changes it.
   profile:{
     name:'Alex Morgan', email:'alex.morgan@example.com', password:'Password1',
-    plan:{label:'Lean bulking · Beginner', body:'75 kg · 175 cm · Moderately active', schedule:'Mon, Wed, Fri · 60 minutes', equipment:'Dumbbells and mat'},
+    // The saved assessment answers. The plan summary on the profile page is worked out from these (see services/profile.service.js).
+    assessment:{age:28, sex:'male', height:175, weight:75, activity:'moderate', goal:'lean-bulk', experience:'beginner', days:['mon','wed','fri'], session:60, equipment:'dumbbells-mat'},
     notifications:{workoutReminders:true, scheduleChanges:true}
+  },
+  // Dashboard before the assessment is done (0.4b). TODO: backend: GET /dashboard returns {state: 'empty', ...this shape} until the plan exists (see services/dashboard.service.js).
+  dashboardEmpty:{
+    greeting:'Welcome', tagline:'Let’s set up your plan.',
+    hero:{title:'Let’s build your plan', text:'Answer a few quick questions and we’ll create your workouts, weekly schedule and nutrition targets.', minutes:3},
+    features:[
+      {key:'workout', title:'Workout plan', text:'A routine built for your goal, experience and equipment.'},
+      {key:'schedule', title:'Weekly schedule', text:'Sessions placed on the days you can train, with rest days.'},
+      {key:'nutrition', title:'Nutrition targets', text:'Calories and macros with a plain-language explanation.'}
+    ],
+    links:[
+      {label:'Explore the community', href:'community.html'},
+      {label:'Profile settings', href:'profile-settings.html'},
+      {label:'How we use your answers', href:'../legal/privacy.html'}
+    ],
+    disclaimer:'General fitness guidance only. Not medical advice.'
   },
   supplements:[],exercises:[],posts:[],users:[],reports:[]
 };

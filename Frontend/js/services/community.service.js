@@ -7,19 +7,27 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const clone = (x) => structuredClone(x);
 const PAGE = 2; // mock page size, so "Show more posts" has something to load
 
-// Mock "server copy" so likes, comments, posts and deletes survive tab changes within one page visit.
+// Mock "server copy" so likes, comments, posts, follows and saves survive tab changes within one page visit.
 let db = null;
 const server = () => (db ??= clone(MOCK.community));
 let nextId = 100;
 
-const inTab = (p, tab) => (tab === 'mine' ? p.mine : tab === 'following' ? p.following && !p.mine : p.inFeed);
+// What the page reads: the stored post plus the person's own follow and save state.
+const view = (p) => ({...p, following: server().following.includes(p.authorId), saved: server().saved.includes(p.id)});
+const inTab = (p, tab) => (tab === 'mine' ? p.mine : tab === 'following' ? server().following.includes(p.authorId) && !p.mine : p.inFeed);
+const findPost = (id) => {
+  const p = server().posts.find((x) => x.id === id);
+  if (!p) throw new Error('NOT_FOUND');
+  return p;
+};
 
 /**
  * One page of posts for a tab: 'foryou' | 'following' | 'mine'. `cursor` is what the previous call returned (null for the first page).
  * Resolves {posts, nextCursor | null, summary}. `summary` is {posts, likes} for ALL of the person's posts on the 'mine' tab (not just this page), otherwise null. Expected post shape (the page only reads these fields):
- * {id, author, when, topic, text, image: {src, alt} | null, likes, liked, mine,
- *  comments: [{id, author, when, text}]}
- * `when` is already worded ("2 hours ago", "Yesterday"). Comments may be paged by the server later; the page only needs the count and the first few.
+ * {id, authorId, author, when, topic, text, image: {src, alt} | null, streak: number | null, edited?: true,
+ *  likes, liked, mine, following, saved, comments: [{id, author, when, text, mine?}]}
+ * `when` is already worded ("2 hours ago", "Yesterday"). `streak` is the verified streak badge (sessions in a row) or null.
+ * Comments may be paged by the server later; the feed only needs the count and the first few (the comments view loads all with getPost).
  * Mock only: add ?offline=1 to the page address to make "Show more posts" fail, to see the "Couldn't load more posts" card.
  */
 export async function getFeed({tab, cursor = null}) {
@@ -28,20 +36,29 @@ export async function getFeed({tab, cursor = null}) {
     const start = cursor ? Number(cursor) : 0;
     if (start > 0 && new URLSearchParams(location.search).has('offline')) throw new Error('OFFLINE');
     const list = server().posts.filter((p) => inTab(p, tab));
-    const page = list.slice(start, start + PAGE);
+    const page = list.slice(start, start + PAGE).map(view);
     const summary = tab === 'mine' ? {posts: list.length, likes: list.reduce((n, x) => n + x.likes, 0)} : null;
     return clone({posts: page, nextCursor: start + PAGE < list.length ? String(start + PAGE) : null, summary});
   }
-  // TODO: backend: GET /community/posts?tab=:tab&cursor=:cursor -> {posts, nextCursor}. "following" = people the person follows; "mine" = their own posts.
+  // TODO: backend: GET /community/posts?tab=:tab&cursor=:cursor -> {posts, nextCursor}. "following" = posts by authors the person follows; "mine" = their own posts.
   return api(`/community/posts?tab=${encodeURIComponent(tab)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+}
+
+/** One post with ALL its comments (the comments view, 09e). Resolves {post} (same shape as getFeed). Rejects when the post is gone. */
+export async function getPost({id}) {
+  if (USE_MOCK) {
+    await wait(250);
+    return clone({post: view(findPost(id))});
+  }
+  // TODO: backend: GET /community/posts/:id -> {post}. 404 when it was deleted.
+  return api(`/community/posts/${id}`);
 }
 
 /** Like or unlike a post. Resolves {likes} (the new count). */
 export async function likePost({id, on}) {
   if (USE_MOCK) {
     await wait(150);
-    const p = server().posts.find((x) => x.id === id);
-    if (!p) throw new Error('NOT_FOUND');
+    const p = findPost(id);
     if (p.liked !== on) { p.liked = on; p.likes += on ? 1 : -1; }
     return {likes: p.likes};
   }
@@ -49,13 +66,60 @@ export async function likePost({id, on}) {
   return api(`/community/posts/${id}/like`, {method: 'PUT', body: JSON.stringify({on})});
 }
 
-/** Add a comment. Resolves {comment: {id, author, when, text}}. */
+/** Follow or unfollow an author. Applies to every post by that author. Resolves {ok: true}. */
+export async function followAuthor({authorId, on}) {
+  if (USE_MOCK) {
+    await wait(200);
+    const list = server().following;
+    const i = list.indexOf(authorId);
+    if (on && i === -1) list.push(authorId);
+    if (!on && i !== -1) list.splice(i, 1);
+    return {ok: true};
+  }
+  // TODO: backend: PUT /community/authors/:authorId/follow {on: true|false} -> {ok: true}. Following twice must not duplicate. A person cannot follow themselves.
+  return api(`/community/authors/${authorId}/follow`, {method: 'PUT', body: JSON.stringify({on})});
+}
+
+/** Save or unsave a post for later. Resolves {saved: true|false}. */
+export async function savePost({id, on}) {
+  if (USE_MOCK) {
+    await wait(200);
+    findPost(id);
+    const list = server().saved;
+    const i = list.indexOf(id);
+    if (on && i === -1) list.push(id);
+    if (!on && i !== -1) list.splice(i, 1);
+    return {saved: on};
+  }
+  // TODO: backend: PUT /community/posts/:id/save {on: true|false} -> {saved}. Saved posts are private to the person.
+  return api(`/community/posts/${id}/save`, {method: 'PUT', body: JSON.stringify({on})});
+}
+
+/** The "Your saved posts" card. Resolves {count, posts: [{id, author, text}]} (newest saved first; the server may send only the first few). */
+export async function getSavedPosts() {
+  if (USE_MOCK) {
+    await wait(200);
+    const s = server();
+    const all = [...s.saved].reverse().map((id) => s.posts.find((p) => p.id === id)).filter(Boolean);
+    return {count: all.length, posts: all.slice(0, 3).map((p) => ({id: p.id, author: p.author, text: p.text}))};
+  }
+  // TODO: backend: GET /community/saved?limit=3 -> {count, posts}. Skip posts that were deleted.
+  return api('/community/saved?limit=3');
+}
+
+/** The person's verified workout streak, for the "Add my verified streak badge" switch. Resolves {current}. 0 hides the switch. */
+export async function getStreak() {
+  if (USE_MOCK) { await wait(150); return {current: MOCK.schedule.streak.current}; }
+  // TODO: backend: GET /community/streak -> {current}. Same number the schedule and workout complete screens use.
+  return api('/community/streak');
+}
+
+/** Add a comment. Resolves {comment: {id, author, when, text, mine: true}}. */
 export async function addComment({postId, text}) {
   if (USE_MOCK) {
     await wait(250);
-    const p = server().posts.find((x) => x.id === postId);
-    if (!p) throw new Error('NOT_FOUND');
-    const comment = {id: `c${++nextId}`, author: server().me.name, when: 'Just now', text};
+    const p = findPost(postId);
+    const comment = {id: `c${++nextId}`, author: server().me.name, when: 'Just now', text, mine: true};
     p.comments.push(comment);
     return clone({comment});
   }
@@ -64,28 +128,69 @@ export async function addComment({postId, text}) {
 }
 
 /**
- * Share a post. `file` is an optional image File chosen with "Add photo". Resolves {post} (same shape as getFeed).
- * Mock: the photo is only shown for this page visit (an object URL), nothing is uploaded.
+ * Upload the photo chosen in the New post dialog, before the post is shared. Resolves {id, url}.
+ * `onProgress(0..100)` is called while it uploads; `signal` (AbortSignal) cancels it ("Cancel upload") and the call rejects with an AbortError.
+ * Mock only: it fakes the progress and keeps the photo as an object URL for this page visit. Add ?uploadfail=1 to the page address to see the upload error.
  */
-export async function createPost({text, file = null}) {
+export async function uploadPhoto({file, onProgress, signal}) {
+  if (USE_MOCK) {
+    return new Promise((resolve, reject) => {
+      const fail = new URLSearchParams(location.search).has('uploadfail');
+      let pct = 0;
+      const stop = (err) => { clearInterval(t); reject(err); };
+      const t = setInterval(() => {
+        if (signal?.aborted) return stop(new DOMException('Upload cancelled', 'AbortError'));
+        pct = Math.min(100, pct + 12 + Math.random() * 10);
+        if (fail && pct > 50) return stop(new Error('UPLOAD_FAILED'));
+        onProgress?.(Math.round(pct));
+        if (pct >= 100) { clearInterval(t); resolve({id: `ph${++nextId}`, url: URL.createObjectURL(file)}); }
+      }, 160);
+      signal?.addEventListener('abort', () => stop(new DOMException('Upload cancelled', 'AbortError')), {once: true});
+    });
+  }
+  // TODO: backend: POST /community/photos (multipart: photo) -> {id, url}. Check the image type and size on the server and delete uploads that never get attached to a post.
+  // NOTE: fetch cannot report upload progress. Use XMLHttpRequest here (upload.onprogress -> onProgress, xhr.abort() on `signal`) to drive the progress bar.
+  const body = new FormData();
+  body.append('photo', file);
+  const res = await api('/community/photos', {method: 'POST', body, signal});
+  onProgress?.(100);
+  return res;
+}
+
+/**
+ * Share a post. `photo` is what uploadPhoto resolved ({id, url}) or null. `streakBadge` asks for the verified streak badge on the post.
+ * Resolves {post} (same shape as getFeed).
+ */
+export async function createPost({text, photo = null, streakBadge = false}) {
   if (USE_MOCK) {
     await wait(500);
     const post = {
-      id: `p${++nextId}`, author: server().me.name, when: 'Just now', topic: 'Community', mine: true, inFeed: true, following: false,
-      likes: 0, liked: false, text,
-      image: file ? {src: URL.createObjectURL(file), alt: 'Photo shared with this post'} : null,
+      id: `p${++nextId}`, authorId: server().me.id, author: server().me.name, when: 'Just now', topic: 'Community', mine: true, inFeed: true,
+      likes: 0, liked: false, text, streak: streakBadge ? MOCK.schedule.streak.current : null,
+      image: photo ? {src: photo.url, alt: 'Photo shared with this post'} : null,
       comments: [],
     };
     server().posts.unshift(post);
-    return clone({post});
+    return clone({post: view(post)});
   }
-  // TODO: backend/AI: POST /community/posts (multipart: text, photo?) -> {post}. Check the image type and size on the server, and run moderation on the text.
+  // TODO: backend/AI: POST /community/posts {text, photoId, streakBadge} -> {post}. Run moderation on the text. The server works out the streak itself: never trust the number from the page.
   // The "Share to feed" button on the workout complete screen should use this same endpoint.
-  // NOTE: js/core/api.js always sends Content-Type: application/json. For FormData it must skip that header so the browser sets the multipart one.
-  const body = new FormData();
-  body.append('text', text);
-  if (file) body.append('photo', file);
-  return api('/community/posts', {method: 'POST', body});
+  return api('/community/posts', {method: 'POST', body: JSON.stringify({text, photoId: photo?.id ?? null, streakBadge})});
+}
+
+/** Edit the words of one of your own posts (photo and badge stay). Resolves {post}. */
+export async function updatePost({id, text}) {
+  if (USE_MOCK) {
+    await wait(350);
+    const p = server().posts.find((x) => x.id === id && x.mine);
+    if (!p) throw new Error('NOT_FOUND');
+    if (!text && !p.image) throw new Error('EMPTY');
+    p.text = text;
+    p.edited = true;
+    return clone({post: view(p)});
+  }
+  // TODO: backend/AI: PATCH /community/posts/:id {text} -> {post} with edited: true. Only the author may edit. Run moderation again on the new text.
+  return api(`/community/posts/${id}`, {method: 'PATCH', body: JSON.stringify({text})});
 }
 
 /** Delete one of your own posts. Resolves {ok: true}. */
@@ -96,15 +201,18 @@ export async function deletePost({id}) {
     const i = s.posts.findIndex((x) => x.id === id && x.mine);
     if (i === -1) throw new Error('NOT_FOUND');
     s.posts.splice(i, 1);
+    s.saved = s.saved.filter((x) => x !== id);
     return {ok: true};
   }
   // TODO: backend: DELETE /community/posts/:id -> {ok: true}. Only the author (or an admin) may delete.
   return api(`/community/posts/${id}`, {method: 'DELETE'});
 }
 
-/** Report someone else's post. reason: 'spam' | 'unsafe' | 'harassment' | 'other'. Resolves {ok: true}. */
-export async function reportPost({id, reason, details = ''}) {
+/**
+ * Report someone else's post, or one comment on it (pass commentId). reason: 'spam' | 'unsafe' | 'harassment' | 'other'. Resolves {ok: true}.
+ */
+export async function reportPost({id, commentId = null, reason, details = ''}) {
   if (USE_MOCK) { await wait(400); return {ok: true}; }
-  // TODO: backend: POST /community/posts/:id/report {reason, details} -> {ok: true}. It shows up on the admin "Reported posts" screen.
-  return api(`/community/posts/${id}/report`, {method: 'POST', body: JSON.stringify({reason, details})});
+  // TODO: backend: POST /community/posts/:id/report {commentId?, reason, details} -> {ok: true}. It shows up on the admin "Reported posts" screen.
+  return api(`/community/posts/${id}/report`, {method: 'POST', body: JSON.stringify({commentId, reason, details})});
 }

@@ -38,3 +38,14 @@
   .sidebar--app .nav-item{flex:none;min-height:38px;padding:0 12px}
 }
 @media (prefers-reduced-motion:reduce){.sidebar--app .nav-item{transition:none}}
+
+/* Workspace sidebar before the assessment is done (mountSidebar lockPlan option) */
+.sidebar--app .nav-item.is-locked{color:#5C5C60;cursor:not-allowed;user-select:none}
+.sidebar--app .nav-item__lock{margin-left:auto;flex:none}
+.sidebar--app .side-callout{margin:16px 0 0;padding:14px;border-radius:12px;background:var(--card);border:1px solid var(--border)}
+.sidebar--app .side-callout__title{font-size:13px;font-weight:600;color:#fff}
+.sidebar--app .side-callout__text{margin-top:4px;font-size:12px;line-height:1.5;color:var(--muted)}
+.sidebar--app .side-callout__link{display:inline-block;margin-top:10px;font-size:12px;font-weight:600;color:var(--coral)}
+.sidebar--app .side-callout__link:hover{color:#EE8087}
+.sidebar--app .side-callout__link:focus-visible{outline:2px solid var(--coral);outline-offset:3px;border-radius:4px}
+@media (max-width:900px){.sidebar--app .side-callout{display:none}}

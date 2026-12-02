@@ -2,7 +2,7 @@
 import {USE_MOCK} from '../core/config.js';
 import {MOCK} from '../mock/mock-data.js';
 import {api} from '../core/api.js';
-import {getWorkoutPlan} from './workout.service.js';
+import {getWorkoutPlan, getPlanDay} from './workout.service.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const KEY = 'kratos_workout_progress'; // mock only: stands in for the server saving where the person stopped
@@ -21,7 +21,7 @@ function readSaved() {
 export async function getWorkoutSession({dayId}) {
   if (USE_MOCK) {
     const plan = await getWorkoutPlan();
-    const day = plan.days.find((d) => d.id === (dayId || plan.activeDay));
+    const {day} = await getPlanDay({dayId: dayId || plan.activeDay}); // also finds Core, Cardio, Upper, Lower and Full body sessions
     if (!day) throw new Error('NOT_FOUND');
     const s = readSaved();
     return {day, saved: s && s.dayId === day.id ? s.state : null};
@@ -53,7 +53,7 @@ export async function completeWorkout({dayId, seconds, done, total}) {
     try { localStorage.removeItem(KEY); } catch { /* ignore */ }
     const plan = await getWorkoutPlan();
     const i = plan.days.findIndex((d) => d.id === dayId);
-    const nextDay = plan.days.slice(i + 1).find((d) => d.status === 'upcoming');
+    const nextDay = i === -1 ? null : plan.days.slice(i + 1).find((d) => d.status === 'upcoming'); // sessions outside the plan tabs have no "next" here
     return {
       minutes: Math.max(1, Math.round(seconds / 60)), done, total,
       streak: MOCK.schedule.streak.current + 1,

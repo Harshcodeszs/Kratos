@@ -110,3 +110,29 @@
   .glance__days{grid-template-columns:repeat(7,76px);overflow-x:auto;padding-bottom:6px}
 }
 @media (prefers-reduced-motion:reduce){.hero .btn{transition:none}}
+
+/* ===== Empty state: no plan yet (0.4b) ===== */
+.dash.dash--empty{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-areas:none}
+.dash--empty .empty-hero{grid-column:1/-1;padding:44px 40px;justify-content:center}
+.empty-hero__title{font-size:clamp(30px,4.2vw,44px);font-weight:700;line-height:1.1}
+.empty-hero__text{margin-top:16px;max-width:520px;font-size:16px;line-height:1.55;color:rgba(255,255,255,.92)}
+.empty-hero__actions{margin-top:28px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
+.empty-hero .btn{display:inline-flex;align-items:center;justify-content:center;height:54px;padding:0 34px;font-size:15px;font-weight:600;color:var(--red-deep);transition:background .15s,border-color .15s}
+.empty-hero .btn:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.empty-hero__time{font-size:14px;color:rgba(255,255,255,.9)}
+.empty-card{padding:24px 28px;min-height:190px}
+.empty-card__icon{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--red-tint);color:var(--coral)}
+.empty-card__title{margin-top:auto;padding-top:28px;font-size:16px;font-weight:600}
+.empty-card__text{margin-top:8px;max-width:260px;font-size:14px;line-height:1.55;color:var(--muted)}
+.empty-links{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:8px;font-size:14px}
+.empty-links a{color:var(--coral);font-weight:500}
+.empty-links a:hover{color:#EE8087}
+.empty-links a:focus-visible{outline:2px solid var(--coral);outline-offset:3px;border-radius:4px}
+.empty-note{grid-column:1/-1;font-size:12px;color:var(--muted)}
+@media (max-width:720px){
+  .dash.dash--empty{grid-template-columns:minmax(0,1fr)}
+  .dash--empty .empty-hero{padding:32px 24px}
+  .dash--empty .empty-card{min-height:0}
+  .empty-hero .btn{width:100%}
+}
+@media (prefers-reduced-motion:reduce){.empty-hero .btn{transition:none}}

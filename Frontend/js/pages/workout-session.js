@@ -23,6 +23,9 @@ let restTotal = 0;
 let tick = null;
 let finishing = false;
 
+// Finishing with exercises still to do finishes at once (the design has no confirm). Set to true to ask first.
+const CONFIRM_EARLY_FINISH = false;
+
 // ---- small helpers ----
 const pad = (n) => String(n).padStart(2, '0');
 const clock = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}` : `${pad(Math.floor(s / 60))}:${pad(s % 60)}`);
@@ -238,6 +241,23 @@ function openShorten(trigger) {
 }
 
 // ---- Finish (06n) ----
+function onFinishClick(btn) {
+  const left = ex.filter((e) => e.status === 'todo').length;
+  if (CONFIRM_EARLY_FINISH && left) openFinishConfirm(btn, left); else finish(btn);
+}
+
+// Optional prompt, only used when CONFIRM_EARLY_FINISH is true. Reuses the "Leave this workout?" dialog look.
+function openFinishConfirm(btn, left) {
+  const dlg = openDialog({trigger: btn});
+  dlg.el.classList.add('dlg--leave');
+  dlg.set(`
+    <h2 class="dlg__title" id="dlg-title">Finish with ${left} ${left === 1 ? 'exercise' : 'exercises'} left?</h2>
+    <p class="dlg__sub">They won’t count as done. Your streak still updates.</p>
+    <div class="dlg__actions"><button class="btn" type="button" data-close>Keep going</button><button class="btn btn--primary" type="button" id="fin-go">Finish workout</button></div>`);
+  // TODO: backend: decide whether exercises left undone count toward the streak (the mock always counts the day).
+  dlg.el.querySelector('#fin-go').addEventListener('click', () => { dlg.close(); finish(btn); });
+}
+
 async function finish(btn) {
   if (finishing) return;
   finishing = true;
@@ -313,7 +333,7 @@ $('#ws').addEventListener('click', (e) => {
   else if (b.id === 'ws-skip') skipExercise();
   else if (b.id === 'ws-exit') openExit(b);
   else if (b.id === 'ws-shorten') openShorten(b);
-  else if (b.id === 'ws-finish' || b.id === 'ws-finish-main') finish(b);
+  else if (b.id === 'ws-finish' || b.id === 'ws-finish-main') onFinishClick(b);
 });
 window.addEventListener('pagehide', () => { if (day && !finishing) persist(); });
 

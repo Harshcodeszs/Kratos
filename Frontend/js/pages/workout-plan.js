@@ -5,7 +5,8 @@ import {mountSidebar} from '../components/sidebar.js';
 import {toast} from '../components/toast.js';
 import {openDialog} from '../components/dialog.js';
 import {openPdfModal} from '../components/pdf-modal.js';
-import {getWorkoutPlan, requestShorterWorkout, applyShortenedWorkout, revertShortenedWorkout, regeneratePlan, undoRegenerate} from '../services/workout.service.js';
+import {openShortenDialog} from '../features/shorten-workout.js';
+import {getWorkoutPlan, applyShortenedWorkout, revertShortenedWorkout, regeneratePlan, undoRegenerate} from '../services/workout.service.js';
 import {downloadPlanPdf} from '../services/plan.service.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
@@ -147,42 +148,18 @@ const stageUpdater = (dlg) => (stage, state) => {
   if (li) li.dataset.state = state;
 };
 
-// ---- Shorten workout: pick minutes (06b) -> adjusting (06m) -> shortened view (06c) ----
+// ---- Shorten workout: pick minutes (06b) -> adjusting (06m) -> shortened view (06c). The dialog itself is shared with the schedule and session pages. ----
 function openShorten(trigger) {
   const d = day();
-  const dlg = openDialog({trigger});
-  const options = [20, 30, 45].filter((m) => m < d.minutes);
-  const initial = options.includes(30) ? 30 : options[options.length - 1];
-  dlg.set(`
-    <h2 class="dlg__title" id="dlg-title">Short on time?</h2>
-    <p class="dlg__sub">How much time do you have for ${esc(d.title)}?<br>We’ll adjust it and keep what matters most.</p>
-    <div class="dlg-times" role="radiogroup" aria-labelledby="dlg-title">${options.map((m) => `
-      <label class="dlg-time"><input type="radio" name="mins" value="${m}" ${m === initial ? 'checked' : ''}><span>${m} min</span></label>`).join('')}
-    </div>
-    <p class="dlg__fine">Original workout: ${Number(d.minutes)} minutes</p>
-    <p class="dlg__fine">Only today’s workout changes. Your weekly plan stays the same.</p>
-    <div class="dlg__actions"><button class="btn" type="button" data-close>Cancel</button><button class="btn btn--primary" type="button" id="adjust-go">Adjust my workout</button></div>`);
-
-  dlg.el.querySelector('#adjust-go').addEventListener('click', async () => {
-    const minutes = Number(dlg.el.querySelector('input[name="mins"]:checked').value);
-    dlg.lock(true);
-    dlg.set(workingHtml('Adjusting your workout', `Keeping your ${d.shorten.lead} exercises first.`, [
-      ['reading', `Reading your ${d.title}`], ['choosing', 'Choosing what matters most'], ['adjusting', 'Adjusting sets and rests']]), {focus: 'self'});
-    try {
-      const result = await requestShorterWorkout({dayId: d.id, minutes}, {onStage: stageUpdater(dlg)});
+  openShortenDialog({
+    trigger,
+    day: {id: d.id, title: d.title, minutes: d.minutes, lead: d.shorten.lead},
+    note: 'Only today’s workout changes. Your weekly plan stays the same.',
+    onShortened: async (result) => {
       d.shortened = {...result, committed: false};
-      dlg.lock(false);
-      dlg.close();
       render();
       focusBanner();
-    } catch {
-      dlg.lock(false);
-      dlg.set(`
-        <h2 class="dlg__title" id="dlg-title">We couldn’t adjust your workout</h2>
-        <p class="dlg__sub" role="alert">Your plan hasn’t changed. Try again in a moment.</p>
-        <div class="dlg__actions"><button class="btn" type="button" data-close>Close</button><button class="btn btn--primary" type="button" id="adjust-retry">Try again</button></div>`);
-      dlg.el.querySelector('#adjust-retry').addEventListener('click', () => { dlg.close(); openShorten(trigger); });
-    }
+    },
   });
 }
 

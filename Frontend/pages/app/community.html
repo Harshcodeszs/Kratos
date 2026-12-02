@@ -15,46 +15,60 @@
   <main class="main">
     <p class="cm-meta">My workspace <span aria-hidden="true">|</span> Tuesday, 17 Nov 2026</p>
     <header class="page-header cm-head">
-      <div><h1>Community</h1><p class="muted">A little encouragement goes a long way.</p></div>
+      <div><h1>Community</h1><p class="muted" id="cm-sub">A little encouragement goes a long way.</p></div>
+      <a class="cm-back" id="cm-back" href="#feed" hidden><span aria-hidden="true">←</span> Back to feed</a>
     </header>
-    <div class="tabs cm-tabs" role="tablist" aria-label="Community feed" id="cm-tabs">
-      <button class="tab is-active" type="button" role="tab" id="tab-foryou" data-tab="foryou" aria-selected="true" aria-controls="cm-feed">For you</button>
-      <button class="tab" type="button" role="tab" id="tab-following" data-tab="following" aria-selected="false" aria-controls="cm-feed" tabindex="-1">Following</button>
-      <button class="tab" type="button" role="tab" id="tab-mine" data-tab="mine" aria-selected="false" aria-controls="cm-feed" tabindex="-1">My posts</button>
-    </div>
 
-    <div class="cm-layout">
-      <div class="cm-col">
-        <!-- Composer. Behaviour lives in js/pages/community.js -->
-        <section class="card cm-composer" aria-labelledby="cm-comp-title">
-          <h2 class="cm-card-title" id="cm-comp-title">Share a small win</h2>
-          <p class="muted cm-composer__sub">A workout, a question, or something you’re proud of.</p>
-          <form id="cm-form" novalidate>
-            <label class="cm-label" for="cm-text">Your update</label>
-            <textarea class="cm-input cm-textarea" id="cm-text" rows="1" maxlength="500" placeholder="What did you show up for today?"></textarea>
-            <p class="cm-count" id="cm-count" hidden aria-live="off"></p>
-            <div id="cm-preview"></div>
-            <p class="cm-photo-err" id="cm-photo-err" role="alert" hidden></p>
-            <div class="cm-composer__row">
-              <input type="file" id="cm-file" accept="image/*" hidden>
-              <button class="btn cm-btn-outline" type="button" id="cm-add-photo">Add photo</button>
-              <button class="btn btn--primary" type="submit" id="cm-share" disabled>Share post</button>
-            </div>
-          </form>
-        </section>
-
-        <div id="cm-feed" role="tabpanel" aria-labelledby="tab-foryou" aria-busy="true" tabindex="-1"></div>
+    <!-- Feed view. Behaviour lives in js/pages/community.js -->
+    <div id="cm-list-view">
+      <div class="tabs cm-tabs" role="tablist" aria-label="Community feed" id="cm-tabs">
+        <button class="tab is-active" type="button" role="tab" id="tab-foryou" data-tab="foryou" aria-selected="true" aria-controls="cm-feed">For you</button>
+        <button class="tab" type="button" role="tab" id="tab-following" data-tab="following" aria-selected="false" aria-controls="cm-feed" tabindex="-1">Following</button>
+        <button class="tab" type="button" role="tab" id="tab-mine" data-tab="mine" aria-selected="false" aria-controls="cm-feed" tabindex="-1">My posts</button>
       </div>
 
-      <aside class="cm-side" aria-label="About the community">
-        <section class="card cm-belong"><h2 class="cm-card-title">You belong here</h2><p class="cm-side__text">No perfect progress required.</p><p class="cm-side__text">Celebrate effort, ask beginner questions and help someone take their next step.</p></section>
-        <section class="card cm-rules"><h2 class="cm-card-title">Keep it kind</h2>
-          <ul class="cm-rules__list"><li>Encourage, don’t compare.</li><li>No body shaming or unsafe advice.</li><li>Respect privacy.</li><li>Report spam or harmful content.</li></ul>
-          <button class="btn cm-btn-outline cm-rules__btn" type="button" id="cm-guidelines">Community guidelines</button>
-        </section>
-        <section class="card cm-saved"><h2 class="cm-card-title">Your saved posts</h2><p class="cm-side__text">No saved posts yet. Save helpful ideas to find them here later.</p></section>
-        <section class="card cm-offline" id="cm-error" role="alert" hidden><h2 class="cm-card-title">Couldn’t load more posts</h2><p class="cm-side__text">Your connection may be offline. Your draft is safe.</p><button class="btn cm-btn-outline" type="button" id="cm-retry">Try again</button></section>
-      </aside>
+      <div class="cm-layout">
+        <div class="cm-col">
+          <!-- The composer only opens the New post dialog (js/features/post-dialog.js) -->
+          <section class="card cm-composer" aria-labelledby="cm-comp-title">
+            <h2 class="sr-only" id="cm-comp-title">Share a small win</h2>
+            <button class="cm-launch" type="button" id="cm-launch">What did you show up for today?</button>
+            <div class="cm-composer__row">
+              <button class="cm-linkbtn" type="button" id="cm-add-photo">＋ Add photo</button>
+              <button class="btn btn--primary" type="button" id="cm-share">Post</button>
+            </div>
+          </section>
+
+          <div id="cm-feed" role="tabpanel" aria-labelledby="tab-foryou" aria-busy="true" tabindex="-1"></div>
+        </div>
+
+        <aside class="cm-side" aria-label="About the community">
+          <section class="card cm-belong"><h2 class="cm-card-title">You belong here</h2><p class="cm-side__text">No perfect progress required.</p><p class="cm-side__text">Celebrate effort, ask beginner questions and help someone take their next step.</p></section>
+          <section class="card cm-rules"><h2 class="cm-card-title">Keep it kind</h2>
+            <ul class="cm-rules__list"><li>Encourage, don’t compare.</li><li>No body shaming or unsafe advice.</li><li>Respect privacy.</li><li>Report spam or harmful content.</li></ul>
+            <button class="btn cm-btn-outline cm-rules__btn" type="button" id="cm-guidelines">Community guidelines</button>
+          </section>
+          <section class="card cm-streak" id="cm-streak" aria-labelledby="cm-streak-title" hidden>
+            <h2 class="cm-card-title" id="cm-streak-title">Share your streak</h2>
+            <p class="cm-side__text" id="cm-streak-text"></p>
+            <button class="btn cm-btn-white" type="button" id="cm-streak-share">Share to feed</button>
+          </section>
+          <section class="card cm-saved" aria-labelledby="cm-saved-title"><h2 class="cm-card-title" id="cm-saved-title">Your saved posts</h2><div id="cm-saved-body" aria-live="polite"><p class="cm-side__text">Loading…</p></div></section>
+          <section class="card cm-offline" id="cm-error" role="alert" hidden><h2 class="cm-card-title">Couldn’t load more posts</h2><p class="cm-side__text">Your connection may be offline. Your draft is safe.</p><button class="btn cm-btn-outline" type="button" id="cm-retry">Try again</button></section>
+        </aside>
+      </div>
+    </div>
+
+    <!-- Comments view (09e), opened with community.html#post-<id> -->
+    <div id="cm-post-view" hidden>
+      <div class="cm-layout">
+        <div class="cm-col"><div id="cm-post" aria-busy="true" tabindex="-1"></div></div>
+        <aside class="cm-side" aria-label="About the community">
+          <section class="card cm-rules"><h2 class="cm-card-title">Keep it kind</h2>
+            <ul class="cm-rules__list"><li>Encourage, don’t compare.</li><li>No body shaming or unsafe advice.</li><li>Respect privacy.</li><li>Report spam or harmful content.</li></ul>
+          </section>
+        </aside>
+      </div>
     </div>
   </main>
 </div>

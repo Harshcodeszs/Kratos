@@ -3,7 +3,7 @@
 import {$} from '../core/utils.js';
 import {requestPasswordReset} from '../services/auth.service.js';
 import {toast} from '../components/toast.js';
-import {isEmail, setError, clearError, clearOnInput, setBusy} from '../components/auth-form.js';
+import {isEmail, setError, clearError, clearOnInput, setBusy} from '../components/auth_form.js';
 
 const RESEND_COOLDOWN = 30; // seconds before "Resend" can be used again
 

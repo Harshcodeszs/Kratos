@@ -61,6 +61,41 @@ export async function requestPasswordReset({email}) {
     return {ok: true};
   }
   // TODO: backend: POST /auth/forgot-password {email}. Respond 200 for any email. The emailed link should open a reset page
-  // (e.g. reset-password.html?token=...) and expire after 30 minutes, as the Check Inbox screen promises.
+  // (pages/auth/reset-password.html?token=...) and expire after 30 minutes, as the Check Inbox screen promises.
   return api('/auth/forgot-password', {method: 'POST', body: JSON.stringify({email})});
+}
+
+/**
+ * Is the reset link from the email still good? Called when reset-password.html opens (`token` = ?token= from the link).
+ * Resolves {valid: true}. Rejects with .code 'TOKEN_INVALID' when the link is used up, expired (30 minutes) or wrong.
+ * Mock: no token works (so the page can be opened directly); ?token=expired shows the expired state; ?token=fail makes the submit fail.
+ */
+export async function checkResetToken({token}) {
+  if (USE_MOCK) {
+    await wait(400);
+    if (token === 'expired') throw fail('TOKEN_INVALID', 'This reset link has expired.');
+    return {valid: true};
+  }
+  // TODO: backend: GET /auth/reset-password/validate?token=:token -> {valid: true}; 400/410 mapped to code 'TOKEN_INVALID'.
+  if (!token) throw fail('TOKEN_INVALID', 'This reset link is not valid.');
+  return api(`/auth/reset-password/validate?token=${encodeURIComponent(token)}`);
+}
+
+/**
+ * Set a new password with the token from the emailed link. The token works once.
+ * Resolves {ok: true}. Rejects with .code 'TOKEN_INVALID' (link expired or used), 'REUSED_PASSWORD' (same as a recent password)
+ * or 'WEAK_PASSWORD'; anything else = generic failure. Mock: 'Password1' counts as reused; ?token=fail always fails.
+ */
+export async function resetPassword({token, password}) {
+  if (USE_MOCK) {
+    await wait(800);
+    if (token === 'expired') throw fail('TOKEN_INVALID', 'This reset link has expired.');
+    if (token === 'fail') throw fail('REQUEST_FAILED', 'Could not reset the password.');
+    if (password === 'Password1') throw fail('REUSED_PASSWORD', 'Choose a password you have not used before.');
+    return {ok: true};
+  }
+  // TODO: backend: POST /auth/reset-password {token, password} -> {ok: true}. Check the same password rules as signup on the server (8+ characters, at least one number),
+  // then end every other session for that account and mark the token used.
+  // NOTE: js/core/api.js puts the server's error `code` on the error (TOKEN_INVALID / REUSED_PASSWORD / WEAK_PASSWORD), or works it out from the HTTP status.
+  return api('/auth/reset-password', {method: 'POST', body: JSON.stringify({token, password})});
 }

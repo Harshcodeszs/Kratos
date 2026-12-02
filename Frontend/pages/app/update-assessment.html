@@ -7,19 +7,21 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../../css/main.css">
-  <link rel="stylesheet" href="../../css/pages/assessment.css">
+  <link rel="stylesheet" href="../../css/pages/update-assessment.css">
 </head>
 <body>
 <div class="app-shell">
-  <aside id="sidebar" class="sidebar"></aside>
+  <aside id="sidebar" class="sidebar" aria-label="Workspace"></aside>
   <main class="main">
-    <header class="page-header"><div><h1>Update assessment</h1><p class="muted"></p></div></header>
-    <!-- SVG: 10b-update-assessment -->
-    <!-- SVG: 10c-rebuild-confirm (modal) -->
+    <header class="page-header">
+      <div><h1>Update assessment</h1><p class="muted">Changing your answers updates your workout plan and nutrition targets.</p></div>
+    </header>
+    <!-- Filled in by js/pages/update-assessment.js from services/profile.service.js (mock data for now). The "Rebuild your plans?" dialog opens in #modal-root. -->
+    <div class="ua" id="ua" aria-busy="true"></div>
   </main>
 </div>
   <div id="modal-root"></div>
   <div id="toast-root"></div>
   <script type="module" src="../../js/pages/update-assessment.js"></script>
 </body>
-</html>
+</html> 

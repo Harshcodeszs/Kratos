@@ -136,7 +136,7 @@ function openEdit(trigger) {
     </div>
     <p class="av-count" id="av-count" role="status" aria-live="polite"></p>
     <p class="dlg__label" id="av-len-label">Session length</p>
-    <div class="dlg-times av-len" role="radiogroup" aria-labelledby="av-len-label">${[45, 60, 75].map((m) => `
+    <div class="dlg-times av-len" role="radiogroup" aria-labelledby="av-len-label">${[30, 60, 75].map((m) => `
       <label class="dlg-time"><input type="radio" name="len" value="${m}" ${m === minutes ? 'checked' : ''}><span>${m} min</span></label>`).join('')}
     </div>
     <p class="dlg__label" id="av-week-label">Your new week</p>

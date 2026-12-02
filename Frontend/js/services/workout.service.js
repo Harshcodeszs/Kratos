@@ -19,6 +19,26 @@ async function runStages(stages, onStage) {
   }
 }
 
+/** Schedule session name -> workout plan day id: 'Pull' -> 'pull', 'Full body' -> 'full-body'. */
+export const planDayId = (short) => String(short).toLowerCase().trim().replace(/\s+/g, '-');
+
+// Mock: a day of the plan, or one of the extra sessions the schedule can place (Core, Cardio, Upper, Lower, Full body).
+const findDay = (id) => [...(server ?? MOCK.workoutPlan).days, ...MOCK.extraSessions].find((d) => d.id === id);
+
+/**
+ * One session by id, for screens that open a day from the schedule (shorten dialog, workout session). Resolves {day} (same shape as a plan day).
+ * Rejects with Error('NOT_FOUND') when no session has that id.
+ */
+export async function getPlanDay({dayId}) {
+  if (USE_MOCK) {
+    const day = findDay(dayId);
+    if (!day) throw new Error('NOT_FOUND');
+    return clone({day});
+  }
+  // TODO: backend: GET /workout-plan/days/:dayId -> {day}. Every training day on the schedule must have a session here (Push, Pull, Legs, Upper, Lower, Core, Cardio, Full body).
+  return api(`/workout-plan/days/${dayId}`);
+}
+
 /**
  * The whole workout plan. Expected shape (the page only reads these fields):
  * {syncedWithSchedule, equipment, activeDay,
@@ -46,7 +66,8 @@ export async function getWorkoutPlan() {
 export async function requestShorterWorkout({dayId, minutes}, {onStage} = {}) {
   if (USE_MOCK) {
     await runStages([['reading', 600], ['choosing', 900], ['adjusting', 700]], onStage);
-    const day = (server ?? MOCK.workoutPlan).days.find((d) => d.id === dayId);
+    const day = findDay(dayId);
+    if (!day) throw new Error('NOT_FOUND');
     const n = day.exercises.length;
     const keep = Math.max(3, Math.min(n, Math.round(n * (0.25 + 0.75 * (minutes / day.minutes)))));
     const kept = [...day.exercises].sort((a, b) => a.priority - b.priority).slice(0, keep);

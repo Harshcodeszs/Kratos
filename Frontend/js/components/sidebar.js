@@ -30,10 +30,12 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
  *  locked - setup mode: workspace items are visible but cannot be opened (no links, not focusable)
  *  setup  - 'complete': same setup layout, but "Setup complete" and the workspace items are real links
  *  base   - prefix for the links, e.g. '../app/' when mounted from pages/onboarding/
+ *  lockPlan - (workspace sidebar) before the assessment is done: the plan pages show a lock and are not links, and a "Finish setup" prompt appears. Dashboard, Community and Profile stay open
+ *  assessmentHref - where the prompt's link goes (default: from an app page)
  *  total  - (setup modes) number of assessment steps, shown next to "Fitness assessment"
  *  user   - {name} shown under the logo (setup modes and the workspace sidebar)
  */
-export function mountSidebar(active,{admin=false,locked=false,setup=null,base='',total=0,user={}}={}){
+export function mountSidebar(active,{admin=false,locked=false,setup=null,base='',total=0,user={},lockPlan=false,assessmentHref='../onboarding/assessment.html'}={}){
   const el=document.getElementById('sidebar');
   const setupMode=locked||setup==='complete';
   el.classList.toggle('sidebar--app',!setupMode); // the workspace look (dashboard and other app pages) is scoped to this class
@@ -52,12 +54,15 @@ export function mountSidebar(active,{admin=false,locked=false,setup=null,base=''
     // the assessment item just stays on the current screen
     el.querySelector('[data-assessment-link]').addEventListener('click',e=>e.preventDefault());
   } else {
-    const list=items=>`<ul class="nav-list">${items.map(i=>`<li>${link(active,i,base)}</li>`).join('')}</ul>`;
+    const gated=i=>lockPlan&&USER.includes(i)&&i[0]!=='dashboard';
+    const lockedItem=([,t,,ic])=>`<span class="nav-item is-locked" aria-disabled="true" title="Finish the assessment to unlock">${icon(ic)}${t}${LOCK}</span>`;
+    const list=items=>`<ul class="nav-list">${items.map(i=>`<li>${gated(i)?lockedItem(i):link(active,i,base)}</li>`).join('')}</ul>`;
+    const prompt=lockPlan&&!admin?`<div class="side-callout"><p class="side-callout__title">Finish setup to unlock</p><p class="side-callout__text">Your plan pages open once the assessment is done.</p><a class="side-callout__link" href="${esc(assessmentHref)}">Start assessment →</a></div>`:'';
     el.innerHTML=`${brand}
   ${admin?'':`<div class="side-user"><p class="side-user__name">${esc(user?.name||'Your account')}</p><p class="side-user__sub">Your personal workspace</p></div>`}
   <nav class="side-nav" aria-label="Main">${admin
     ?list(ADMIN)
-    :`<p class="eyebrow sidebar__label">My plan</p>${list(USER)}<p class="eyebrow sidebar__label">Connect</p>${list([COMMUNITY])}`}</nav>
+    :`<p class="eyebrow sidebar__label">My plan</p>${list(USER)}<p class="eyebrow sidebar__label">Connect</p>${list([COMMUNITY])}${prompt}`}</nav>
   <div class="sidebar__bottom">${admin?'':link(active,PROFILE,base)}<a class="nav-item" href="../auth/login.html" data-logout>${icon('logout')}Log out</a></div>`;
   }
   el.querySelector('[data-logout]')?.addEventListener('click',()=>clearSession());

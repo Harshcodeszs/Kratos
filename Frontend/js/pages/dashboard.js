@@ -3,8 +3,10 @@ import {$, esc} from '../core/utils.js';
 import {requireAuth, getSession} from '../core/auth.js';
 import {mountSidebar} from '../components/sidebar.js';
 import {toast} from '../components/toast.js';
-import {openModal, closeModal} from '../components/modal.js';
-import {getDashboard, requestShorterWorkout, downloadPlanPdf} from '../services/dashboard.service.js';
+import {openShortenDialog} from '../features/shorten-workout.js';
+import {getDashboard} from '../services/dashboard.service.js';
+import {applyShortenedWorkout} from '../services/workout.service.js';
+import {downloadPlanPdf} from '../services/plan.service.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
 
@@ -106,6 +108,44 @@ function shortcutsCard(d) {
     }).join('')}</ul>`;
 }
 
+// ---- empty state: no plan yet (0.4b) ----
+const ASSESSMENT_URL = '../onboarding/assessment.html';
+const FEATURE_ICONS = {
+  workout: '<path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/>',
+  schedule: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  nutrition: '<path d="M12 7.5c-2-2.2-6-1.2-6 3.5 0 4 2.5 9 6 9s6-5 6-9c0-4.7-4-5.7-6-3.5Z"/><path d="M12 7.5c0-2 1-3.5 3-4.5"/>',
+};
+
+function renderEmpty(d) {
+  const h = d.hero;
+  $('#greeting').textContent = `${d.greeting}, ${firstName}`;
+  $('#subtitle').textContent = d.tagline;
+  $('#avatar').textContent = initials;
+  $('#avatar').setAttribute('aria-label', fullName);
+  // the plan pages stay locked until the assessment is done
+  mountSidebar('dashboard', {user: {name: fullName}, lockPlan: true, assessmentHref: ASSESSMENT_URL});
+  const dash = $('#dash');
+  dash.className = 'dash dash--empty';
+  dash.innerHTML = `
+    <section class="card card--red empty-hero" aria-labelledby="empty-title">
+      <h2 class="empty-hero__title" id="empty-title">${esc(h.title)}</h2>
+      <p class="empty-hero__text">${esc(h.text)}</p>
+      <div class="empty-hero__actions">
+        <a class="btn btn--white" id="start-assessment" href="${ASSESSMENT_URL}">${d.started ? 'Continue assessment' : 'Start assessment'}</a>
+        <span class="empty-hero__time">${d.started ? 'Pick up where you left off' : `Takes about ${Number(h.minutes)} minutes`}</span>
+      </div>
+    </section>
+    ${d.features.map((f) => `
+    <section class="card empty-card" aria-labelledby="ef-${esc(f.key)}">
+      <span class="empty-card__icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${FEATURE_ICONS[f.key] ?? ''}</svg></span>
+      <h3 class="empty-card__title" id="ef-${esc(f.key)}">${esc(f.title)}</h3>
+      <p class="empty-card__text">${esc(f.text)}</p>
+    </section>`).join('')}
+    <nav class="empty-links" aria-label="While you wait">${d.links.map((l) => `<a href="${esc(l.href)}">${esc(l.label)} <span aria-hidden="true">→</span></a>`).join('')}</nav>
+    <p class="empty-note">${esc(d.disclaimer)}</p>`;
+  dash.setAttribute('aria-busy', 'false');
+}
+
 function render(d) {
   $('#greeting').textContent = `${d.greeting}, ${firstName}`;
   $('#subtitle').textContent = `${d.dateLabel} · ${d.tagline}`;
@@ -132,44 +172,28 @@ function renderError() {
   $('#retry').addEventListener('click', () => location.reload());
 }
 
-// ---- "Short on time?" (hook for the AI to trim today's workout) ----
-function openShortDialog(trigger) {
-  const modal = openModal('tpl-short');
-  modal.setAttribute('role', 'dialog');
-  modal.setAttribute('aria-modal', 'true');
-  modal.setAttribute('aria-labelledby', 'short-title');
-  modal.querySelector('[data-workout]').textContent = data.next.title;
-
-  const close = () => { closeModal(); document.removeEventListener('keydown', onKey); trigger.focus(); };
-  const onKey = (e) => { if (e.key === 'Escape') close(); };
-  document.addEventListener('keydown', onKey);
-  modal.querySelector('[data-close]').addEventListener('click', close);
-  document.querySelector('.modal-backdrop').addEventListener('click', (e) => { if (e.target.classList.contains('modal-backdrop')) close(); });
-
-  modal.querySelectorAll('[data-minutes]').forEach((btn) => btn.addEventListener('click', async () => {
-    const minutes = Number(btn.dataset.minutes);
-    modal.querySelectorAll('button').forEach((b) => { b.disabled = true; });
-    btn.textContent = 'Trimming…';
-    try {
-      const res = await requestShorterWorkout({title: data.next.title, minutes, originalMinutes: data.next.minutes, originalExercises: data.next.exercises});
-      data.next = {...data.next, minutes: res.minutes, exercises: res.exercises};
+// ---- "Short on time?": the same shared dialog as the workout plan, schedule and session pages (20 / 30 / 45 min) ----
+function openShort(trigger) {
+  const n = data.next;
+  openShortenDialog({
+    trigger,
+    day: {id: n.dayId, title: n.title, minutes: n.minutes, lead: n.lead},
+    note: 'Only this workout changes. The rest of your week stays the same.',
+    onShortened: async (r) => {
+      await applyShortenedWorkout({dayId: n.dayId, shortened: r}); // TODO: backend: this also updates that day on the schedule (see schedule.service.js shortenDay)
+      data.next = {...n, minutes: r.minutes, exercises: r.exercises.length};
       $('#hero-meta').textContent = `${data.next.focus} · ${data.next.minutes} minutes · ${data.next.exercises} exercises`;
-      close();
-      toast(`${data.next.title} trimmed to ${res.minutes} minutes.`);
-    } catch {
-      close();
-      toast('We couldn’t shorten your workout. Try again in a moment.');
-    }
-  }));
-  modal.querySelector('[data-minutes]').focus();
+      toast(`${n.title} trimmed to ${r.minutes} minutes.`);
+    },
+  });
 }
 
 // ---- events ----
 document.addEventListener('click', async (e) => {
   const short = e.target.closest('#short-btn');
-  if (short) return openShortDialog(short);
+  if (short) return openShort(short);
   if (e.target.closest('[data-action="download-plan"]')) {
-    await downloadPlanPdf(); // TODO: backend: this should download the real PDF
+    await downloadPlanPdf({include: {workout: true, nutrition: true}}); // TODO: backend: this should download the real PDF (see plan.service.js)
     toast('Your plan PDF will be available once the backend is connected.');
   }
 });
@@ -177,7 +201,7 @@ document.addEventListener('click', async (e) => {
 // ---- start ----
 try {
   data = await getDashboard();
-  render(data);
+  if (data.state === 'empty') renderEmpty(data); else render(data);
 } catch {
   renderError();
 }

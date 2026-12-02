@@ -167,10 +167,10 @@ function openExport(trigger) {
     <h2 class="dlg__title" id="dlg-title">Export my data</h2>
     <p class="dlg__sub">We’ll prepare a file with your account details,<br>plans and posts, then email you a download link.</p>
     <p class="pf-err pf-err--dlg" id="ex-error" role="alert" hidden></p>
-    <div class="dlg__actions"><button class="btn" type="button" data-close>Cancel</button><button class="btn btn--primary" type="button" id="ex-go">Send me the file</button></div>`);
+    <div class="dlg__actions"><button class="btn" type="button" data-close>Cancel</button><button class="btn btn--primary" type="button" id="ex-go">Request my data</button></div>`);
   const go = dlg.el.querySelector('#ex-go');
   go.addEventListener('click', async () => {
-    go.disabled = true; go.textContent = 'Sending…';
+    go.disabled = true; go.textContent = 'Requesting…';
     dlg.lock(true);
     try {
       const {email} = await requestExport();
@@ -179,7 +179,7 @@ function openExport(trigger) {
       toast(`We’ll email a download link to ${email}.`);
     } catch {
       dlg.lock(false);
-      go.disabled = false; go.textContent = 'Send me the file';
+      go.disabled = false; go.textContent = 'Request my data';
       const err = dlg.el.querySelector('#ex-error');
       err.textContent = 'We couldn’t start the export. Try again in a moment.';
       err.hidden = false;
@@ -232,6 +232,10 @@ $('#pf').addEventListener('click', (e) => {
 try {
   profile = await getProfile();
   render();
+  if (new URLSearchParams(location.search).has('rebuilt')) { // coming back from Update assessment
+    history.replaceState(null, '', location.pathname);
+    toast('Your plans were rebuilt. Your schedule now matches.');
+  }
 } catch {
   renderError();
 }
