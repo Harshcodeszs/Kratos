@@ -1,3 +1,0 @@
-.tabs{display:flex;gap:12px}
-.tab{height:36px;padding:0 20px;border-radius:var(--radius-pill);background:#2A2A2C;border:0;cursor:pointer}
-.tab.is-active{background:var(--red);font-weight:600}

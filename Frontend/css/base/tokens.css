@@ -1,8 +1,0 @@
-:root{
-  --bg:#161617; --sidebar:#1C1C1D; --card:#222223; --input:#1A1A1B; --border:#2E2E30;
-  --red:#B62A2D; --coral:#D5575E; --pink:#E6A8A8; --red-tint:#3A1A1B; --red-deep:#2E1516;
-  --text:#FFFFFF; --text-soft:#C8C8CA; --muted:#8A8A8D; --faint:#6E6E71; --ok:#7BD389;
-  --radius-card:24px; --radius-ctl:12px; --radius-pill:999px;
-  --font:'Inter',system-ui,Arial,sans-serif;
-  --grad-red:linear-gradient(135deg,#D5575E,#B62A2D 50%,#7E1A1D);
-}
