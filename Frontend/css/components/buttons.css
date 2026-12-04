@@ -1,0 +1,2 @@
+.btn{height:44px;padding:0 20px;border-radius:var(--radius-ctl);border:1px solid #3A3A3D;background:none;cursor:pointer}
+.btn--primary{background:var(--red);border-color:var(--red);font-weight:600}

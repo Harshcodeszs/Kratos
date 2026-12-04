@@ -1,0 +1,181 @@
+// schedule data layer. Pages call these functions; swap mock for real API here.
+import {USE_MOCK} from '../core/config.js';
+import {MOCK} from '../mock/mock-data.js';
+import {api} from '../core/api.js';
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const clone = (x) => structuredClone(x);
+
+// ---- mock rules (stand-in for what the backend/AI will decide) ----
+const ORDER = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+const NAMES = {mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun'};
+const FULL = {mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday'};
+const SPLITS = { // how many training days -> which sessions, in week order
+  1: ['Full body'], 2: ['Upper', 'Lower'], 3: ['Push', 'Pull', 'Legs'], 4: ['Push', 'Pull', 'Legs', 'Core'],
+  5: ['Push', 'Pull', 'Legs', 'Core', 'Cardio'], 6: ['Push', 'Pull', 'Legs', 'Upper', 'Lower', 'Core'],
+};
+const TITLES = {Push: 'Push Day', Pull: 'Pull Day', Legs: 'Leg Day', Core: 'Core Day', 'Full body': 'Full Body Day', Upper: 'Upper Day', Lower: 'Lower Day', Cardio: 'Cardio Day'};
+const FOCUS = {
+  Push: 'Chest, shoulders and triceps.', Pull: 'Back and biceps.', Legs: 'Quads, hamstrings, glutes and calves.', Core: 'Abs, obliques and lower back.',
+  'Full body': 'Your whole body.', Upper: 'Chest, back, shoulders and arms.', Lower: 'Legs and glutes.', Cardio: 'Heart and lungs.',
+};
+
+/** Which session lands on which chosen day, e.g. {mon: 'Push', wed: 'Pull', fri: 'Legs'}. */
+function pattern(days) {
+  const picked = ORDER.filter((d) => days.includes(d));
+  return Object.fromEntries(picked.map((d, i) => [d, SPLITS[picked.length][i]]));
+}
+
+/** The "Next up" card: the first training day from today on that is not done yet. Worked out from the week, so it always matches the tiles. */
+function nextUpFor(week) {
+  const todayIdx = Math.max(0, week.findIndex((d) => d.today));
+  const d = week.find((x, i) => i >= todayIdx && x.short && !x.done);
+  if (!d) return null;
+  const s = d.shortened;
+  return {
+    dayKey: d.key, shortened: !!s,
+    baseTitle: d.title, title: s ? `${d.title} · Shortened` : d.title,
+    dayLabel: `${NAMES[d.key]} ${d.date} Nov`, whenLabel: `${FULL[d.key]} ${d.date} Nov · ${d.time}`,
+    focus: FOCUS[d.short].replace(/\.$/, ''),
+    minutes: d.minutes,
+    exercises: s ? s.exercises : Math.max(4, Math.round((6 * d.minutes) / 60)),
+    equipment: s ? s.equipment : 'Dumbbells and mat',
+    note: `${FOCUS[d.short]} Have water ready and warm up for 5 minutes.`,
+  };
+}
+
+/** Rebuild the week for new availability. Days that are already over keep what happened; today and later follow the new pattern. */
+function rebuild(current, {days, sessionMinutes}) {
+  const p = pattern(days);
+  const todayIdx = current.days.findIndex((d) => d.today);
+  const week = current.days.map((d, i) => {
+    if (i < todayIdx) return d;
+    const short = p[d.key] ?? null;
+    return {key: d.key, name: d.name, date: d.date, short, title: short ? TITLES[short] : null, today: d.today, done: false, shortened: null,
+      time: short ? (d.key === 'sat' || d.key === 'sun' ? '10:00 AM' : '6:00 PM') : null, minutes: short ? sessionMinutes : null};
+  });
+  return {...current, availability: {days: [...days], sessionMinutes}, days: week, nextUp: nextUpFor(week)};
+}
+
+// Mock "server copy" so changes survive within one page visit.
+let server = null;
+
+/**
+ * The week. Expected shape (the page only reads these fields):
+ * {weekLabel, availability: {days: ['mon', ...], sessionMinutes},
+ *  days: [{key: 'mon'..'sun', name, date, short: 'Push'|null, title: 'Push Day'|null, time: '6:00 PM'|null, minutes|null, done, today, shortened}],
+ *  days[].shortened: {exercises, equipment, originalMinutes} | null  (set when the person shortened that day; `minutes` is then the short length)
+ *  nextUp: {dayKey, shortened, baseTitle, title, dayLabel, whenLabel, focus, minutes, exercises, equipment, note} | null,
+ *  reminders: {email, scheduleChanges}, streak: {current}}
+ * A day with `short: null` is a rest day. "n of m workouts done" is worked out from `days` by the page.
+ */
+export async function getSchedule() {
+  if (USE_MOCK) {
+    if (!server) { server = clone(MOCK.schedule); server.nextUp = nextUpFor(server.days); }
+    return clone(server);
+  }
+  // TODO: backend: GET /schedule -> the shape above. Sessions should come from the same plan as the workout plan screen.
+  return api('/schedule');
+}
+
+/**
+ * "Your new week" preview inside Edit availability. Called every time a day or the session length changes, so it must be quick.
+ * Resolves {week: [{key, name, short: 'Push'|null}]} (7 entries, Mon to Sun).
+ */
+export async function previewWeek({days, sessionMinutes}) {
+  if (USE_MOCK) {
+    const p = pattern(days);
+    return {week: ORDER.map((key) => ({key, name: NAMES[key], short: p[key] ?? null}))};
+  }
+  // TODO: backend/AI: POST /schedule/preview {days, sessionMinutes} -> {week}. Same rules as updateAvailability, but nothing is saved.
+  return api('/schedule/preview', {method: 'POST', body: JSON.stringify({days, sessionMinutes})});
+}
+
+/**
+ * "Update schedule": save the new availability and reorganize the week.
+ * Resolves {schedule} (same shape as getSchedule). Finished workouts and the streak must not change.
+ */
+export async function updateAvailability({days, sessionMinutes}) {
+  if (USE_MOCK) {
+    await wait(900);
+    server = rebuild(server ?? clone(MOCK.schedule), {days, sessionMinutes});
+    return {schedule: clone(server)};
+  }
+  // TODO: backend/AI: PUT /schedule/availability {days, sessionMinutes} -> {schedule}. The AI picks which session goes on which day
+  // (e.g. 4 days: Push, Pull, Legs, Core), keeps the same split the workout plan uses, and moves the matching sessions on the workout plan screen.
+  return api('/schedule/availability', {method: 'PUT', body: JSON.stringify({days, sessionMinutes})});
+}
+
+/** Save the two reminder switches. `key` is 'email' or 'scheduleChanges'. Resolves {ok: true}. */
+export async function saveReminder({key, on}) {
+  if (USE_MOCK) {
+    await wait(250);
+    server ??= clone(MOCK.schedule);
+    server.reminders[key] = on;
+    return {ok: true};
+  }
+  // TODO: backend: PUT /schedule/reminders {email?: boolean, scheduleChanges?: boolean}. The server sends the email 30 minutes before each session.
+  return api('/schedule/reminders', {method: 'PUT', body: JSON.stringify({[key]: on})});
+}
+
+/** Make sure the mock server copy exists (used by the three functions below). */
+function ensureServer() {
+  if (!server) { server = clone(MOCK.schedule); server.nextUp = nextUpFor(server.days); }
+  return server;
+}
+
+/**
+ * Shorten ONE day ("Short on time?" result). Only that day changes; the rest of the week and the streak stay.
+ * `minutes`, `exercises`, `equipment` come from the shortened workout the AI made (workout.service.js requestShorterWorkout).
+ * Resolves {schedule}.
+ */
+export async function shortenDay({dayKey, minutes, exercises, equipment}) {
+  if (USE_MOCK) {
+    await wait(350);
+    const s = ensureServer();
+    const d = s.days.find((x) => x.key === dayKey);
+    if (!d || !d.short || d.done) throw new Error('NOT_FOUND');
+    if (!d.shortened) d.shortened = {originalMinutes: d.minutes};
+    d.shortened.exercises = exercises; d.shortened.equipment = equipment;
+    d.minutes = minutes;
+    s.nextUp = nextUpFor(s.days);
+    return {schedule: clone(s)};
+  }
+  // TODO: backend: PUT /schedule/days/:dayKey/shortened {minutes, exercises, equipment} -> {schedule}. Must also save the shortened workout on the
+  // workout plan screen for that session (same data as PUT /workout-plan/days/:dayId/shortened). Nothing else in the week changes.
+  return api(`/schedule/days/${dayKey}/shortened`, {method: 'PUT', body: JSON.stringify({minutes, exercises, equipment})});
+}
+
+/** "Back to original": drop the shortened version of one day. Resolves {schedule}. */
+export async function restoreDay({dayKey}) {
+  if (USE_MOCK) {
+    await wait(250);
+    const s = ensureServer();
+    const d = s.days.find((x) => x.key === dayKey);
+    if (!d || !d.shortened) throw new Error('NOT_FOUND');
+    d.minutes = d.shortened.originalMinutes;
+    d.shortened = null;
+    s.nextUp = nextUpFor(s.days);
+    return {schedule: clone(s)};
+  }
+  // TODO: backend: DELETE /schedule/days/:dayKey/shortened -> {schedule}. Also removes the shortened workout on the workout plan screen.
+  return api(`/schedule/days/${dayKey}/shortened`, {method: 'DELETE'});
+}
+
+/**
+ * "Mark as done": the person already trained. The day becomes done and the streak goes up by one right away.
+ * Marking the same day twice must not add to the streak twice. Resolves {schedule}.
+ */
+export async function markDone({dayKey}) {
+  if (USE_MOCK) {
+    await wait(350);
+    const s = ensureServer();
+    const d = s.days.find((x) => x.key === dayKey);
+    if (!d || !d.short) throw new Error('NOT_FOUND');
+    if (!d.done) { d.done = true; s.streak.current += 1; }
+    s.nextUp = nextUpFor(s.days);
+    return {schedule: clone(s)};
+  }
+  // TODO: backend: POST /schedule/days/:dayKey/done -> {schedule}. The server adds the workout to history and works out the new streak.
+  return api(`/schedule/days/${dayKey}/done`, {method: 'POST'});
+}

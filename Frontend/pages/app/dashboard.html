@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard · Kratos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../css/main.css">
+  <link rel="stylesheet" href="../../css/pages/dashboard.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside id="sidebar" class="sidebar" aria-label="Workspace"></aside>
+
+  <main class="main dash-main">
+    <header class="page-header dash-header">
+      <div>
+        <h1 id="greeting">Good afternoon</h1>
+        <p class="muted" id="subtitle"></p>
+      </div>
+      <div class="avatar" id="avatar" role="img" aria-label="Your account"></div>
+    </header>
+
+    <!-- Cards are filled in by js/pages/dashboard.js from services/dashboard.service.js (mock data for now) -->
+    <div class="dash" id="dash" aria-busy="true">
+      <section class="card card--red hero" id="card-hero" aria-labelledby="hero-label"></section>
+      <section class="card week-card" id="card-week" aria-labelledby="week-label"></section>
+      <section class="card streak-card" id="card-streak" aria-labelledby="streak-label"></section>
+      <section class="card targets-card" id="card-targets" aria-labelledby="targets-label"></section>
+      <section class="card glance-card" id="card-glance" aria-labelledby="glance-label"></section>
+      <section class="card habit-card" id="card-habit" aria-labelledby="habit-label"></section>
+      <section class="card shortcuts-card" id="card-shortcuts" aria-labelledby="shortcuts-label"></section>
+    </div>
+  </main>
+</div>
+
+  <div id="modal-root"></div>
+  <div id="toast-root"></div>
+  <script type="module" src="../../js/pages/dashboard.js"></script>
+</body>
+</html>

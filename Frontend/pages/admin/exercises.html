@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Exercises · Kratos Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../css/main.css">
+  <link rel="stylesheet" href="../../css/pages/admin.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside id="sidebar" class="sidebar"></aside>
+  <main class="main">
+    <header class="page-header adm-head">
+      <div><h1>Exercise &amp; nutrition info</h1><p class="muted">The library the AI planner and calculator draw from.</p></div>
+      <button class="btn btn--primary" type="button" id="add-exercise"><span aria-hidden="true">+</span> Add exercise</button>
+    </header>
+    <!-- 11e-admin-exercises, 11g-add-exercise (dialog): filled by js/pages/admin/exercises.js -->
+    <div class="adm">
+      <div class="adm-toolbar">
+        <nav class="tabs" aria-label="Library sections">
+          <a class="tab is-active" href="exercises.html" aria-current="page">Exercises</a>
+          <a class="tab" href="nutrition.html">Nutrition info</a>
+        </nav>
+      </div>
+      <section class="adm-panel" id="exercises-panel" tabindex="-1" aria-label="Exercises" aria-busy="true"></section>
+    </div>
+  </main>
+</div>
+  <div id="modal-root"></div>
+  <div id="toast-root"></div>
+  <script type="module" src="../../js/pages/admin/exercises.js"></script>
+</body>
+</html>

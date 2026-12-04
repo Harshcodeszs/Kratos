@@ -1,0 +1,98 @@
+/* ===== Workout schedule (07) and Edit availability (07b) ===== */
+.sch-header{align-items:flex-start;gap:20px;margin-bottom:22px}
+.sch-header h1{font-size:28px;font-weight:700;line-height:1.2}
+.sch-header .muted{margin-top:6px;font-size:14px}
+.sch-btn{flex:none;display:inline-flex;align-items:center;justify-content:center;height:44px;padding:0 24px;font-size:14px;font-weight:500;color:#fff;transition:background .15s,border-color .15s}
+.sch-btn:hover{background:rgba(255,255,255,.05);border-color:#5A5A5D}
+.sch-btn:focus-visible,.sch-error .btn:focus-visible{outline:2px solid var(--coral);outline-offset:2px}
+
+.sch{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.sch>*,.sch-row>*{min-width:0} /* lets the tiles scroll inside their card on small screens instead of widening the page */
+.card__title{font-size:14px;font-weight:600;color:#fff}
+
+/* ---- this week ---- */
+.sch-week{padding:22px 26px 26px}
+.sch-week__head{display:flex;justify-content:space-between;align-items:baseline;gap:16px}
+.sch-week__count{font-size:12px}
+.tiles{list-style:none;margin:16px 0 0;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px}
+.tile{display:flex;flex-direction:column;gap:3px;min-height:132px;padding:14px 14px 12px;border-radius:14px;background:var(--input);border:1px solid var(--border)}
+.tile__name{font-size:11px;color:var(--muted)}
+.tile__date{font-size:26px;font-weight:700;line-height:1.1;margin-bottom:6px}
+.tile__title{font-size:12px;font-weight:600}
+.tile__status{font-size:11px;color:var(--text-soft)}
+.tile__min{font-size:11px;color:var(--muted)}
+.tile--done .tile__status{color:var(--coral)}
+.tile--rest .tile__title{font-weight:400;color:var(--text-soft)}
+.tile--today{background:var(--red-tint);border-color:var(--red)}
+.tile--today .tile__status{color:var(--coral)}
+
+/* ---- next up + reminders ---- */
+.sch-row{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:16px}
+.sch-next{padding:26px 30px 28px;display:flex;flex-direction:column}
+.sch-next__label{font-size:13px;font-weight:600;color:rgba(255,255,255,.9)}
+.sch-next__title{margin-top:18px;font-size:42px;font-weight:700;line-height:1.1}
+.sch-next__line{margin-top:10px;font-size:14px;color:rgba(255,255,255,.92)}
+.sch-next__title+.sch-next__line{margin-top:14px}
+.sch-next__note{margin-top:22px;font-size:13px;color:rgba(255,255,255,.85)}
+.sch-next__actions{margin-top:auto;padding-top:22px;display:flex;flex-wrap:wrap;gap:12px}
+.sch-next .btn{display:inline-flex;align-items:center;justify-content:center;height:44px;padding:0 24px;font-size:14px;font-weight:600;transition:background .15s,border-color .15s}
+.btn--white{background:#fff;border-color:#fff;color:#1B1B1C}
+.btn--white:hover{background:#F1E4E4;border-color:#F1E4E4}
+.btn--outline-light{border-color:rgba(255,255,255,.55);color:#fff}
+.btn--outline-light:hover{background:rgba(255,255,255,.12);border-color:#fff}
+.sch-next .btn:focus-visible{outline:2px solid #fff;outline-offset:3px}
+
+.sch-rem{padding:24px 26px;display:flex;flex-direction:column}
+.rem{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:20px}
+.rem__label{font-size:13px;font-weight:600}
+.rem__sub{margin-top:3px;font-size:12px;color:var(--muted)}
+.streak{margin-top:auto;padding-top:22px}
+.streak__label{font-size:12px;color:var(--muted)}
+.streak__value{margin-top:6px;font-size:26px;font-weight:700;line-height:1.1;color:var(--coral)}
+
+.sch-error{display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+.btn:disabled{opacity:.65;cursor:progress}
+
+/* ---- Edit availability dialog ---- */
+.av-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;margin-top:10px}
+.av-day{height:44px;border-radius:10px;border:1px solid var(--border);background:var(--input);color:var(--text-soft);font:inherit;font-size:13px;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.av-day:hover{border-color:#4A4A4D;color:#fff}
+.av-day[aria-pressed="true"]{background:var(--red-tint);border-color:var(--red);color:#fff;font-weight:600}
+.av-day:focus-visible{outline:2px solid var(--coral);outline-offset:2px}
+.av-count{margin-top:8px;font-size:12px;color:var(--muted);min-height:18px}
+.dlg .dlg__label{margin-top:16px}
+.av-len{margin:10px 0 0}
+.av-len .dlg-time{height:46px}
+.av-week{list-style:none;margin:10px 0 0;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.av-cell{display:flex;flex-direction:column;align-items:center;gap:5px;padding:9px 2px;border-radius:10px;background:var(--input);border:1px solid #4A2224;font-size:10px;color:var(--muted)}
+.av-cell strong{font-size:11px;font-weight:600;color:#fff}
+.av-cell.is-rest{border-color:var(--border)}
+.av-cell.is-rest strong{font-weight:400;color:var(--muted)}
+.av-error{margin-top:14px;font-size:13px;color:#EE8087}
+.av-error[hidden]{display:none}
+.dlg .dlg__actions{margin-top:20px}
+
+/* ---- Next up: quiet "Mark as done" link (07e) and the summary box in its dialog ---- */
+.sch-next__link{align-self:center;height:44px;padding:0 6px;background:none;border:0;font:inherit;font-size:14px;font-weight:500;color:rgba(255,255,255,.9);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.sch-next__link:hover{color:#fff}
+.sch-next__link:focus-visible{outline:2px solid #fff;outline-offset:3px;border-radius:6px}
+.sch-next__label:focus{outline:none}
+.md-sum{display:grid;gap:4px;margin-top:20px;padding:14px 16px;border-radius:12px;background:var(--input);border:1px solid var(--border)}
+.md-sum strong{font-size:14px;font-weight:600}
+.md-sum span{font-size:12px;color:var(--muted)}
+
+/* ---- narrower screens ---- */
+@media (max-width:1000px){
+  .sch-row{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:720px){
+  .sch-header{flex-wrap:wrap}
+  .sch-week{padding:20px 18px}
+  .sch-week__head{flex-direction:column;gap:4px}
+  .tiles{grid-template-columns:repeat(7,92px);overflow-x:auto;padding-bottom:8px}
+  .sch-next{padding:22px 20px}
+  .sch-next__title{font-size:36px}
+  .sch-next__actions .btn{flex:1}
+}
+@media (max-width:480px){.av-day{height:40px;font-size:12px}.av-cell strong{font-size:10px}}
+@media (prefers-reduced-motion:reduce){.sch-btn,.sch-next .btn,.av-day{transition:none}}
