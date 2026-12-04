@@ -1,0 +1,118 @@
+# Kratos – Development Phases
+
+## Preparation
+- [x] System plan
+- [x] Website flow
+- [x] Supabase ERD
+- [x] Codebase audit
+- [x] Frontend and documentation synchronization
+- [x] Manual frontend testing
+- [x] Feature tracker
+
+## Phase 1 – Backend Foundation
+- [x] FastAPI setup
+- [x] Python dependencies
+- [x] Supabase configuration
+- [x] Database schema (14 entities)
+- [x] RLS policies
+- [x] JWT verification
+- [x] Health-check endpoint
+- [x] Backend testing
+- [x] Live database verification
+- [x] Confirm test account and profile cleanup
+
+## Phase 2 – Authentication and Profile
+- [ ] Registration
+- [ ] Email verification
+- [ ] Login and logout
+- [ ] Password recovery
+- [ ] Session management
+- [ ] Role-based access
+- [ ] Profile management
+- [ ] Authentication testing
+
+## Phase 3 – Fitness Assessment
+- [ ] Assessment validation
+- [ ] Save assessment
+- [ ] Retrieve assessment
+- [ ] Update assessment
+- [ ] Frontend integration
+- [ ] Assessment testing
+
+## Phase 4 – Nutrition Calculator
+- [ ] BMR calculation
+- [ ] TDEE calculation
+- [ ] Daily calorie calculation
+- [ ] Macronutrient calculation
+- [ ] GroqCloud integration
+- [ ] AI nutrition guidance
+- [ ] Nutrition plan persistence
+- [ ] Frontend integration
+- [ ] Nutrition testing
+
+## Phase 5 – AI Workout Generation
+- [ ] Exercise catalog
+- [ ] GPT-OSS 20B integration
+- [ ] Workout generation prompt
+- [ ] Structured JSON output
+- [ ] AI output and safety validation
+- [ ] Workout plan persistence
+- [ ] Workout regeneration
+- [ ] Frontend integration
+- [ ] Workout testing
+
+## Phase 6 – Adaptive Scheduling
+- [ ] Weekly workout scheduling
+- [ ] Recovery and rest-day rules
+- [ ] Availability adjustments
+- [ ] Missed workout rescheduling
+- [ ] Schedule change confirmation
+- [ ] Workout completion
+- [ ] Workout streak calculation
+- [ ] Frontend integration
+- [ ] Scheduling testing
+
+## Phase 7 – Dashboard and Core MVP
+- [ ] Real nutrition targets
+- [ ] Today's workout
+- [ ] Weekly schedule
+- [ ] Workout streak display
+- [ ] Cross-page data consistency
+- [ ] Populated-table RLS testing
+- [ ] End-to-end testing
+- [ ] Manual testing and approval
+
+## Phase 8 – Supporting Features (Deferred)
+- [ ] Supplement recommendations
+- [ ] Community feed
+- [ ] Likes and comments
+- [ ] Post reporting
+- [ ] Image storage
+- [ ] Admin management
+- [ ] PDF export
+- [ ] Email reminders
+- [ ] Account data export and deletion
+
+## Phase 9 – Deployment
+- [ ] Production environment configuration
+- [ ] Disable mock mode
+- [ ] Security review
+- [ ] AI safety review
+- [ ] Frontend deployment (Vercel)
+- [ ] Backend deployment (Render)
+- [ ] Production integration testing
+- [ ] Final manual testing
+- [ ] Release approval
+
+## Development Workflow
+
+Plan → Review → Understand → Approve → Build → Test
+
+## Development Rules
+
+- Prioritize core MVP features.
+- Preserve the existing frontend design.
+- Avoid unnecessary scope expansion.
+- Apply security throughout development.
+- Update FEATURE_TRACKER.md after each milestone.
+- Require manual testing and approval before completion.

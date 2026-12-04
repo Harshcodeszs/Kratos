@@ -32,11 +32,12 @@ Supabase Auth manages email/password credentials, verification, recovery and ses
 | fitness_goal | VARCHAR(30) | NOT NULL |
 | experience_level | VARCHAR(30) | NOT NULL |
 | preferred_duration | INTEGER | NOT NULL; minutes |
+| preferred_workout_time | TIME | NOT NULL; local time for scheduled sessions and reminders |
 | available_days | JSONB | NOT NULL |
 | available_equipment | JSONB | NOT NULL |
 | updated_at | TIMESTAMPTZ | NOT NULL; default now() |
 
-One current assessment per user. Validate positive measurements, allowed goals and availability.
+One current assessment per user. Validate positive measurements, availability, fitness goals (`lean-bulk`, `cutting`, `conditioning`, `maintenance`) and preferred duration (30, 45, 60 or 75 minutes). Resolve preferred workout time on each scheduled date using USER.timezone (IANA); handle daylight-saving transitions when sending reminders.
 
 ## 3. NUTRITION_PLAN
 
@@ -53,7 +54,7 @@ One current assessment per user. Validate positive measurements, allowed goals a
 | updated_at | TIMESTAMPTZ | NOT NULL; default now() |
 | explanation | TEXT | NULL |
 
-One current plan per assessment. Calculate numeric targets in Python; AI supplies explanations.
+One current plan per assessment. Calculate numeric targets in Python; AI supplies explanations. Meal suggestions are transient and are not stored in NUTRITION_PLAN.
 
 ## 4. WORKOUT_PLAN
 
@@ -123,7 +124,7 @@ Unique (schedule_id, exercise_order); positive sets and order; nonnegative rest.
 | duration | INTEGER | NULL; minutes |
 | status | VARCHAR(20) | NOT NULL; completed |
 
-One completion per dated workout; reject rest-day completion. Update schedule status and log atomically. Streak counts completed scheduled workouts; elapsed rest days do not break it; missed workouts do. Do not retroactively erase missed days to restore streaks.
+One completion per dated workout; reject rest-day completion. Update schedule status and log atomically. Streak counts completed scheduled workouts; elapsed rest days do not break it; missed workouts do. Do not retroactively erase missed days to restore streaks. In-progress set-by-set state stays device-local; only completion is persisted in Supabase.
 
 ## 9. SUPPLEMENT
 
@@ -137,7 +138,7 @@ One completion per dated workout; reject rest-day completion. Update schedule st
 | goal_tags | JSONB | NOT NULL; default [] |
 | common_use | TEXT | NULL |
 
-Goal tags support filtering; recommendations are optional.
+Goal tags support filtering; recommendations are optional. Admins manage complete supplement guides directly with CRUD; there is no draft or publication status. Review safety wording before adding a guide.
 
 ## 10. SUPPLEMENT_RECOMMENDATION
 
@@ -187,7 +188,7 @@ Unique (post_id, user_id).
 | comment_text | TEXT | NOT NULL |
 | created_at | TIMESTAMPTZ | NOT NULL; default now() |
 
-Require nonblank comment text.
+Require nonblank comment text. Users may delete only their own comments; comment reporting is deferred.
 
 ## 14. POST_REPORT
 
@@ -202,7 +203,7 @@ Require nonblank comment text.
 | reviewed_at | TIMESTAMPTZ | NULL |
 | created_at | TIMESTAMPTZ | NOT NULL; default now() |
 
-Only admins review reports; pending reports have no reviewer or review time. Unique pending report per reporter and post. Actioned reports hide the post; dismissed reports leave it visible.
+Only admins review post reports; pending reports have no reviewer or review time. Unique pending report per reporter and post. Actioned reports hide the post; dismissed reports leave it visible. Reports about comments are deferred.
 
 ## Relationships and cardinalities
 
@@ -228,7 +229,7 @@ Only admins review reports; pending reports have no reviewer or review time. Uni
 
 ### Implementation decisions
 
-Supabase PostgreSQL, Auth and Storage are the selected services. FastAPI validates Supabase access tokens, enforces account status, handles scheduling, AI validation and PDF export. Google SMTP is the planned email service; automated reminder delivery and SMTP configuration remain to be implemented. Admin nutrition management is assumed to mean maintaining formula/configuration in application code. Preserve dated schedules and completion logs, not full plan versions. Disable accounts or restrict deletion where history must be retained. AI provider remains open.
+Supabase PostgreSQL, Auth and Storage are the selected services. FastAPI validates Supabase access tokens, enforces account status, handles scheduling, AI validation and PDF export. GroqCloud GPT-OSS 20B (`openai/gpt-oss-20b`) is the selected AI provider. Google SMTP is the planned email service; automated reminder delivery and SMTP configuration remain to be implemented. Admin nutrition-content management is out of scope; formulas remain backend-controlled. Preserve dated schedules and completion logs, not full plan versions. Disable accounts or restrict deletion where history must be retained. Following users, saved posts, and comment reporting are deferred, so they have no application entities here.
 
 ## Supabase integration and access rules
 

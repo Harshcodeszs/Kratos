@@ -23,7 +23,6 @@
     <div id="cm-list-view">
       <div class="tabs cm-tabs" role="tablist" aria-label="Community feed" id="cm-tabs">
         <button class="tab is-active" type="button" role="tab" id="tab-foryou" data-tab="foryou" aria-selected="true" aria-controls="cm-feed">For you</button>
-        <button class="tab" type="button" role="tab" id="tab-following" data-tab="following" aria-selected="false" aria-controls="cm-feed" tabindex="-1">Following</button>
         <button class="tab" type="button" role="tab" id="tab-mine" data-tab="mine" aria-selected="false" aria-controls="cm-feed" tabindex="-1">My posts</button>
       </div>
 
@@ -53,7 +52,7 @@
             <p class="cm-side__text" id="cm-streak-text"></p>
             <button class="btn cm-btn-white" type="button" id="cm-streak-share">Share to feed</button>
           </section>
-          <section class="card cm-saved" aria-labelledby="cm-saved-title"><h2 class="cm-card-title" id="cm-saved-title">Your saved posts</h2><div id="cm-saved-body" aria-live="polite"><p class="cm-side__text">Loading…</p></div></section>
+          <section class="card cm-saved" aria-labelledby="cm-saved-title" hidden><h2 class="cm-card-title" id="cm-saved-title">Your saved posts</h2><div id="cm-saved-body" aria-live="polite"><p class="cm-side__text">Loading…</p></div></section>
           <section class="card cm-offline" id="cm-error" role="alert" hidden><h2 class="cm-card-title">Couldn’t load more posts</h2><p class="cm-side__text">Your connection may be offline. Your draft is safe.</p><button class="btn cm-btn-outline" type="button" id="cm-retry">Try again</button></section>
         </aside>
       </div>

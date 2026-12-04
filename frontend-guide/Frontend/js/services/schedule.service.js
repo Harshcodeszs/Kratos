@@ -2,6 +2,8 @@
 import {USE_MOCK} from '../core/config.js';
 import {MOCK} from '../mock/mock-data.js';
 import {api} from '../core/api.js';
+import {getAssessmentAnswers, getProfile} from './profile.service.js';
+import {formatTime} from '../features/assessment-steps.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const clone = (x) => structuredClone(x);
@@ -52,7 +54,7 @@ function rebuild(current, {days, sessionMinutes}) {
     if (i < todayIdx) return d;
     const short = p[d.key] ?? null;
     return {key: d.key, name: d.name, date: d.date, short, title: short ? TITLES[short] : null, today: d.today, done: false, shortened: null,
-      time: short ? (d.key === 'sat' || d.key === 'sun' ? '10:00 AM' : '6:00 PM') : null, minutes: short ? sessionMinutes : null};
+      time: short ? formatTime(current.preferredTime) : null, minutes: short ? sessionMinutes : null};
   });
   return {...current, availability: {days: [...days], sessionMinutes}, days: week, nextUp: nextUpFor(week)};
 }
@@ -71,7 +73,14 @@ let server = null;
  */
 export async function getSchedule() {
   if (USE_MOCK) {
-    if (!server) { server = clone(MOCK.schedule); server.nextUp = nextUpFor(server.days); }
+    if (!server) {
+      const [{answers}, profile] = await Promise.all([getAssessmentAnswers(), getProfile()]);
+      server = clone(MOCK.schedule);
+      server.preferredTime = answers.preferredTime;
+      server.timezone = profile.timezone;
+      server.days.forEach((day) => { if (day.short && !day.done) day.time = formatTime(answers.preferredTime); });
+      server.nextUp = nextUpFor(server.days);
+    }
     return clone(server);
   }
   // TODO: backend: GET /schedule -> the shape above. Sessions should come from the same plan as the workout plan screen.

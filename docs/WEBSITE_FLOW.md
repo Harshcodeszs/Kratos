@@ -23,10 +23,11 @@ Fitness Assessment
 │   ├── Weight and Height
 │   └── Activity Level
 ├── Fitness Preferences
-│   ├── Fitness Goal
+│   ├── Fitness Goal (lean bulking / cutting / conditioning / maintenance)
 │   ├── Experience Level
 │   ├── Available Days
-│   ├── Workout Duration
+│   ├── Workout Duration (30 / 45 / 60 / 75 minutes)
+│   ├── Preferred Workout Time
 │   └── Available Equipment
 └── Generate Personalized Plans
     ├── AI Nutrition Calculator
@@ -117,11 +118,13 @@ Community Feed
 └── Report Post
 ```
 
+Following users, saved posts, and comment reporting are deferred.
+
 ### Profile Settings
 
 ```text
 Profile Settings
-├── View / Edit Personal Information
+├── View / Edit Personal Information and Timezone
 ├── Change Profile Picture
 ├── Update Fitness Assessment
 │   └── Regenerate Affected Plans
@@ -175,7 +178,7 @@ Automated Processes
 │   ├── Profile Images
 │   └── Community Images
 └── Automated Email Notifications
-    ├── Workout Reminders
+    ├── Workout Reminders (preferred local time + user timezone)
     └── Schedule Updates
 ```
 
@@ -185,4 +188,7 @@ Automated Processes
 - Exercises use the existing exercise catalog.
 - Schedule changes require user confirmation.
 - Automated email delivery still needs testing.
+- In-progress workouts stay on the device; only completed workouts are persisted in Supabase. Meal suggestions are transient.
+- Supplements use direct CRUD without draft or publication status. Admin nutrition-content management is not part of this flow.
+- Mock mode is for development only; GroqCloud GPT-OSS 20B is the selected AI provider.
 - No chatbot, body progress tracker, wearable integration or additional modules.

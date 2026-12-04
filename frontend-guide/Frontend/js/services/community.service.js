@@ -19,7 +19,7 @@ const hiddenNow = () => getHiddenContent();
 const isHidden = (p, h) => h.posts.has(p.id);
 
 // What the page reads: the stored post plus the person's own follow and save state.
-const view = (p, h = hiddenNow()) => ({...p, comments: p.comments.filter((c) => !h.comments.has(`${p.id}:${c.id}`)), following: server().following.includes(p.authorId), saved: server().saved.includes(p.id)});
+const view = (p, h = hiddenNow()) => ({...p, comments: p.comments.filter((c) => !h.comments.has(`${p.id}:${c.id}`)).map((c) => ({...c, mine: c.mine ?? c.author === server().me.name})), following: server().following.includes(p.authorId), saved: server().saved.includes(p.id)});
 const inTab = (p, tab) => (tab === 'mine' ? p.mine : tab === 'following' ? server().following.includes(p.authorId) && !p.mine : p.inFeed);
 const findPost = (id) => {
   const p = server().posts.find((x) => x.id === id);
@@ -135,6 +135,19 @@ export async function addComment({postId, text}) {
   }
   // TODO: backend/AI: POST /community/posts/:id/comments {text} -> {comment}. Run the same moderation check as posts (kindness, unsafe advice, spam).
   return api(`/community/posts/${postId}/comments`, {method: 'POST', body: JSON.stringify({text})});
+}
+
+/** Delete only the signed-in person's comment. */
+export async function deleteComment({postId, commentId}) {
+  if (USE_MOCK) {
+    const post = findPost(postId);
+    const i = post.comments.findIndex((c) => c.id === commentId && (c.mine ?? c.author === server().me.name));
+    if (i < 0) throw Object.assign(new Error('Comment not found'), {code: 'NOT_FOUND'});
+    post.comments.splice(i, 1);
+    return {ok: true};
+  }
+  // TODO: backend: DELETE /community/posts/:postId/comments/:commentId; enforce owner on the server.
+  return api(`/community/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`, {method: 'DELETE'});
 }
 
 /**

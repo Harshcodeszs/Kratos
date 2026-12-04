@@ -5,7 +5,7 @@ import {$, $$, esc} from '../../core/utils.js';
 import {mountSidebar} from '../../components/sidebar.js';
 import {openDialog} from '../../components/dialog.js';
 import {toast} from '../../components/toast.js';
-import {listSupplements, addSupplement, updateSupplement, SUPPLEMENT_GOALS} from '../../services/admin.service.js';
+import {listSupplements, addSupplement, updateSupplement, deleteSupplement, SUPPLEMENT_GOALS} from '../../services/admin.service.js';
 
 requireAdmin();
 mountSidebar('supplements', {admin: true});
@@ -19,28 +19,25 @@ let selectedId = null;  // a supplement id, 'new', or null (wide screens: what t
 let seq = 0;            // ignores an answer that arrives after a newer request
 
 const wide = () => matchMedia('(min-width:1101px)').matches;
-const isPublished = (s) => s === 'published';
-const statusPill = (s) => `<span class="adm-pill ${isPublished(s) ? 'adm-pill--ok' : 'adm-pill--draft'}">${isPublished(s) ? 'Published' : 'Draft'}</span>`;
 
 // ---------------------------------------------------------------- list
 
 function drawTable() {
   const items = current.items;
   if (!items.length) {
-    tablePanel.innerHTML = `<div class="adm-empty adm-empty--center"><h2 class="adm-empty__title">No supplements yet</h2><p>Add the first one. Published guides appear for users with a safety note.</p></div>`;
+    tablePanel.innerHTML = `<div class="adm-empty adm-empty--center"><h2 class="adm-empty__title">No supplements yet</h2><p>Add the first optional guide, including its safety precautions.</p></div>`;
     return;
   }
   tablePanel.innerHTML = `
     <div class="adm-tablewrap">
       <table class="table adm-table">
-        <thead><tr><th scope="col">Supplement</th><th scope="col">Goals</th><th scope="col">Status</th><th scope="col">Updated</th></tr></thead>
+        <thead><tr><th scope="col">Supplement</th><th scope="col">Goals</th><th scope="col">Updated</th></tr></thead>
         <tbody>${items.map((x) => {
           const sel = wide() && x.id === selectedId;
           return `
           <tr data-id="${esc(x.id)}"${sel ? ' class="is-selected"' : ''}>
             <td data-label="Supplement"><button class="adm-rowbtn" type="button" data-edit="${esc(x.id)}"${sel ? ' aria-current="true"' : ''}>${esc(x.name)}</button></td>
             <td data-label="Goals">${esc(x.goalsLabel || 'No goals yet')}</td>
-            <td data-label="Status">${statusPill(x.status)}</td>
             <td data-label="Updated">${esc(x.updatedLabel)}</td>
           </tr>`;
         }).join('')}
@@ -118,13 +115,11 @@ function openEditorDialog(id) {
 const field = (pfx, name, label, control) => `<div class="adm-field" data-field="${name}"><label for="${pfx}-${name}">${label}</label>${control}<p class="adm-field__error" id="${pfx}-${name}-error" hidden></p></div>`;
 
 function editorHtml(sup, pfx, inDialog) {
-  const x = sup ?? {name: '', goals: [], benefits: '', commonUse: '', safety: '', status: 'draft'};
-  const published = isPublished(x.status) && sup;
+  const x = sup ?? {name: '', goals: [], benefits: '', commonUse: '', safety: ''};
   const title = sup ? 'Edit supplement' : 'New supplement';
   return `
     <div class="adm-panel__head">
       ${inDialog ? `<h2 class="dlg__title" id="dlg-title">${title}</h2>` : `<h2 class="adm-panel__title adm-panel__title--lg" id="${pfx}-title">${title}</h2>`}
-      ${sup ? statusPill(x.status) : ''}
     </div>
     <form class="adm-form" id="${pfx}-form" novalidate>
       ${field(pfx, 'name', 'Name', `<input class="adm-input" id="${pfx}-name" name="name" type="text" maxlength="80" autocomplete="off" placeholder="e.g. Magnesium" value="${esc(x.name)}">`)}
@@ -139,11 +134,10 @@ function editorHtml(sup, pfx, inDialog) {
       <p class="adm-form-error" id="${pfx}-error" role="alert" hidden></p>
       <div class="adm-btnrow">
         ${inDialog ? '<button class="btn" type="button" data-close>Cancel</button>' : ''}
-        ${published
-          ? '<button class="btn btn--primary" type="submit" data-action="save">Save changes</button><button class="btn" type="button" data-action="unpublish">Unpublish</button>'
-          : '<button class="btn" type="button" data-action="draft">Save draft</button><button class="btn btn--primary" type="submit" data-action="publish">Publish</button>'}
+        <button class="btn btn--primary" type="submit" data-action="save">${sup ? 'Save changes' : 'Add supplement'}</button>
+        ${sup ? '<button class="btn" type="button" data-delete>Delete supplement</button>' : ''}
       </div>
-      <p class="adm-note adm-note--tight">${published ? 'Shown with a “not medical advice” note.' : 'Published guides appear for users with a safety note.'}</p>
+      <p class="adm-note adm-note--tight">General information only. Not medical advice.</p>
     </form>`;
 }
 
@@ -160,7 +154,7 @@ function showFieldErrors(form, fields, pfx) {
   Object.keys(fields).map((k) => $(`[data-field="${k}"] input, [data-field="${k}"] textarea`, form)).find(Boolean)?.focus();
 }
 
-const DONE = {save: 'Changes saved', draft: 'Draft saved', publish: 'Supplement published', unpublish: 'Supplement unpublished'};
+const DONE = {save: 'Supplement saved'};
 
 function wireEditor(root, sup, {pfx, dlg = null}) {
   const form = $('form', root);
@@ -180,14 +174,13 @@ function wireEditor(root, sup, {pfx, dlg = null}) {
     const fd = new FormData(form);
     const data = {
       name: fd.get('name'), goals: fd.getAll('goals'), benefits: fd.get('benefits'), commonUse: fd.get('commonUse'), safety: fd.get('safety'),
-      status: action === 'publish' || action === 'save' ? 'published' : 'draft', // "Unpublish" also saves what is typed
     };
     formError.hidden = true;
     const label = button.textContent;
     const controls = $$('button, input, textarea', root);
     controls.forEach((c) => { c.disabled = true; });
     dlg?.lock(true);
-    button.textContent = {save: 'Saving…', draft: 'Saving…', publish: 'Publishing…', unpublish: 'Unpublishing…'}[action];
+    button.textContent = 'Saving…';
     try {
       const {supplement} = sup ? await updateSupplement({id: sup.id, ...data}) : await addSupplement(data);
       if (dlg) {
@@ -216,7 +209,27 @@ function wireEditor(root, sup, {pfx, dlg = null}) {
   }
 
   form.addEventListener('submit', (e) => { e.preventDefault(); if (e.submitter) act(e.submitter.dataset.action, e.submitter); });
-  $$('button[type="button"][data-action]', form).forEach((b) => b.addEventListener('click', () => act(b.dataset.action, b)));
+  const remove = $('[data-delete]', form);
+  remove?.addEventListener('click', async () => {
+    if (remove.dataset.confirm !== 'true') {
+      remove.dataset.confirm = 'true';
+      remove.textContent = 'Confirm delete';
+      return;
+    }
+    remove.disabled = true;
+    try {
+      await deleteSupplement({id: sup.id});
+      selectedId = null;
+      await load();
+      if (dlg) dlg.close();
+      else drawEditor();
+      toast('Supplement deleted.');
+    } catch {
+      remove.disabled = false;
+      formError.textContent = 'We couldn’t delete that supplement. Try again.';
+      formError.hidden = false;
+    }
+  });
 }
 
 (async () => {

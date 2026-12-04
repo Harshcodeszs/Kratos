@@ -1,5 +1,5 @@
 // Shared feature: the "Short on time?" flow (pick minutes -> adjusting -> hand the result back).
-// Used by the workout plan, the workout schedule and the workout session pages. Times offered: 20 / 30 / 45 min (only those shorter than the day).
+// Used by the workout plan, the workout schedule and the workout session pages. Times offered: 30 / 45 / 60 min (only those shorter than the day).
 //
 //   openShortenDialog({trigger, day: {id, title, minutes, lead}, onShortened})
 //     day.id          the workout plan day id (e.g. 'pull'); the AI shortens that session
@@ -24,10 +24,10 @@ const DEFAULT_NOTE = 'Only this day changes. The rest of your week stays the sam
 
 export function openShortenDialog({trigger, day, onShortened, note = DEFAULT_NOTE}) {
   const dlg = openDialog({trigger});
-  const options = [20, 30, 45].filter((m) => m < day.minutes);
+  const options = [30, 45, 60].filter((m) => m < day.minutes);
   const initial = options.includes(30) ? 30 : options[options.length - 1];
 
-  if (!options.length) { // already 20 minutes or less: nothing shorter to offer
+  if (!options.length) { // already 30 minutes or less: nothing shorter to offer
     dlg.set(`
       <h2 class="dlg__title" id="dlg-title">Already a short one</h2>
       <p class="dlg__sub">${esc(day.title)} is only ${Number(day.minutes)} minutes, so there’s nothing shorter to offer.</p>

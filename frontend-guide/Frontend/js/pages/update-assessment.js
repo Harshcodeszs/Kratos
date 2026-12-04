@@ -58,6 +58,9 @@ function render(a) {
             <div class="ua-seg">${OPTIONS.session.map((m) => `<label class="ua-seg__item"><input type="radio" name="session" value="${m}"${m === a.session ? ' checked' : ''}><span>${m} min</span></label>`).join('')}</div>
           </div>
           ${selectField('equipment', 'Equipment', a.equipment)}
+          <div class="field ua-field"><label for="ua-preferredTime">Preferred workout time</label>
+            <input class="input" id="ua-preferredTime" type="time" value="${esc(a.preferredTime ?? '18:00')}" aria-describedby="ua-preferredTime-err">
+            <p class="ua-err" id="ua-preferredTime-err" role="alert" hidden></p></div>
         </div>
       </div>
       <div class="ua-foot">
@@ -112,10 +115,13 @@ function readForm() {
   const days = OPTIONS.days.map(([v]) => v).filter((v) => pressedDays().includes(v)); // always in week order
   setError('ua-days', days.length ? '' : 'Pick at least one training day.');
   if (!days.length && !firstBad) firstBad = $('.ua-day');
+  const preferredTime = $('#ua-preferredTime').value;
+  setError('ua-preferredTime', /^([01]\d|2[0-3]):[0-5]\d$/.test(preferredTime) ? '' : 'Choose a preferred workout time.');
+  if (!preferredTime && !firstBad) firstBad = $('#ua-preferredTime');
   if (firstBad) { firstBad.focus(); return {}; }
   Object.assign(answers, {
     sex: $('#ua-sex').value, activity: $('#ua-activity').value, goal: $('#ua-goal').value, experience: $('#ua-experience').value,
-    equipment: $('#ua-equipment').value, days, session: Number($('input[name="session"]:checked').value),
+    equipment: $('#ua-equipment').value, days, session: Number($('input[name="session"]:checked').value), preferredTime,
   });
   return {answers};
 }
@@ -127,6 +133,7 @@ const FIELDS = [
   ['weight', 'Weight', (v) => `${v} kg`], ['age', 'Age', (v) => `${v} years`], ['height', 'Height', (v) => `${v} cm`],
   ['sex', 'Sex', optLabel('sex')], ['activity', 'Activity level', optLabel('activity')], ['experience', 'Experience', optLabel('experience')],
   ['days', 'Training days', dayNames], ['session', 'Session length', (v) => `${v} min`], ['equipment', 'Equipment', optLabel('equipment')],
+  ['preferredTime', 'Preferred workout time', (v) => v],
   ['goal', 'Goal', optLabel('goal')],
 ];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);

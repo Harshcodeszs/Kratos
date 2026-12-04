@@ -1,0 +1,119 @@
+# Kratos – Development Phases
+
+## Development approach
+
+Prioritize the core MVP. Preserve the existing frontend design and service layer. Supporting features remain deferred, not removed from the approved system scope.
+
+Workflow: Plan → Review → Understand → Approve → Build → Test.
+
+## Preparation — Completed
+
+- System plan, website flow and Supabase ERD.
+- Frontend audit, synchronization and manual testing.
+- Feature tracker creation.
+
+## Phase 1 — FastAPI and Supabase Foundation
+
+**Status:** Completed foundation milestone; final cleanup verification pending.
+
+- FastAPI structure, configuration, JWT verification and Supabase HTTP adapter.
+- All 14 application tables, constraints, triggers and restrictive RLS.
+- Health endpoint and 18 passing local tests.
+- Live connectivity, signup profile creation and profile isolation tested.
+- Confirm both temporary Auth users and profiles are absent; re-enable email confirmation.
+- Defer email-change trigger and populated-table RLS verification to relevant integration phases.
+
+## Phase 2 — Authentication and Profile Integration
+
+**Status:** Planned — next phase.
+
+- Integrate Supabase registration, email verification, login, logout and password recovery.
+- Use real access tokens with FastAPI; enforce ownership and roles server-side.
+- Connect essential profile settings and timezone.
+- Test account flows, session expiry, unauthorized access and email delivery.
+
+## Phase 3 — Fitness Assessment
+
+**Status:** Planned.
+
+- Persist assessment data using the approved ERD contract.
+- Standardize goals: lean bulking, cutting, conditioning and maintenance.
+- Standardize durations: 30, 45, 60 and 75 minutes.
+- Validate weekdays, equipment and preferred workout time.
+- Support assessment updates and regeneration of affected plans as those features become available.
+- Test populated assessment isolation between users.
+
+## Phase 4 — Nutrition Calculator
+
+**Status:** Planned.
+
+- Calculate BMR, TDEE, calories and macros using Python formulas.
+- Use GroqCloud GPT-OSS 20B for beginner-friendly explanations.
+- Validate AI responses with Pydantic; persist nutrition targets in Supabase.
+- Keep meal suggestions transient.
+- Test calculations, input boundaries and ownership.
+
+## Phase 5 — AI Workout Generation
+
+**Status:** Planned.
+
+- Integrate GroqCloud GPT-OSS 20B (`openai/gpt-oss-20b`).
+- Generate routines from goals, experience, equipment, availability and duration.
+- Validate exercises against the catalog, enforce safety rules and persist the plan.
+- Test structured output, invalid responses, API failures and user isolation.
+
+## Phase 6 — Adaptive Scheduling and Workout Completion
+
+**Status:** Planned.
+
+- Create dated workout schedules with recovery days.
+- Preview and confirm availability changes and missed-workout rescheduling.
+- Keep in-progress workout sessions device-local.
+- Persist completed workouts and calculate streaks on the backend.
+- Preserve historical logs and prevent duplicate completions.
+- Test schedule transitions, atomic updates and RLS with populated records.
+
+## Phase 7 — Dashboard and Core MVP Verification
+
+**Status:** Planned.
+
+- Connect dashboard to actual nutrition, workout, schedule and streak data.
+- Verify profile and assessment updates across integrated features.
+- Disable mock behavior for integrated production flows; hide unfinished features from production users.
+- Test the complete registration-to-workout flow, mobile behavior, errors and security.
+
+**MVP milestone:** Users can determine what to eat, how to train and when to train.
+
+## Phase 8 — Supporting Features (Deferred)
+
+**Status:** Planned; integrate only after the core MVP works.
+
+- Supplement guide and direct admin supplement CRUD.
+- Community posts, images, likes, comments, own-comment deletion and post reporting.
+- Admin user/exercise management and post moderation.
+- PDF export using ReportLab.
+- Email reminders using preferred workout time and timezone; proposed Supabase Cron and Google SMTP.
+- Account data export and deletion, including safe dependent-record cleanup.
+
+Following users, saved posts, comment reporting and admin nutrition-content management remain outside the active scope.
+
+## Phase 9 — Deployment and Release
+
+**Status:** Planned.
+
+- Deploy frontend to Vercel and FastAPI to Render; use Supabase for Auth, database and storage.
+- Configure production secrets, allowed origins, rate limits and access policies.
+- Verify free-tier quotas, AI reliability, health guidance, legal text and email delivery.
+- Release the core MVP independently if supporting features are not ready.
+
+## Tracking Rules
+
+- Maintain `docs/FEATURE_TRACKER.md` as the implementation status record.
+- Review each phase in Plan Mode; use Build Mode only after approval.
+- Record changed files, tests, deviations and remaining issues.
+- Mark integrated features Completed only after required testing and user approval.
+- Apply security throughout development, not only at release.
+
+## Planning Notes
+
+This roadmap expands the previously agreed core MVP order into numbered phases. Phase 8 is optional for the initial release. Phase 1 status reflects the agent's reported verification, not an independent audit. Live cleanup, email confirmation, email-change behavior and populated-table policies still require the relevant confirmations or tests.

@@ -15,7 +15,7 @@ export const MOCK={
     next:{dayId:'pull', lead:'back', whenLabel:'WED 18 NOV · 6:00 PM', title:'Pull Day', focus:'Back and biceps', minutes:60, exercises:6, note:'Today is a rest day. Recover well.'},
     weekProgress:{done:1, total:3, next:'Wednesday at 6 PM'},
     streak:{current:3, best:5},
-    targetGoal:'lean-gain target',
+    targetGoal:'lean-bulking target',
     // percent = share of daily calories, progress = how much of the target is logged today (drives the bar)
     macroMeta:{protein:{percent:22, progress:50}, carbs:{percent:54, progress:90}, fats:{percent:24, progress:40}},
     weekRange:'16–22 Nov',
@@ -38,7 +38,7 @@ export const MOCK={
   // Nutrition plan (UI only). The numbers (bmr, tdee, calories, macros) come from `targets` above.
   // TODO: backend/AI: replace with GET /nutrition-plan. The AI writes `guidance` and `meals` from the person's goal, level and food preferences.
   nutrition:{
-    goal:{key:'lean-gain', label:'Lean bulking', level:'Beginner'},
+    goal:{key:'lean-bulk', label:'Lean bulking', level:'Beginner'},
     guidance:{
       lead:'A flexible starting point, not a strict rule.',
       body:'A small calorie surplus supports your goal without a big jump in food intake. Review your energy and weight in 2–3 weeks, then adjust gradually.',
@@ -280,9 +280,9 @@ export const MOCK={
   },
   // Profile settings (UI only). TODO: backend: replace with GET /me/profile (see services/profile.service.js).
   profile:{
-    name:'Alex Morgan', email:'alex.morgan@example.com', password:'Password1',
+    name:'Alex Morgan', email:'alex.morgan@example.com', password:'Password1', timezone:'Asia/Manila',
     // The saved assessment answers. The plan summary on the profile page is worked out from these (see services/profile.service.js).
-    assessment:{age:28, sex:'male', height:175, weight:75, activity:'moderate', goal:'lean-bulk', experience:'beginner', days:['mon','wed','fri'], session:60, equipment:'dumbbells-mat'},
+    assessment:{age:28, sex:'male', height:175, weight:75, activity:'moderate', goal:'lean-bulk', experience:'beginner', days:['mon','wed','fri'], session:60, equipment:'dumbbells-mat', preferredTime:'18:00'},
     notifications:{workoutReminders:true, scheduleChanges:true}
   },
   // Dashboard before the assessment is done (0.4b). TODO: backend: GET /dashboard returns {state: 'empty', ...this shape} until the plan exists (see services/dashboard.service.js).

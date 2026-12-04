@@ -77,7 +77,7 @@ function remindersCard(s) {
     </div>`;
   return `
     <h2 class="card__title" id="rem-title">Reminders</h2>
-    ${row('email', 'Email reminder', '30 minutes before each session', s.reminders.email)}
+    ${row('email', 'Email reminder', `30 minutes before ${esc(s.preferredTime ?? '18:00')} (${esc(s.timezone ?? 'your timezone')})`, s.reminders.email)}
     ${row('scheduleChanges', 'Schedule changes', 'Get told when your plan moves', s.reminders.scheduleChanges)}
     <div class="streak">
       <p class="streak__label">Training streak</p>
@@ -136,7 +136,7 @@ function openEdit(trigger) {
     </div>
     <p class="av-count" id="av-count" role="status" aria-live="polite"></p>
     <p class="dlg__label" id="av-len-label">Session length</p>
-    <div class="dlg-times av-len" role="radiogroup" aria-labelledby="av-len-label">${[30, 60, 75].map((m) => `
+    <div class="dlg-times av-len" role="radiogroup" aria-labelledby="av-len-label">${[30, 45, 60, 75].map((m) => `
       <label class="dlg-time"><input type="radio" name="len" value="${m}" ${m === minutes ? 'checked' : ''}><span>${m} min</span></label>`).join('')}
     </div>
     <p class="dlg__label" id="av-week-label">Your new week</p>

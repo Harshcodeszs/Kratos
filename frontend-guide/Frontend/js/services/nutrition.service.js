@@ -18,8 +18,8 @@ function sharePercents(kcals) {
 /** "About +200 kcal for lean gain": the gap between the daily target and what the body burns (TDEE). */
 function targetNote(goalKey, calories, tdee) {
   const gap = Math.round(Math.abs(calories - tdee) / 10) * 10;
-  if (goalKey === 'lean-gain') return `About +${gap} kcal for lean gain`;
-  if (goalKey === 'fat-loss') return `About −${gap} kcal for fat loss`;
+  if (goalKey === 'lean-bulk') return `About +${gap} kcal for lean bulking`;
+  if (goalKey === 'cutting') return `About −${gap} kcal for cutting`;
   return 'About the same as your daily energy use';
 }
 

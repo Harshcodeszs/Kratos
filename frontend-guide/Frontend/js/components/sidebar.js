@@ -4,7 +4,7 @@ import {clearSession,getSession} from '../core/auth.js';
 const USER=[['dashboard','Dashboard','dashboard.html','dashboard'],['nutrition','Nutrition plan','nutrition-plan.html','nutrition'],['workout','Workout plan','workout-plan.html','workout'],['schedule','Workout schedule','workout-schedule.html','schedule'],['supplements','Supplement guide','supplement-guide.html','supplements']];
 const COMMUNITY=['community','Community','community.html','community'];
 const PROFILE=['profile','Profile settings','profile-settings.html','profile'];
-const ADMIN=[['overview','Overview','overview.html'],['users','Users','users.html'],['exercises','Exercises','exercises.html'],['nutrition-info','Nutrition info','nutrition.html'],['supplements','Supplements','supplements.html'],['reports','Reported posts','reported-posts.html']];
+const ADMIN=[['overview','Overview','overview.html'],['users','Users','users.html'],['exercises','Exercises','exercises.html'],['supplements','Supplements','supplements.html'],['reports','Reported posts','reported-posts.html']];
 // items shown in the workspace list while setting up (locked) and after setup is complete (links)
 const WORKSPACE=[...USER.map(([,t,h])=>[t,h]),['Community','community.html'],['Profile settings','profile-settings.html']];
 const LOCK='<svg class="nav-item__lock" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';

@@ -21,7 +21,7 @@ export const DAYS = [
 const hasText = (a, k) => typeof a[k] === 'string' && a[k].trim().length > 0;
 const picked = (a, k, v) => Array.isArray(a[k]) && a[k].includes(v);
 const needsMajor = (a) => ['limited', 'custom'].includes(a.equipment);   // 03.10A runs for limited gym or custom equipment
-const isHybrid = (a) => a.goal === 'hybrid';
+const isHybrid = (a) => a.goal === 'conditioning';
 
 const customBox = (key, label, placeholder, empty) => ({
   key, label, placeholder, min: 3, max: 200, errors: {empty, short: 'Add a little more detail.'},
@@ -66,15 +66,14 @@ export const STEPS = [
     id: 'goal', code: '03.05', key: 'goal', type: 'single',
     section: 'Your goal', title: 'What would you like to work on?', hint: 'Pick the one that matters most right now.',
     options: [
-      {value: 'strength', label: 'Build strength'},
-      {value: 'muscle', label: 'Build muscle'},
-      {value: 'fat-loss', label: 'Lose fat'},
-      {value: 'general', label: 'Improve general fitness'},
-      {value: 'hybrid', label: 'Hybrid: gym and cardio'},
+      {value: 'lean-bulk', label: 'Lean bulking'},
+      {value: 'cutting', label: 'Cutting'},
+      {value: 'conditioning', label: 'Conditioning'},
+      {value: 'maintenance', label: 'Maintenance'},
     ],
     errors: {empty: 'Choose a goal to continue.'},
   },
-  { // 03.05A: only for the hybrid goal
+  { // 03.05A: training emphasis for conditioning
     id: 'hybrid-split', code: '03.05A', key: 'hybridSplit', type: 'single', when: isHybrid,
     section: 'Your goal', title: 'How do you want to split it?', hint: 'Roughly how should your training time be divided?',
     options: [
@@ -109,10 +108,10 @@ export const STEPS = [
     id: 'session', code: '03.08', key: 'sessionMinutes', type: 'single', numeric: true,
     section: 'Your schedule', title: 'How long can you train?', hint: 'Pick a length you can stick to. You can change it later.',
     options: [
-      {value: '20', label: '20 minutes'},
-      {value: '35', label: '35 minutes'},
+      {value: '30', label: '30 minutes'},
       {value: '45', label: '45 minutes'},
       {value: '60', label: '60 minutes'},
+      {value: '75', label: '75 minutes'},
     ],
     errors: {empty: 'Choose a session length to continue.'},
   },
@@ -168,7 +167,7 @@ export const STEPS = [
     ],
     errors: {empty: 'Choose one to continue.'},
   },
-  { // 03.10D: cardio / hybrid path
+  { // 03.10D: cardio / conditioning path
     id: 'cardio-location', code: '03.10D', key: 'cardioLocation', type: 'multi', customOption: 'custom', when: isHybrid,
     section: 'Your cardio', title: 'Where will you do cardio?', hint: 'Select everything you’ll use.',
     options: [
@@ -315,7 +314,7 @@ export const isComplete = (answers) => flowFor(answers).every((s) => isAnswered(
 // ---- plan ready (03.13) ----
 // The plan comes from the backend/AI as data (see createPlan in services/assessment.service.js); this turns it into display text.
 // Expected shape: {workout: {focus, daysPerWeek, minutes}, nutrition: {kcal, proteinG}, firstSession: {date: 'YYYY-MM-DD', time: 'HH:MM'}}
-const FOCUS = {strength: 'Strength', muscle: 'Muscle building', 'fat-loss': 'Fat loss', general: 'General fitness', hybrid: 'Gym + cardio'};
+const FOCUS = {'lean-bulk': 'Lean bulking', cutting: 'Cutting', conditioning: 'Conditioning', maintenance: 'Maintenance'};
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 

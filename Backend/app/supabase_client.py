@@ -1,0 +1,25 @@
+import re
+
+import httpx
+
+_TABLE = re.compile(r"[a-z][a-z0-9_]*\Z")
+
+
+class SupabaseREST:
+    """User-scoped PostgREST access; no global mutable Authorization header."""
+
+    def __init__(self, url: str, anon_key: str, http: httpx.Client):
+        self.url = url.rstrip("/")
+        self.anon_key = anon_key
+        self.http = http
+
+    def get(self, table: str, token: str, params: dict | None = None) -> list[dict]:
+        if not _TABLE.fullmatch(table):
+            raise ValueError("Invalid table name")
+        response = self.http.get(
+            f"{self.url}/rest/v1/{table}",
+            params=params or {"select": "*"},
+            headers={"apikey": self.anon_key, "Authorization": f"Bearer {token}"},
+        )
+        response.raise_for_status()
+        return response.json()

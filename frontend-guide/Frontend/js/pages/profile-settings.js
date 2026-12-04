@@ -29,6 +29,7 @@ function render() {
         <form id="acc-form" novalidate>
           ${field('acc-name', 'Full name', `<input class="input" id="acc-name" type="text" autocomplete="name" maxlength="60" value="${esc(p.name)}" aria-describedby="acc-name-err">`)}
           ${field('acc-email', 'Email address', `<input class="input" id="acc-email" type="email" autocomplete="email" value="${esc(p.email)}" aria-describedby="acc-email-err">`)}
+          ${field('acc-timezone', 'Timezone for reminders', `<input class="input" id="acc-timezone" type="text" value="${esc(p.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone)}" placeholder="e.g. Asia/Manila" aria-describedby="acc-timezone-err">`)}
           <button class="btn btn--primary pf-btn" type="submit" id="acc-save">Save changes</button>
         </form>
       </section>
@@ -101,15 +102,18 @@ async function onSaveAccount(e) {
   e.preventDefault();
   const name = $('#acc-name').value.trim();
   const email = $('#acc-email').value.trim();
-  clearErrors('acc-name', 'acc-email');
+  const timezone = $('#acc-timezone').value.trim();
+  clearErrors('acc-name', 'acc-email', 'acc-timezone');
   if (!name) { setError('acc-name', 'Enter your name.'); $('#acc-name').focus(); return; }
   if (!EMAIL_OK.test(email)) { setError('acc-email', 'Enter a valid email address.'); $('#acc-email').focus(); return; }
-  if (name === profile.name && email === profile.email) { toast('No changes to save.'); return; }
+  try { new Intl.DateTimeFormat('en', {timeZone: timezone}); }
+  catch { setError('acc-timezone', 'Enter a valid timezone, such as Asia/Manila.'); $('#acc-timezone').focus(); return; }
+  if (name === profile.name && email === profile.email && timezone === profile.timezone) { toast('No changes to save.'); return; }
   const btn = $('#acc-save');
   btn.disabled = true; btn.textContent = 'Saving…';
   try {
-    const saved = await saveAccount({name, email});
-    profile.name = saved.name; profile.email = saved.email;
+    const saved = await saveAccount({name, email, timezone});
+    profile.name = saved.name; profile.email = saved.email; profile.timezone = saved.timezone;
     $('#acc-name').value = saved.name; $('#acc-email').value = saved.email;
     setSession({...getSession(), name: saved.name, email: saved.email}); // TODO: backend: the server session already knows the new name
     toast('Account details saved.');

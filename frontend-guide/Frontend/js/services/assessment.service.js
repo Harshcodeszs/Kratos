@@ -9,9 +9,22 @@ import {getSession} from '../core/auth.js';
 const draftKey = () => `kratos_assessment_draft:${getSession()?.email ?? 'guest'}`;
 const emptyDraft = () => ({answers: {}, plan: null});
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const GOALS = ['lean-bulk', 'cutting', 'conditioning', 'maintenance'];
+const DURATIONS = [30, 45, 60, 75];
+export const compatibleAnswers = (a) => a && typeof a === 'object'
+  && (!('goal' in a) || GOALS.includes(a.goal))
+  && (!('sessionMinutes' in a) || DURATIONS.includes(a.sessionMinutes));
 
 export async function loadDraft() {
-  if (USE_MOCK) return JSON.parse(localStorage.getItem(draftKey()) || 'null') ?? emptyDraft();
+  if (USE_MOCK) {
+    try {
+      const draft = JSON.parse(localStorage.getItem(draftKey()) || 'null');
+      if (!draft) return emptyDraft();
+      if (compatibleAnswers(draft.answers)) return draft;
+    } catch { /* incompatible or corrupt development draft */ }
+    localStorage.removeItem(draftKey());
+    return emptyDraft();
+  }
   // TODO: backend: GET /assessment/draft -> {answers, plan|null}
   return api('/assessment/draft');
 }
@@ -51,13 +64,13 @@ export async function interpretCustomText({kind, text}) {
 
 // Mock plan maths (Mifflin-St Jeor + activity factor). Placeholder only: the real numbers come from the backend/AI.
 const ACTIVITY = {sedentary: 1.2, light: 1.375, moderate: 1.55, very: 1.725};
-const GOAL_KCAL = {strength: 100, muscle: 250, 'fat-loss': -450, general: 0, hybrid: 0};
+const GOAL_KCAL = {'lean-bulk': 250, cutting: -450, conditioning: 0, maintenance: 0};
 const DAY_INDEX = {sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6};
 
 function buildMockPlan(a) {
   const bmr = 10 * a.weightKg + 6.25 * a.heightCm - 5 * a.age + (a.sex === 'male' ? 5 : -161);
   const kcal = Math.round((bmr * (ACTIVITY[a.activity] ?? 1.375) + (GOAL_KCAL[a.goal] ?? 0)) / 10) * 10;
-  const proteinG = Math.round(a.weightKg * (['strength', 'muscle', 'fat-loss'].includes(a.goal) ? 2 : 1.6));
+  const proteinG = Math.round(a.weightKg * (['lean-bulk', 'cutting'].includes(a.goal) ? 2 : 1.6));
   // first session: the next chosen training day from tomorrow, at the preferred time
   const day = new Date();
   for (let i = 0; i < 8; i++) {

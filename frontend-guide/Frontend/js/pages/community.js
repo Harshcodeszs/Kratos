@@ -7,7 +7,7 @@ import {toast} from '../components/toast.js';
 import {openDialog} from '../components/dialog.js';
 import {openReportDialog} from '../features/report-dialog.js';
 import {openPostDialog, getPostDraft} from '../features/post-dialog.js';
-import {getFeed, getPost, likePost, followAuthor, savePost, getSavedPosts, getStreak, addComment, deletePost} from '../services/community.service.js';
+import {getFeed, getPost, likePost, followAuthor, savePost, getSavedPosts, getStreak, addComment, deleteComment, deletePost} from '../services/community.service.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
 
@@ -48,7 +48,6 @@ function headHtml(p, pfx = '') {
       <header class="cm-post__head">
         <span class="cm-ava" aria-hidden="true">${esc(initial(p.author))}</span>
         <div class="cm-post__who"><h3 id="pt-${pfx}${esc(p.id)}">${esc(p.author)}</h3><p class="muted">${esc(p.when)} · ${esc(p.topic)}${p.edited ? ' · Edited' : ''}</p></div>
-        ${p.mine ? '' : `<button class="cm-pill cm-pill--quiet cm-follow${p.following ? ' is-on' : ''}" type="button" data-act="follow" data-id="${esc(p.id)}" aria-pressed="${p.following}" aria-label="Follow ${esc(p.author)}">${p.following ? 'Following' : 'Follow'}</button>`}
       </header>`;
 }
 
@@ -68,7 +67,6 @@ function barHtml(p, detail) {
         ${detail
           ? `<span class="cm-pill cm-pill--static">Comments · ${p.comments.length}</span>`
           : `<button class="cm-pill" type="button" data-act="comments" data-id="${id}" aria-expanded="${open}" aria-controls="th-${id}">Comments · ${p.comments.length}</button>`}
-        <button class="cm-pill${p.saved ? ' is-on' : ''}" type="button" data-act="save" data-id="${id}" aria-pressed="${p.saved}" aria-label="Save post by ${esc(p.author)}">${p.saved ? 'Saved' : 'Save'}</button>
         <div class="cm-post__more">${p.mine
           ? `<button class="cm-pill cm-pill--quiet" type="button" data-act="edit" data-id="${id}">Edit</button><button class="cm-pill cm-pill--quiet" type="button" data-act="delete" data-id="${id}">Delete</button>`
           : `<button class="cm-pill cm-pill--quiet" type="button" data-act="report" data-id="${id}" aria-label="Report post by ${esc(p.author)}">Report</button>`}</div>
@@ -81,7 +79,7 @@ function commentsHtml(p) {
   return `
     <div class="cm-thread" id="th-${esc(p.id)}">
       ${shown.map((c) => `
-        <div class="cm-comment"><p class="cm-comment__who"><strong>${esc(c.author)}</strong><span>${esc(c.when)}</span></p><p>${esc(c.text)}</p></div>`).join('')}
+        <div class="cm-comment"><p class="cm-comment__who"><strong>${esc(c.author)}</strong><span>${esc(c.when)}</span></p><p>${esc(c.text)}</p>${c.mine ? `<button class="cm-pill cm-pill--quiet" type="button" data-act="delete-comment" data-id="${esc(p.id)}" data-cid="${esc(c.id)}">Delete comment</button>` : ''}</div>`).join('')}
       ${p.comments.length > shown.length ? `<button class="cm-more" type="button" data-act="all" data-id="${esc(p.id)}">View all ${p.comments.length} comments</button>` : ''}
       <form class="cm-cform" data-id="${esc(p.id)}" novalidate>
         <label class="cm-label" for="ci-${esc(p.id)}">Join the conversation</label>
@@ -134,7 +132,7 @@ function commentRow(c, p) {
         <li class="cm-crow">
           <span class="cm-ava cm-ava--sm" aria-hidden="true">${esc(initial(c.author))}</span>
           <div class="cm-crow__body"><p class="cm-comment__who"><strong>${esc(c.author)}</strong><span>${esc(c.when)}</span></p><p class="cm-crow__text">${esc(c.text)}</p></div>
-          ${c.mine ? '' : `<button class="cm-pill cm-pill--quiet cm-crow__report" type="button" data-act="report-comment" data-id="${esc(p.id)}" data-cid="${esc(c.id)}" aria-label="Report comment by ${esc(c.author)}">Report</button>`}
+          ${c.mine ? `<button class="cm-pill cm-pill--quiet" type="button" data-act="delete-comment" data-id="${esc(p.id)}" data-cid="${esc(c.id)}">Delete comment</button>` : ''}
         </li>`;
 }
 
@@ -389,6 +387,35 @@ function openDelete(id, trigger) {
   });
 }
 
+function openDeleteComment(postId, commentId, trigger) {
+  const dlg = openDialog({trigger});
+  dlg.set(`
+    <h2 class="dlg__title" id="dlg-title">Delete your comment?</h2>
+    <p class="dlg__sub">This removes your comment from the conversation.</p>
+    <p class="cm-photo-err" id="dc-error" role="alert" hidden></p>
+    <div class="dlg__actions"><button class="btn" type="button" data-close>Cancel</button><button class="btn btn--primary" type="button" id="dc-go">Delete comment</button></div>`);
+  dlg.el.querySelector('#dc-go').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    dlg.lock(true);
+    try {
+      await deleteComment({postId, commentId});
+      const post = find(postId);
+      if (post) post.comments = post.comments.filter((c) => c.id !== commentId);
+      dlg.lock(false);
+      dlg.close();
+      redraw();
+      toast('Comment deleted.');
+    } catch {
+      dlg.lock(false);
+      btn.disabled = false;
+      const error = dlg.el.querySelector('#dc-error');
+      error.textContent = 'We couldn’t delete your comment. Try again.';
+      error.hidden = false;
+    }
+  });
+}
+
 function openEdit(id, trigger) {
   const p = find(id);
   if (!p) return;
@@ -426,7 +453,7 @@ function onClick(e) {
     renderFeed(`[data-act="comments"][data-id="${id}"]`);
   } else if (b.dataset.act === 'all' || b.dataset.act === 'open') location.hash = `#post-${encodeURIComponent(id)}`;
   else if (b.dataset.act === 'report') openReportDialog({trigger: b, id});
-  else if (b.dataset.act === 'report-comment') openReportDialog({trigger: b, id, commentId: b.dataset.cid});
+  else if (b.dataset.act === 'delete-comment') openDeleteComment(id, b.dataset.cid, b);
   else if (b.dataset.act === 'edit') openEdit(id, b);
   else if (b.dataset.act === 'delete') openDelete(id, b);
 }

@@ -21,6 +21,6 @@ How the 53 SVG designs (in `design/svg/`) map to real pages. Items marked modal,
 | `pages/admin/overview.html` | 11-admin-overview |
 | `pages/admin/users.html` | 11b-admin-users, 11h-manage-user (modal) |
 | `pages/admin/exercises.html` | 11e-admin-exercises, 11g-add-exercise (modal) |
-| `pages/admin/nutrition-info.html` | 11f-admin-nutrition-info, 11l-edit-nutrition-entry (modal) |
+| `pages/admin/nutrition.html` (inactive: admin nutrition-content management is out of scope) | 11f-admin-nutrition-info, 11l-edit-nutrition-entry (modal) |
 | `pages/admin/supplements.html` | 11d-admin-supplements, 11k-add-supplement (state) |
 | `pages/admin/reported-posts.html` | 11c-admin-reported-posts, 11i-remove-post-confirm (modal), 11j-reports-resolved (tab) |

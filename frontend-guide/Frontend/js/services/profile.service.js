@@ -2,6 +2,8 @@
 import {USE_MOCK} from '../core/config.js';
 import {MOCK} from '../mock/mock-data.js';
 import {api} from '../core/api.js';
+import {compatibleAnswers} from './assessment.service.js';
+import {getSession} from '../core/auth.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const clone = (x) => structuredClone(x);
@@ -9,24 +11,29 @@ const fail = (code) => Object.assign(new Error(code), {code});
 // NOTE: js/core/api.js puts the server's `code` on the error (WRONG_PASSWORD, WEAK_PASSWORD, EMAIL_TAKEN, ...). The real branches below rely on it.
 
 const ANSWERS_KEY = 'kratos_profile_assessment'; // mock only: stands in for the server saving the rebuilt answers between pages
+const timezoneKey = () => `kratos_profile_timezone:${getSession()?.email ?? 'guest'}`;
 let db = null; // mock "server copy" for this page visit
 const server = () => {
   if (!db) {
     db = clone(MOCK.profile);
-    try { db.assessment = JSON.parse(localStorage.getItem(ANSWERS_KEY) || 'null') ?? db.assessment; } catch { /* use the default answers */ }
+    try { db.timezone = localStorage.getItem(timezoneKey()) || db.timezone; } catch { /* use the demo timezone */ }
+    try {
+      const stored = JSON.parse(localStorage.getItem(ANSWERS_KEY) || 'null');
+      if (stored && stored.preferredTime && compatibleAnswers({goal: stored.goal, sessionMinutes: stored.session})) db.assessment = stored;
+      else if (stored) localStorage.removeItem(ANSWERS_KEY);
+    } catch { localStorage.removeItem(ANSWERS_KEY); }
   }
   return db;
 };
 
-// Choices on the Update assessment screen. TODO: backend/AI: keep these values in step with the assessment (features/assessment-steps.js) and the plan builder.
-// Note: 'lean-bulk' is not one of the assessment's own goal choices yet; the profile design shows it, so the backend needs to know it.
+// Choices on the Update assessment screen match the setup assessment.
 export const OPTIONS = {
   sex: [['male', 'Male'], ['female', 'Female']],
   activity: [['sedentary', 'Mostly sitting'], ['light', 'Lightly active'], ['moderate', 'Moderately active'], ['very', 'Very active']],
-  goal: [['lean-bulk', 'Lean bulking'], ['muscle', 'Build muscle'], ['strength', 'Build strength'], ['fat-loss', 'Lose fat'], ['general', 'Improve general fitness'], ['hybrid', 'Hybrid: gym and cardio']],
+  goal: [['lean-bulk', 'Lean bulking'], ['cutting', 'Cutting'], ['conditioning', 'Conditioning'], ['maintenance', 'Maintenance']],
   experience: [['beginner', 'Beginner'], ['some', 'Some experience'], ['experienced', 'Experienced']],
   equipment: [['full-gym', 'Full gym'], ['limited', 'Limited gym equipment'], ['dumbbells-mat', 'Dumbbells and mat'], ['bodyweight', 'Bodyweight only']],
-  session: [35, 60, 75],
+  session: [30, 45, 60, 75],
   days: [['mon', 'Mon'], ['tue', 'Tue'], ['wed', 'Wed'], ['thu', 'Thu'], ['fri', 'Fri'], ['sat', 'Sat'], ['sun', 'Sun']],
 };
 const labelOf = (key, value) => OPTIONS[key].find(([v]) => v === value)?.[1] ?? String(value);
@@ -58,15 +65,17 @@ export async function getProfile() {
 }
 
 /** Save name and email. Resolves {name, email}. Rejects with code 'EMAIL_TAKEN' (mock: use taken@example.com) or 'INVALID'. */
-export async function saveAccount({name, email}) {
+export async function saveAccount({name, email, timezone}) {
   if (USE_MOCK) {
     await wait(400);
     if (email.toLowerCase() === 'taken@example.com') throw fail('EMAIL_TAKEN');
-    Object.assign(server(), {name, email});
-    return {name, email};
+    try { new Intl.DateTimeFormat('en', {timeZone: timezone}); } catch { throw fail('INVALID_TIMEZONE'); }
+    Object.assign(server(), {name, email, timezone});
+    try { localStorage.setItem(`kratos_profile_timezone:${email.toLowerCase()}`, timezone); } catch { /* demo-only setting */ }
+    return {name, email, timezone};
   }
-  // TODO: backend: PATCH /me {name, email} -> {name, email}. A changed email should be confirmed from a link sent to the new address.
-  return api('/me', {method: 'PATCH', body: JSON.stringify({name, email})});
+  // TODO: backend: PATCH /me {name, email, timezone} -> {name, email, timezone}. Validate IANA timezone server-side; confirm changed email.
+  return api('/me', {method: 'PATCH', body: JSON.stringify({name, email, timezone})});
 }
 
 /** Change the password. Resolves {ok: true}. Rejects with code 'WRONG_PASSWORD' (mock: the current one is Password1) or 'WEAK_PASSWORD'. */
@@ -114,7 +123,7 @@ export async function deleteAccount({confirm}) {
 
 /**
  * The saved answers, for the Update assessment screen. Expected shape:
- * {answers: {age, sex, height, weight, activity, goal, experience, days: ['mon', ...], session, equipment}}
+ * {answers: {age, sex, height, weight, activity, goal, experience, days: ['mon', ...], session, equipment, preferredTime}}
  * Units: age in years, height in cm, weight in kg, session in minutes. Values are the keys in OPTIONS above.
  */
 export async function getAssessmentAnswers() {

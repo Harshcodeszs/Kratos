@@ -44,7 +44,7 @@ Kratos helps first-time gym clients and fitness beginners through personalized n
 
 **Administrator:**
 - Manage user accounts.
-- Manage exercise, nutrition, and supplement information.
+- Manage exercise and supplement information.
 - Moderate reported posts and manage community content.
 
 ## 5. Core System Features
@@ -59,6 +59,8 @@ Kratos helps first-time gym clients and fitness beginners through personalized n
 | Email Notifications | Sends workout reminders, schedule updates, and system notifications. |
 | Workout Summary Export | Downloads workout plans and nutrition targets as PDFs. |
 | Fitness Community Feed | Supports pictures, captions, workout streaks, likes, comments, and reporting. |
+
+Fitness goals use `lean-bulk`, `cutting`, `conditioning`, and `maintenance` throughout assessment and planning. Standard workout durations are 30, 45, 60, and 75 minutes. The assessment records preferred workout time; users can edit their IANA timezone in profile settings. Reminders use that local time and timezone.
 
 ## 6. AI Functionalities
 
@@ -76,12 +78,13 @@ Both functionalities use GPT-OSS 20B through GroqCloud, with separate prompts an
 - Python handles numerical calculations using established formulas.
 - AI provides beginner-friendly explanations and recommendations.
 - Generated results are saved in Supabase.
+- Meal suggestions are transient guidance, not saved plan records.
 
 ### AI 2 – Adaptive Workout Planner
 
 **Purpose:** Generate personalized workout routines.
 
-**Inputs:** Fitness goal, experience level, available days, preferred duration, and available equipment.
+**Inputs:** Fitness goal, experience level, available days, preferred duration, preferred workout time, and available equipment.
 
 **Outputs:** Workout routines, recommended exercises, sets, repetitions, rest intervals, weekly workout schedule, and rest day recommendations.
 
@@ -107,13 +110,15 @@ Schedule changes require user confirmation before being applied.
 
 ## 8. Fitness Community Feed
 
-Users can create, edit, and delete personal posts, upload pictures, share system-recorded workout streaks, like and comment on posts, and report inappropriate content.
+Users can create, edit, and delete personal posts, upload pictures, share system-recorded workout streaks, like and comment on posts, delete their own comments, and report posts. Following users, saved posts, and comment reporting are deferred.
 
 **Workout streak rules:**
 - Completed scheduled workouts increase the streak.
 - Scheduled rest days do not break the streak.
 - Missed workouts break the streak unless validly rescheduled.
 - Streaks are calculated by the backend from self-reported workout completions, not independently verified physical activity.
+
+In-progress set-by-set workout state remains on the device; completed scheduled workouts are persisted in `WORKOUT_LOG` in Supabase. Supplements use direct admin create/read/update/delete without draft or publication status. Admin nutrition-content management is outside the approved scope.
 
 ## 9. Main Website Pages
 
@@ -164,6 +169,7 @@ Based on the revised Supabase ERD: **14 application entities and 17 relationship
 - API rate limiting.
 - Server-side API keys and environment variables.
 - Avoid sending identifiable user information to the AI provider.
+- Schedule reminders using preferred workout time and the account's IANA timezone; skip completed or rescheduled sessions.
 
 ## 13. Scope and Limitations
 
@@ -176,6 +182,7 @@ Based on the revised Supabase ERD: **14 application entities and 17 relationship
 - No wearable device integration or body progress tracking.
 - No gym membership management, trainer booking, or medical diagnosis.
 - Subject to free-tier hosting and AI API limitations.
+- Mock mode is for development only; it is not a production authentication or persistence mechanism.
 
 ## 14. Development Phases
 

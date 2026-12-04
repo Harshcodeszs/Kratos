@@ -37,7 +37,7 @@ function draw({stats, recentReports, newSignups}) {
       ${stat({label: 'Registered users', value: stats.users.total.toLocaleString('en'), note: `+${stats.users.thisWeek.toLocaleString('en')} this week`})}
       ${stat({label: 'Open reports', value: open.toLocaleString('en'), note: open ? 'Needs review' : 'All clear', hot: true})}
       ${stat({label: 'Exercises in library', value: stats.exercises.total.toLocaleString('en'), note: 'Used by the AI planner'})}
-      ${stat({label: 'Supplements published', value: stats.supplements.published.toLocaleString('en'), note: plural(stats.supplements.drafts, 'draft', 'drafts')})}
+      ${stat({label: 'Supplements in guide', value: stats.supplements.total.toLocaleString('en'), note: 'Optional guidance'})}
     </section>
     <div class="adm-grid">
       <section class="adm-panel" aria-labelledby="ov-reports">

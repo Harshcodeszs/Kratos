@@ -79,7 +79,10 @@ const matches = (text, search) => !search.trim() || text.toLowerCase().includes(
 
 // Mock "server copy" of the lists that only one page needs. Reports are separate (below) because Community shares them.
 let db = null;
-const server = () => (db ??= clone({users: MOCK.admin.users, exercises: MOCK.admin.exercises, nutritionEntries: MOCK.admin.nutritionEntries, supplements: MOCK.admin.supplements}));
+const server = () => (db ??= clone({
+  users: MOCK.admin.users, exercises: MOCK.admin.exercises, nutritionEntries: MOCK.admin.nutritionEntries,
+  supplements: MOCK.admin.supplements.filter((x) => x.status !== 'draft').map(({status: _legacy, ...guide}) => guide),
+}));
 let nextId = 100;
 const newId = (prefix) => `${prefix}${++nextId}`;
 const offsets = () => MOCK.admin.meta.offsets;
@@ -95,7 +98,7 @@ const findIn = (list, id) => {
 
 /**
  * Everything the overview screen shows. Resolves
- * {stats: {users: {total, thisWeek}, openReports, exercises: {total}, supplements: {published, drafts}},
+  * {stats: {users: {total, thisWeek}, openReports, exercises: {total}, supplements: {total}},
  *  recentReports: [{id, author, when, reason, reasonLabel, text}]   the newest 3 OPEN reports,
  *  newSignups: [{id, name, email, joined, whenLabel}]               the newest 5 accounts ("Today", "Yesterday", "2 days ago")}
  */
@@ -104,16 +107,13 @@ export async function getAdminOverview() {
     await wait(250);
     const s = server();
     const {reports, reportedPosts} = loadStore();
-    const open = reports.filter((r) => r.status === 'open');
+    const open = reports.filter((r) => r.status === 'open' && r.target !== 'comment');
     return clone({
       stats: {
         users: {total: s.users.length + offsets().users, thisWeek: MOCK.admin.meta.newUsersThisWeek},
         openReports: open.length,
         exercises: {total: s.exercises.length + offsets().exercises},
-        supplements: {
-          published: s.supplements.filter((x) => x.status === 'published').length + offsets().supplementsPublished,
-          drafts: s.supplements.filter((x) => x.status === 'draft').length + offsets().supplementsDrafts,
-        },
+        supplements: {total: s.supplements.length + offsets().supplementsPublished},
       },
       recentReports: open.slice(0, 3).map((r) => {
         const row = reportRow(r, reportedPosts);
@@ -396,36 +396,31 @@ function checkSupplement(d, list, ignoreId = null) {
   if (!Array.isArray(goals) || goals.some((g) => !SUPPLEMENT_GOALS.some(([k]) => k === g))) f.goals = 'Choose from the listed goals.';
   for (const [key, what, max] of [['benefits', 'what it may help with', 400], ['commonUse', 'how it is usually taken', 300], ['safety', 'who should be careful', 400]]) {
     if ((d[key] ?? '').trim().length > max) f[key] = `Keep this under ${max} characters.`;
-    else if (d.status === 'published' && !(d[key] ?? '').trim()) f[key] = `Add ${what} before publishing.`;
+    else if (!(d[key] ?? '').trim()) f[key] = `Add ${what} before saving.`;
   }
-  // A published guide must be complete (including who should be careful) and apply to at least one goal. A draft only needs a name.
-  if (d.status === 'published' && !f.goals && !goals.length) f.goals = 'Choose at least one goal before publishing.';
-  if (!CONTENT_STATUSES.some(([v]) => v === d.status)) f.status = 'Choose a status.';
+  if (!f.goals && !goals.length) f.goals = 'Choose at least one goal.';
   return f;
 }
 const cleanSupplement = (d) => ({
   name: d.name.trim(),
   goals: SUPPLEMENT_GOALS.map(([k]) => k).filter((k) => (d.goals ?? []).includes(k)), // keeps the list order and drops duplicates
-  status: d.status, benefits: (d.benefits ?? '').trim(), commonUse: (d.commonUse ?? '').trim(), safety: (d.safety ?? '').trim(),
+  benefits: (d.benefits ?? '').trim(), commonUse: (d.commonUse ?? '').trim(), safety: (d.safety ?? '').trim(),
 });
 
 /**
- * The supplements table. status: 'all' | 'published' | 'draft'. Resolves
- * {items: [{id, name, goals: ['lean-bulk', ...], goalsLabel: 'Lean bulking, Maintenance' | 'All goals', status, updated, updatedLabel, benefits, commonUse, safety}], total, counts: {published, draft}}
- * `counts` are the real numbers in the library (they match the overview).
+ * The supplements catalog contains complete guides only; incomplete legacy mock drafts are not active.
  */
-export async function listSupplements({search = '', status = 'all'} = {}) {
+export async function listSupplements({search = ''} = {}) {
   if (USE_MOCK) {
     await wait(250);
     const all = server().supplements;
-    const list = all.filter((x) => (status === 'all' || x.status === status) && matches(x.name, search));
+    const list = all.filter((x) => matches(x.name, search));
     return clone({
       items: list.map(supplementView), total: list.length,
-      counts: {published: all.filter((x) => x.status === 'published').length + offsets().supplementsPublished, draft: all.filter((x) => x.status === 'draft').length + offsets().supplementsDrafts},
     });
   }
-  // TODO: backend: GET /admin/supplements?search=&status= -> {items, total, counts}.
-  return api(`/admin/supplements${qs({search, status})}`);
+  // TODO: backend: GET /admin/supplements?search= -> {items, total}.
+  return api(`/admin/supplements${qs({search})}`);
 }
 
 /** One supplement for the Edit supplement form. Resolves {supplement}. */
@@ -436,8 +431,7 @@ export async function getAdminSupplement({id}) {
 }
 
 /**
- * Add a supplement: {name, goals: [...keys], benefits, commonUse, safety, status: 'draft'|'published'} ("Save draft" = draft, "Publish" = published). Resolves {supplement}.
- * Rejects with 'VALIDATION' and .fields {name?, goals?, benefits?, commonUse?, safety?, status?}. A draft only needs a name; publishing needs every field.
+ * Add a complete supplement guide; no draft or publication status.
  */
 export async function addSupplement(data) {
   if (USE_MOCK) {
@@ -449,8 +443,7 @@ export async function addSupplement(data) {
     s.supplements.unshift(supplement);
     return clone({supplement: supplementView(supplement)});
   }
-  // TODO: backend: POST /admin/supplements {name, goals, benefits, commonUse, safety, status} -> {supplement}. 422 {code: 'VALIDATION', fields} for bad input.
-  // Published supplements appear in users' Supplement guide, filtered by their goal, always with the "not medical advice" note. Keep this reviewed text, not free AI output.
+  // TODO: backend: POST /admin/supplements {name, goals, benefits, commonUse, safety} -> {supplement}. 422 {code: 'VALIDATION', fields} for bad input.
   return api('/admin/supplements', {method: 'POST', body: JSON.stringify(data)});
 }
 
@@ -466,19 +459,8 @@ export async function updateSupplement({id, ...data}) {
     Object.assign(x, cleanSupplement(next), {updated: today()});
     return clone({supplement: supplementView(x)});
   }
-  // TODO: backend: PATCH /admin/supplements/:id {name?, goals?, benefits?, commonUse?, safety?, status?} -> {supplement}. Same validation as POST.
+  // TODO: backend: PATCH /admin/supplements/:id {name?, goals?, benefits?, commonUse?, safety?} -> {supplement}. Same validation as POST.
   return api(`/admin/supplements/${id}`, {method: 'PATCH', body: JSON.stringify(data)});
-}
-
-/** Publish a draft. Resolves {supplement}. Rejects with 'VALIDATION' and .fields when something is still missing. */
-export const publishSupplement = ({id}) => setSupplementStatus(id, 'published');
-/** Unpublish ("Unpublish"): it goes back to a draft and disappears from users' guide. Resolves {supplement}. */
-export const unpublishSupplement = ({id}) => setSupplementStatus(id, 'draft');
-
-async function setSupplementStatus(id, status) {
-  if (USE_MOCK) return updateSupplement({id, status});
-  // TODO: backend: PUT /admin/supplements/:id/status {status: 'published'|'draft'} -> {supplement}. Publishing runs the same completeness check as POST.
-  return api(`/admin/supplements/${id}/status`, {method: 'PUT', body: JSON.stringify({status})});
 }
 
 /** Delete a supplement. Resolves {ok: true}. */
@@ -544,7 +526,7 @@ function reportDetail(r, posts) {
     canRestore: r.status === 'resolved' && r.decision === 'removed',
   };
 }
-const countsOf = (reports) => ({open: reports.filter((r) => r.status === 'open').length, resolved: reports.filter((r) => r.status === 'resolved').length});
+const countsOf = (reports) => ({open: reports.filter((r) => r.status === 'open' && r.target !== 'comment').length, resolved: reports.filter((r) => r.status === 'resolved' && r.target !== 'comment').length});
 const decide = (r, decision) => Object.assign(r, {status: 'resolved', decision, decidedBy: adminName(), decidedOn: today()});
 
 /**
@@ -556,7 +538,7 @@ export async function listReports({status = 'open'} = {}) {
   if (USE_MOCK) {
     await wait(250);
     const {reports, reportedPosts} = loadStore();
-    return clone({reports: reports.filter((r) => r.status === status).map((r) => reportRow(r, reportedPosts)), counts: countsOf(reports)});
+    return clone({reports: reports.filter((r) => r.status === status && r.target !== 'comment').map((r) => reportRow(r, reportedPosts)), counts: countsOf(reports)});
   }
   // TODO: backend: GET /admin/reports?status=open|resolved&cursor= -> {reports, counts, nextCursor?}. Newest first.
   return api(`/admin/reports${qs({status})}`);
