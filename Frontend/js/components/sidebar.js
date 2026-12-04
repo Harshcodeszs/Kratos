@@ -1,10 +1,10 @@
-import {clearSession} from '../core/auth.js';
+import {clearSession,getSession} from '../core/auth.js';
 
 // [key, label, page, icon]
 const USER=[['dashboard','Dashboard','dashboard.html','dashboard'],['nutrition','Nutrition plan','nutrition-plan.html','nutrition'],['workout','Workout plan','workout-plan.html','workout'],['schedule','Workout schedule','workout-schedule.html','schedule'],['supplements','Supplement guide','supplement-guide.html','supplements']];
 const COMMUNITY=['community','Community','community.html','community'];
 const PROFILE=['profile','Profile settings','profile-settings.html','profile'];
-const ADMIN=[['overview','Overview','overview.html'],['users','Users','users.html'],['exercises','Exercises','exercises.html'],['nutrition-info','Nutrition info','nutrition-info.html'],['supplements','Supplements','supplements.html'],['reports','Reported posts','reported-posts.html']];
+const ADMIN=[['overview','Overview','overview.html'],['users','Users','users.html'],['exercises','Exercises','exercises.html'],['nutrition-info','Nutrition info','nutrition.html'],['supplements','Supplements','supplements.html'],['reports','Reported posts','reported-posts.html']];
 // items shown in the workspace list while setting up (locked) and after setup is complete (links)
 const WORKSPACE=[...USER.map(([,t,h])=>[t,h]),['Community','community.html'],['Profile settings','profile-settings.html']];
 const LOCK='<svg class="nav-item__lock" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
@@ -20,7 +20,8 @@ const ICONS={
   default:'<rect x="4" y="4" width="16" height="16" rx="4"/>',
 };
 const icon=k=>`<svg class="nav-item__icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k]||ICONS.default}</svg>`;
-const link=(a,[k,t,h,i],base)=>`<a class="nav-item ${a===k?'is-active':''}" href="${base}${h}"${a===k?' aria-current="page"':''}>${icon(i)}${t}</a>`;
+const badge=k=>k==='reports'?'<span class="adm-side-badge" data-report-badge hidden></span>':''; // admin only: filled by refreshReportBadge()
+const link=(a,[k,t,h,i],base)=>`<a class="nav-item ${a===k?'is-active':''}" href="${base}${h}"${a===k?' aria-current="page"':''}>${icon(i)}${t}${badge(k)}</a>`;
 const brand='<div class="brand"><img src="../../assets/images/kratos-k-logo.png" alt="" height="26"><span class="brand__text"><b>KRATOS</b><small>ATHLETA</small></span></div>';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -34,6 +35,8 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
  *  assessmentHref - where the prompt's link goes (default: from an app page)
  *  total  - (setup modes) number of assessment steps, shown next to "Fitness assessment"
  *  user   - {name} shown under the logo (setup modes and the workspace sidebar)
+ *  admin  - also shows the ADMIN pill, the signed-in name with "Administrator", the "Manage" label and a live open-report count on "Reported posts".
+ *           Call refreshReportBadge() after a page changes the number of open reports.
  */
 export function mountSidebar(active,{admin=false,locked=false,setup=null,base='',total=0,user={},lockPlan=false,assessmentHref='../onboarding/assessment.html'}={}){
   const el=document.getElementById('sidebar');
@@ -59,11 +62,30 @@ export function mountSidebar(active,{admin=false,locked=false,setup=null,base=''
     const list=items=>`<ul class="nav-list">${items.map(i=>`<li>${gated(i)?lockedItem(i):link(active,i,base)}</li>`).join('')}</ul>`;
     const prompt=lockPlan&&!admin?`<div class="side-callout"><p class="side-callout__title">Finish setup to unlock</p><p class="side-callout__text">Your plan pages open once the assessment is done.</p><a class="side-callout__link" href="${esc(assessmentHref)}">Start assessment →</a></div>`:'';
     el.innerHTML=`${brand}
-  ${admin?'':`<div class="side-user"><p class="side-user__name">${esc(user?.name||'Your account')}</p><p class="side-user__sub">Your personal workspace</p></div>`}
+  ${admin
+    ?`<div class="side-user side-user--admin"><span class="adm-side-pill">Admin</span><p class="side-user__name">${esc(user?.name||getSession()?.name||'Gym Bai Admin')}</p><p class="side-user__sub">Administrator</p></div>`
+    :`<div class="side-user"><p class="side-user__name">${esc(user?.name||'Your account')}</p><p class="side-user__sub">Your personal workspace</p></div>`}
   <nav class="side-nav" aria-label="Main">${admin
-    ?list(ADMIN)
+    ?`<p class="eyebrow sidebar__label">Manage</p>${list(ADMIN)}`
     :`<p class="eyebrow sidebar__label">My plan</p>${list(USER)}<p class="eyebrow sidebar__label">Connect</p>${list([COMMUNITY])}${prompt}`}</nav>
   <div class="sidebar__bottom">${admin?'':link(active,PROFILE,base)}<a class="nav-item" href="../auth/login.html" data-logout>${icon('logout')}Log out</a></div>`;
   }
   el.querySelector('[data-logout]')?.addEventListener('click',()=>clearSession());
+  if(admin&&!setupMode) refreshReportBadge();
+}
+
+/**
+ * Admin sidebar: ask for the number of open reports and show it next to "Reported posts" (hidden at 0).
+ * Safe to call any time. The service is loaded on demand, so user pages never download admin code. If the count cannot be loaded the badge stays hidden.
+ */
+export async function refreshReportBadge(){
+  const el=document.querySelector('[data-report-badge]');
+  if(!el) return;
+  try{
+    const {getOpenReportCount}=await import('../services/admin.service.js');
+    const {open}=await getOpenReportCount(); // TODO: backend: GET /admin/reports/count (see services/admin.service.js)
+    el.textContent=open>99?'99+':String(open);
+    el.setAttribute('aria-label',`${open} open report${open===1?'':'s'}`);
+    el.hidden=open===0;
+  }catch{ el.hidden=true; }
 }

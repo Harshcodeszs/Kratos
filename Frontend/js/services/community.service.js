@@ -2,6 +2,7 @@
 import {USE_MOCK} from '../core/config.js';
 import {MOCK} from '../mock/mock-data.js';
 import {api} from '../core/api.js';
+import {addMockReport, getHiddenContent} from './admin.service.js'; // mock only: reports and removals are shared with the admin pages (kratos_admin_reports)
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const clone = (x) => structuredClone(x);
@@ -12,8 +13,13 @@ let db = null;
 const server = () => (db ??= clone(MOCK.community));
 let nextId = 100;
 
+// Mock only: what admins removed on the Reported posts page. Removed posts and comments do not show here any more.
+// TODO: backend: GET /community/posts and GET /community/posts/:id must leave out content an admin removed.
+const hiddenNow = () => getHiddenContent();
+const isHidden = (p, h) => h.posts.has(p.id);
+
 // What the page reads: the stored post plus the person's own follow and save state.
-const view = (p) => ({...p, following: server().following.includes(p.authorId), saved: server().saved.includes(p.id)});
+const view = (p, h = hiddenNow()) => ({...p, comments: p.comments.filter((c) => !h.comments.has(`${p.id}:${c.id}`)), following: server().following.includes(p.authorId), saved: server().saved.includes(p.id)});
 const inTab = (p, tab) => (tab === 'mine' ? p.mine : tab === 'following' ? server().following.includes(p.authorId) && !p.mine : p.inFeed);
 const findPost = (id) => {
   const p = server().posts.find((x) => x.id === id);
@@ -35,8 +41,9 @@ export async function getFeed({tab, cursor = null}) {
     await wait(250);
     const start = cursor ? Number(cursor) : 0;
     if (start > 0 && new URLSearchParams(location.search).has('offline')) throw new Error('OFFLINE');
-    const list = server().posts.filter((p) => inTab(p, tab));
-    const page = list.slice(start, start + PAGE).map(view);
+    const h = hiddenNow();
+    const list = server().posts.filter((p) => inTab(p, tab) && !isHidden(p, h));
+    const page = list.slice(start, start + PAGE).map((p) => view(p, h));
     const summary = tab === 'mine' ? {posts: list.length, likes: list.reduce((n, x) => n + x.likes, 0)} : null;
     return clone({posts: page, nextCursor: start + PAGE < list.length ? String(start + PAGE) : null, summary});
   }
@@ -48,7 +55,9 @@ export async function getFeed({tab, cursor = null}) {
 export async function getPost({id}) {
   if (USE_MOCK) {
     await wait(250);
-    return clone({post: view(findPost(id))});
+    const post = findPost(id);
+    if (isHidden(post, hiddenNow())) throw new Error('NOT_FOUND'); // removed by an admin
+    return clone({post: view(post)});
   }
   // TODO: backend: GET /community/posts/:id -> {post}. 404 when it was deleted.
   return api(`/community/posts/${id}`);
@@ -100,7 +109,8 @@ export async function getSavedPosts() {
   if (USE_MOCK) {
     await wait(200);
     const s = server();
-    const all = [...s.saved].reverse().map((id) => s.posts.find((p) => p.id === id)).filter(Boolean);
+    const h = hiddenNow();
+    const all = [...s.saved].reverse().map((id) => s.posts.find((p) => p.id === id)).filter((p) => p && !isHidden(p, h));
     return {count: all.length, posts: all.slice(0, 3).map((p) => ({id: p.id, author: p.author, text: p.text}))};
   }
   // TODO: backend: GET /community/saved?limit=3 -> {count, posts}. Skip posts that were deleted.
@@ -210,9 +220,23 @@ export async function deletePost({id}) {
 
 /**
  * Report someone else's post, or one comment on it (pass commentId). reason: 'spam' | 'unsafe' | 'harassment' | 'other'. Resolves {ok: true}.
+ * Mock: the report is filed in the store shared with the admin pages (localStorage `kratos_admin_reports`, see services/admin.service.js),
+ * so it shows on the admin "Reported posts" screen. Reporting the same post or comment twice does not make a second report.
  */
 export async function reportPost({id, commentId = null, reason, details = ''}) {
-  if (USE_MOCK) { await wait(400); return {ok: true}; }
-  // TODO: backend: POST /community/posts/:id/report {commentId?, reason, details} -> {ok: true}. It shows up on the admin "Reported posts" screen.
+  if (USE_MOCK) {
+    await wait(400);
+    const post = findPost(id);
+    const comment = commentId ? post.comments.find((c) => c.id === commentId) : null;
+    if (commentId && !comment) throw new Error('NOT_FOUND');
+    addMockReport({
+      post: {id: post.id, authorId: post.authorId, author: post.author, when: post.when, topic: post.topic, text: post.text, image: post.image},
+      comment: comment ? {id: comment.id, author: comment.author, text: comment.text} : null,
+      reason, details, reporter: server().me.name,
+    });
+    return {ok: true};
+  }
+  // TODO: backend: POST /community/posts/:id/report {commentId?, reason, details} -> {ok: true}. It shows up on the admin "Reported posts" screen (GET /admin/reports).
+  // Ignore a second open report from the same person about the same post or comment. A person cannot report their own post.
   return api(`/community/posts/${id}/report`, {method: 'POST', body: JSON.stringify({commentId, reason, details})});
 }

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Reported posts · Kratos</title>
+  <title>Reported posts · Kratos Admin</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../../css/main.css">
@@ -13,14 +13,28 @@
 <div class="app-shell">
   <aside id="sidebar" class="sidebar"></aside>
   <main class="main">
-    <header class="page-header"><div><h1>Reported posts</h1><p class="muted"></p></div></header>
-    <!-- SVG: 11c-admin-reported-posts -->
-    <!-- SVG: 11i-remove-post-confirm (modal) -->
-    <!-- SVG: 11j-reports-resolved (tab) -->
+    <header class="page-header adm-head">
+      <div><h1>Reported posts</h1><p class="muted">Remove posts that break the rules, or dismiss the report.</p></div>
+    </header>
+    <!-- 11c-admin-reported-posts, 11i-remove-post-confirm (dialog), 11j-reports-resolved (tab): filled by js/pages/admin/reported-posts.js -->
+    <div class="adm">
+      <div class="adm-toolbar">
+        <div class="tabs" role="group" aria-label="Report status">
+          <button class="tab is-active" type="button" data-tab="open" id="tab-open" aria-pressed="true">Open</button>
+          <button class="tab" type="button" data-tab="resolved" id="tab-resolved" aria-pressed="false">Resolved</button>
+        </div>
+      </div>
+      <div class="adm-reports" id="reports-view" aria-busy="true">
+        <ul class="adm-rlist" id="rlist" aria-label="Reports"></ul>
+        <section class="adm-review" id="review" aria-label="Report details" hidden></section>
+      </div>
+      <div id="reports-error" hidden></div>
+      <p class="sr-only" id="reports-status" role="status"></p>
+    </div>
   </main>
 </div>
   <div id="modal-root"></div>
   <div id="toast-root"></div>
-  <script type="module" src="../../js/pages/admin-reported-posts.js"></script>
+  <script type="module" src="../../js/pages/admin/reported-posts.js"></script>
 </body>
 </html>

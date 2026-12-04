@@ -2,7 +2,11 @@ export const MOCK={
   user:{name:'Alex Morgan',email:'alex.morgan@example.com',role:'user'},
   // Demo accounts for the auth screens (UI only). TODO: backend - remove once real auth exists.
   // Returning user: alex.morgan@example.com / Password1  (assessment done -> dashboard)
-  accounts:[{name:'Alex Morgan',email:'alex.morgan@example.com',password:'Password1',role:'user',assessmentDone:true}],
+  accounts:[
+    {name:'Alex Morgan',email:'alex.morgan@example.com',password:'Password1',role:'user',assessmentDone:true},
+    // Admin demo account: admin@example.com / Password1 -> pages/admin/overview.html (see ROUTES in services/auth.service.js)
+    {name:'Gym Bai Admin',email:'admin@example.com',password:'Password1',role:'admin',assessmentDone:true}
+  ],
   targets:{bmr:1724,tdee:2371,calories:2570,protein:140,carbs:345,fat:70},
   week:[{day:'Mon',type:'Push Day',status:'done'},{day:'Tue',type:'Rest'},{day:'Wed',type:'Pull Day'},{day:'Thu',type:'Rest'},{day:'Fri',type:'Leg Day'},{day:'Sat',type:'Rest'},{day:'Sun',type:'Rest'}],
   // Dashboard (UI only). TODO: backend/AI: replace with GET /dashboard (see services/dashboard.service.js).
@@ -296,6 +300,83 @@ export const MOCK={
       {label:'How we use your answers', href:'../legal/privacy.html'}
     ],
     disclaimer:'General fitness guidance only. Not medical advice.'
+  },
+  // Admin section (UI only). Everything admin lives under MOCK.admin so the empty reset arrays at the bottom of this object can never overwrite it.
+  // Read it only through services/admin.service.js. TODO: backend: replace with the /admin/* endpoints listed there.
+  admin:{
+    // Fixed mock facts. `today` matches the other mock screens (Tuesday 17 Nov 2026).
+    // `offsets` = rows the real library would have beyond the sample rows below, so the overview shows the designed totals (1,284 users, 86 exercises, 12 published supplements).
+    meta:{today:'2026-11-17', newUsersThisWeek:36, offsets:{users:1274, exercises:76, supplementsPublished:8, supplementsDrafts:0}},
+    // 11b / 11h. role: 'user' | 'admin'. status: 'active' | 'suspended'. joined = ISO date. lastActive = worded text.
+    users:[
+      {id:'u1', name:'Alex Morgan', email:'alex.morgan@example.com', role:'user', joined:'2026-11-12', lastActive:'Today', posts:2, status:'active'},
+      {id:'u2', name:'Jamie Rivera', email:'jamie.rivera@example.com', role:'user', joined:'2026-11-10', lastActive:'Today', posts:1, status:'active'},
+      {id:'u3', name:'Taylor Chen', email:'taylor.chen@example.com', role:'user', joined:'2026-11-09', lastActive:'Yesterday', posts:1, status:'active'},
+      {id:'u6', name:'Sam Lee', email:'sam.lee@example.com', role:'user', joined:'2026-11-05', lastActive:'Today', posts:0, status:'active'},
+      {id:'u7', name:'Maria Santos', email:'maria.santos@example.com', role:'user', joined:'2026-11-17', lastActive:'Today', posts:2, status:'active'},
+      {id:'u8', name:'Joel Reyes', email:'joel.reyes@example.com', role:'user', joined:'2026-11-17', lastActive:'Today', posts:0, status:'suspended'},
+      {id:'u9', name:'Ana Cruz', email:'ana.cruz@example.com', role:'user', joined:'2026-11-16', lastActive:'Yesterday', posts:0, status:'active'},
+      {id:'u10', name:'Ken Villanueva', email:'ken.v@example.com', role:'user', joined:'2026-11-16', lastActive:'Yesterday', posts:3, status:'active'},
+      {id:'a1', name:'Gym Bai Admin', email:'admin@example.com', role:'admin', joined:'2026-10-01', lastActive:'Today', posts:0, status:'active'},
+      {id:'u11', name:'Lia Mendoza', email:'lia.mendoza@example.com', role:'user', joined:'2026-11-15', lastActive:'2 days ago', posts:0, status:'active'}
+    ],
+    // 11e / 11g. status: 'active' | 'draft'. Only active exercises are used by the AI planner.
+    exercises:[
+      {id:'ex1', name:'Romanian deadlift', muscle:'Hamstrings, back', equipment:'Dumbbells', level:'Beginner', status:'active', instructions:'Hold the weights in front of your thighs. Push your hips back with a soft knee bend, lower until you feel a stretch, then stand tall.', updated:'2026-11-12'},
+      {id:'ex2', name:'One-arm dumbbell row', muscle:'Back', equipment:'Dumbbells', level:'Beginner', status:'active', instructions:'Rest one hand on a bench. Pull the weight toward your hip, pause, then lower slowly.', updated:'2026-11-12'},
+      {id:'ex3', name:'Bent-over reverse fly', muscle:'Rear shoulders', equipment:'Dumbbells', level:'Beginner', status:'active', instructions:'Hinge forward with a flat back. Raise both arms out to the sides, then lower with control.', updated:'2026-11-08'},
+      {id:'ex4', name:'Dumbbell floor press', muscle:'Chest', equipment:'Dumbbells', level:'Beginner', status:'active', instructions:'Lie on your back with knees bent. Press the weights up over your chest, then lower until your upper arms touch the floor.', updated:'2026-11-08'},
+      {id:'ex5', name:'Glute bridge', muscle:'Glutes', equipment:'Mat', level:'Beginner', status:'active', instructions:'Lie on your back with knees bent. Press through your heels to lift your hips, squeeze, then lower.', updated:'2026-11-05'},
+      {id:'ex6', name:'Goblet squat', muscle:'Quads, glutes', equipment:'Dumbbells', level:'Beginner', status:'active', instructions:'Hold one weight at your chest. Sit down between your knees with your chest tall, then stand up.', updated:'2026-11-05'},
+      {id:'ex7', name:'Plank', muscle:'Core', equipment:'Mat', level:'Beginner', status:'active', instructions:'Rest on your forearms and toes with your body in a straight line. Hold and keep breathing.', updated:'2026-11-02'},
+      {id:'ex8', name:'Push-up', muscle:'Chest, triceps', equipment:'Bodyweight', level:'Beginner', status:'draft', instructions:'Hands under your shoulders, body in a straight line. Lower your chest toward the floor, then press back up.', updated:'2026-10-30'},
+      {id:'ex9', name:'Dumbbell shoulder press', muscle:'Shoulders', equipment:'Dumbbells', level:'Intermediate', status:'active', instructions:'Start with the weights at shoulder height. Press overhead without arching your back, then lower slowly.', updated:'2026-10-28'},
+      {id:'ex10', name:'Standing calf raise', muscle:'Calves', equipment:'Bodyweight', level:'Beginner', status:'active', instructions:'Stand tall and rise onto your toes, pause at the top, then lower slowly.', updated:'2026-10-26'}
+    ],
+    // 11f / 11l. Plain-language text that feeds the explanations on the Nutrition plan page. Numbers are NOT edited here (they come from fixed formulas).
+    // TODO: content review: wording below is draft copy written for the mock. A person should review it before launch.
+    nutritionEntries:[
+      {id:'n1', title:'Protein basics', summary:'Why protein matters and how much to aim for.', text:'Protein helps your body repair and build muscle. Your daily target is based on your weight and goal.', status:'published', updated:'2026-11-12'},
+      {id:'n2', title:'Calories and your goal', summary:'What a surplus, deficit or maintenance means.', text:'Calories are the energy your food gives you. Eating a little more than you use supports gaining, a little less supports losing, and about the same keeps your weight steady.', status:'published', updated:'2026-11-12'},
+      {id:'n3', title:'Carbs for training', summary:'Using carbs for energy around workouts.', text:'Carbs are your body’s main fuel for training. Rice, oats, potatoes and fruit before or after a session can help you feel ready and recover.', status:'published', updated:'2026-11-08'},
+      {id:'n4', title:'Healthy fats', summary:'Why fats matter and where to find them.', text:'Fats help your body absorb some vitamins and support hormones. Nuts, seeds, olive oil, eggs and oily fish are common sources.', status:'published', updated:'2026-11-08'},
+      {id:'n5', title:'Eating on a busy day', summary:'Simple meal rhythm ideas.', text:'', status:'draft', updated:'2026-11-02'},
+      {id:'n6', title:'Safe calorie limits', summary:'Why very low targets are flagged.', text:'Very low calorie targets can leave you tired and short of nutrients. If a target looks too low, we flag it and suggest talking to a dietitian or doctor.', status:'published', updated:'2026-10-30'}
+    ],
+    // 11d / 11k. goals use these keys: 'lean-bulk' | 'cutting' | 'conditioning' | 'maintenance' (all four = "All goals"). status: 'published' | 'draft'.
+    // The first three ids match the user-facing guide in MOCK.supplementGuide. TODO: backend: one source of truth for both.
+    supplements:[
+      {id:'protein', name:'Whey or plant protein', goals:['lean-bulk','maintenance'], status:'published', updated:'2026-11-12', benefits:'Helps fill your daily protein gap when food alone falls short.', commonUse:'Often mixed with water or milk as a shake. Count it toward your daily protein.', safety:'Check labels and choose tested products. Skip if dairy-sensitive.'},
+      {id:'creatine', name:'Creatine monohydrate', goals:['lean-bulk','conditioning'], status:'published', updated:'2026-11-12', benefits:'May support strength and power in repeated efforts.', commonUse:'3–5 g a day, taken consistently.', safety:'Drink enough water. Ask a doctor first if you have kidney concerns.'},
+      {id:'vitamin-d', name:'Vitamin D', goals:['lean-bulk','cutting','conditioning','maintenance'], status:'published', updated:'2026-11-08', benefits:'Supports bone and muscle health, especially with low sun exposure.', commonUse:'The right amount differs from person to person. Follow the product label.', safety:'Dose matters. Get advice before taking high amounts.'},
+      {id:'caffeine', name:'Caffeine', goals:['conditioning'], status:'draft', updated:'2026-11-06', benefits:'', commonUse:'', safety:''},
+      {id:'omega-3', name:'Omega-3', goals:['lean-bulk','cutting','conditioning','maintenance'], status:'published', updated:'2026-11-02', benefits:'Found in oily fish. Some people use it to top up their intake.', commonUse:'Follow the product label.', safety:'Ask a doctor first if you take blood thinners or are pregnant.'},
+      {id:'magnesium', name:'Magnesium', goals:['maintenance'], status:'draft', updated:'2026-10-30', benefits:'', commonUse:'', safety:''}
+    ],
+    // 11c / 11i / 11j. Posts that were reported (a snapshot, so the admin still sees them if the author edits or deletes the original).
+    // status: 'visible' | 'removed'. Community reports add rows here too (see reportPost in services/community.service.js).
+    reportedPosts:[
+      {id:'rp1', authorId:'u20', author:'Jordan P.', when:'2 hours ago', topic:'Nutrition', text:'Check out my link for cheap protein, 50% off today only! Message me for the discount code.', image:{src:'', alt:'Attached photo'}, status:'visible'},
+      {id:'rp2', authorId:'u21', author:'Casey M.', when:'5 hours ago', topic:'Supplements', text:'You should take 3x the dose, it works way faster.', image:null, status:'visible'},
+      {id:'rp3', authorId:'u22', author:'Riley T.', when:'1 day ago', topic:'Beginner strength', text:'Nobody wants to see someone like you at the gym.', image:null, status:'visible'},
+      {id:'rp4', authorId:'u23', author:'Drew K.', when:'2 days ago', topic:'Community', text:'Does anyone know a good place to sell my old couch? Moving next week.', image:null, status:'visible'},
+      {id:'rp5', authorId:'u24', author:'Pat R.', when:'1 day ago', topic:'Nutrition', text:'Message me for discounts on pills and powders.', image:null, status:'removed'},
+      {id:'rp6', authorId:'u25', author:'Lee S.', when:'2 days ago', topic:'Nutrition', text:'I wrote about my favourite protein bars on my blog, link in my profile.', image:null, status:'visible'},
+      {id:'rp7', authorId:'u26', author:'Mia T.', when:'3 days ago', topic:'Community', text:'You are too weak to be training here. Quit.', image:null, status:'removed'},
+      {id:'rp8', authorId:'u27', author:'Dan C.', when:'5 days ago', topic:'Community', text:'Anyone want to join my book club on Sundays?', image:null, status:'visible'}
+    ],
+    // One row per report. target: 'post' | 'comment' (commentId + comment snapshot when it is a comment). reason: 'spam' | 'unsafe' | 'harassment' | 'other'.
+    // status: 'open' | 'resolved'. decision (resolved only): 'removed' | 'dismissed' | 'restored'. Newest first: array order is display order.
+    reports:[
+      {id:'r1', postId:'rp1', target:'post', commentId:null, comment:null, reason:'spam', reporter:'Sam Lee', details:'This looks like an ad.', status:'open', decision:null, decidedBy:null, decidedOn:null},
+      {id:'r2', postId:'rp2', target:'post', commentId:null, comment:null, reason:'unsafe', reporter:'Maria Santos', details:'Telling people to triple a dose is not safe.', status:'open', decision:null, decidedBy:null, decidedOn:null},
+      {id:'r3', postId:'rp3', target:'post', commentId:null, comment:null, reason:'harassment', reporter:'Taylor Chen', details:'', status:'open', decision:null, decidedBy:null, decidedOn:null},
+      {id:'r4', postId:'rp4', target:'post', commentId:null, comment:null, reason:'other', reporter:'Jamie Rivera', details:'Off topic.', status:'open', decision:null, decidedBy:null, decidedOn:null},
+      {id:'r5', postId:'rp5', target:'post', commentId:null, comment:null, reason:'spam', reporter:'Ken Villanueva', details:'', status:'resolved', decision:'removed', decidedBy:'Gym Bai Admin', decidedOn:'2026-11-20'},
+      {id:'r6', postId:'rp6', target:'post', commentId:null, comment:null, reason:'spam', reporter:'Sam Lee', details:'', status:'resolved', decision:'dismissed', decidedBy:'Gym Bai Admin', decidedOn:'2026-11-19'},
+      {id:'r7', postId:'rp7', target:'post', commentId:null, comment:null, reason:'harassment', reporter:'Priya Nair', details:'', status:'resolved', decision:'removed', decidedBy:'Gym Bai Admin', decidedOn:'2026-11-18'},
+      {id:'r8', postId:'rp8', target:'post', commentId:null, comment:null, reason:'other', reporter:'Marcus Reyes', details:'', status:'resolved', decision:'dismissed', decidedBy:'Gym Bai Admin', decidedOn:'2026-11-16'}
+    ]
   },
   supplements:[],exercises:[],posts:[],users:[],reports:[]
 };

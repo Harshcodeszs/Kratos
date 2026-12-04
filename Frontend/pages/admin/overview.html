@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Admin overview · Kratos</title>
+  <title>Overview · Kratos Admin</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../../css/main.css">
@@ -13,12 +13,15 @@
 <div class="app-shell">
   <aside id="sidebar" class="sidebar"></aside>
   <main class="main">
-    <header class="page-header"><div><h1>Admin overview</h1><p class="muted"></p></div></header>
-    <!-- SVG: 11-admin-overview -->
+    <header class="page-header adm-head">
+      <div><h1>Overview</h1><p class="muted">What needs your attention today.</p></div>
+    </header>
+    <!-- 11-admin-overview: filled by js/pages/admin/overview.js -->
+    <div class="adm" id="overview" aria-busy="true"></div>
   </main>
 </div>
   <div id="modal-root"></div>
   <div id="toast-root"></div>
-  <script type="module" src="../../js/pages/admin-overview.js"></script>
+  <script type="module" src="../../js/pages/admin/overview.js"></script>
 </body>
 </html>

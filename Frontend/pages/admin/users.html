@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Users · Kratos</title>
+  <title>Users · Kratos Admin</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../../css/main.css">
@@ -13,13 +13,29 @@
 <div class="app-shell">
   <aside id="sidebar" class="sidebar"></aside>
   <main class="main">
-    <header class="page-header"><div><h1>Users</h1><p class="muted"></p></div></header>
-    <!-- SVG: 11b-admin-users -->
-    <!-- SVG: 11h-manage-user (modal) -->
+    <header class="page-header adm-head">
+      <div><h1>Users</h1><p class="muted">View and manage accounts.</p></div>
+      <div class="adm-search">
+        <label class="sr-only" for="user-search">Search name or email</label>
+        <input type="search" id="user-search" placeholder="Search name or email" autocomplete="off" spellcheck="false">
+      </div>
+    </header>
+    <!-- 11b-admin-users, 11h-manage-user (dialog): filled by js/pages/admin/users.js -->
+    <div class="adm">
+      <div class="adm-toolbar">
+        <div class="tabs" role="group" aria-label="Filter by status">
+          <button class="tab is-active" type="button" data-status="all" aria-pressed="true">All</button>
+          <button class="tab" type="button" data-status="active" aria-pressed="false">Active</button>
+          <button class="tab" type="button" data-status="suspended" aria-pressed="false">Suspended</button>
+        </div>
+      </div>
+      <section class="adm-panel" id="users-panel" tabindex="-1" aria-label="Users" aria-busy="true"></section>
+      <p class="sr-only" id="users-status" role="status"></p>
+    </div>
   </main>
 </div>
   <div id="modal-root"></div>
   <div id="toast-root"></div>
-  <script type="module" src="../../js/pages/admin-users.js"></script>
+  <script type="module" src="../../js/pages/admin/users.js"></script>
 </body>
 </html>

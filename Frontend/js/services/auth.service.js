@@ -7,6 +7,7 @@ import {api} from '../core/api.js';
 export const ROUTES = {
   dashboard: '../app/dashboard.html',
   assessment: '../onboarding/assessment.html',
+  admin: '../admin/overview.html', // admins skip the assessment and the user dashboard
 };
 
 // ---- mock helpers (UI only) ----
@@ -16,20 +17,25 @@ const STORE = 'kratos_mock_accounts'; // accounts created on the signup screen, 
 const savedAccounts = () => JSON.parse(localStorage.getItem(STORE) || '[]');
 const allAccounts = () => [...MOCK.accounts, ...savedAccounts()];
 const publicUser = (a) => ({name: a.name, email: a.email, role: a.role});
+// Admins always land on the admin overview. Everyone else: dashboard once the assessment is done, otherwise the assessment.
+const redirectFor = (a) => (a.role === 'admin' ? ROUTES.admin : a.assessmentDone ? ROUTES.dashboard : ROUTES.assessment);
 
 /**
  * Log in.
  * Resolves {user, redirect}. Rejects with an Error whose .code is 'INVALID_CREDENTIALS' (or anything else = generic failure).
+ * Mock: admin@example.com / Password1 is the admin account (role 'admin', redirect -> pages/admin/overview.html).
  */
 export async function login({email, password, remember}) {
   if (USE_MOCK) {
     await wait(700);
     const account = allAccounts().find((a) => a.email === email.trim().toLowerCase() && a.password === password);
     if (!account) throw fail('INVALID_CREDENTIALS', 'Email or password does not match.');
-    return {user: publicUser(account), remember, redirect: account.assessmentDone ? ROUTES.dashboard : ROUTES.assessment};
+    return {user: publicUser(account), remember, redirect: redirectFor(account)};
   }
-  // TODO: backend: POST /auth/login {email, password, remember}. Expected: {user, redirect?} or a 401 mapped to code 'INVALID_CREDENTIALS'.
-  return api('/auth/login', {method: 'POST', body: JSON.stringify({email, password, remember})});
+  // TODO: backend: POST /auth/login {email, password, remember}. Expected: {user: {name, email, role: 'user' | 'admin'}, redirect?} or a 401 mapped to code 'INVALID_CREDENTIALS'.
+  // The server decides the role. The page only picks the landing screen: admins -> admin overview, everyone else -> dashboard.
+  const res = await api('/auth/login', {method: 'POST', body: JSON.stringify({email, password, remember})});
+  return res.redirect ? res : {...res, redirect: res.user?.role === 'admin' ? ROUTES.admin : ROUTES.dashboard};
 }
 
 /**

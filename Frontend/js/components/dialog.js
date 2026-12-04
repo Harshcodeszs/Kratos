@@ -21,7 +21,7 @@ export function openDialog({trigger} = {}) {
     root.innerHTML = '';
     trigger?.focus?.();
   };
-  const focusables = () => [...el.querySelectorAll('button:not(:disabled), input:not(:disabled), a[href], textarea:not(:disabled)')];
+  const focusables = () => [...el.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), a[href], textarea:not(:disabled)')];
   function onKey(e) {
     if (e.key === 'Escape') { if (!locked) close(); return; }
     if (e.key !== 'Tab') return;
