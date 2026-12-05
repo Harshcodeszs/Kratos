@@ -65,8 +65,9 @@ export async function getAccessToken() {
 export function requireAuth() {
   if (USE_MOCK) { if (!getSession()) location.href = '../auth/login.html'; return; }
   if (!getSession()) { location.href = '../auth/login.html'; return; }
-  // Other workspace pages have only mock data until their later integration phases.
-  if (!location.pathname.endsWith('/profile-settings.html')) location.href = '../app/profile-settings.html';
+  // Only profile and assessment are wired to real data so far.
+  if (!location.pathname.endsWith('/profile-settings.html')
+      && !location.pathname.endsWith('/assessment.html')) location.href = '../app/profile-settings.html';
 }
 export function requireAdmin() {
   if (USE_MOCK) { if (getSession()?.role !== 'admin') location.href = '../auth/login.html'; return; }

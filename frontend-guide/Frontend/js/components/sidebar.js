@@ -44,7 +44,10 @@ export function mountSidebar(active,{admin=false,locked=false,setup=null,base=''
   const el=document.getElementById('sidebar');
   if (!USE_MOCK) {
     el.classList.add('sidebar--app');
-    el.innerHTML=`${brand}<div class="side-user"><p class="side-user__name">${esc(user?.name||'Your account')}</p><p class="side-user__sub">Account settings</p></div><nav class="side-nav" aria-label="Main"><ul class="nav-list"><li><a class="nav-item is-active" href="../app/profile-settings.html" aria-current="page">Profile settings</a></li></ul></nav><div class="sidebar__bottom"><a class="nav-item" href="../auth/login.html" data-logout>Log out</a></div>`;
+    el.innerHTML=`${brand}<div class="side-user"><p class="side-user__name">${esc(user?.name||'Your account')}</p><p class="side-user__sub">Your account</p></div><nav class="side-nav" aria-label="Main"><ul class="nav-list">
+      <li><a class="nav-item${active==='profile'?' is-active':''}" href="../app/profile-settings.html"${active==='profile'?' aria-current="page"':''}>Profile settings</a></li>
+      <li><a class="nav-item${active==='assessment'?' is-active':''}" href="../onboarding/assessment.html"${active==='assessment'?' aria-current="page"':''}>Fitness assessment</a></li>
+    </ul></nav><div class="sidebar__bottom"><a class="nav-item" href="../auth/login.html" data-logout>Log out</a></div>`;
     el.querySelector('[data-logout]').addEventListener('click', async e => {
       e.preventDefault();
       await logout();

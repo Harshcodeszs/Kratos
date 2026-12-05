@@ -1,5 +1,6 @@
 // Fitness assessment: step definitions (03.01 - 03.11 plus the branch screens) and validation. UI config only, no DOM here.
 // Answer values below are the contract with the backend/AI plan builder.
+import {USE_MOCK} from '../core/config.js';
 // TODO: backend/AI: confirm these enum values and numeric ranges with the plan generator before wiring it up.
 //
 // HOW BRANCHING WORKS
@@ -192,7 +193,9 @@ export const STEPS = [
 // ---- flow ----
 
 /** The steps this person will see, in order, for the answers given so far. */
-export const flowFor = (answers) => STEPS.filter((s) => !s.when || s.when(answers));
+export const flowFor = (answers) => STEPS.filter((s) =>
+  (USE_MOCK || (s.type !== 'confirm' && !['hybridSplit', 'cardioLocation'].includes(s.key)))
+  && (!s.when || s.when(answers)));
 
 /** Has this step been completed with the current answers? */
 export function isAnswered(s, a) {
@@ -249,12 +252,19 @@ export function validateStep(step, raw) {
       return {value: step.decimal ? Math.round(n * 10) / 10 : n};
     }
     case 'single':
-      return raw ? {value: step.numeric ? Number(raw) : raw} : {error: step.errors.empty};
+      return raw && step.options.some((o) => o.value === String(raw))
+        ? {value: step.numeric ? Number(raw) : raw} : {error: step.errors.empty};
     case 'days':
+      return Array.isArray(raw) && raw.length >= 1 && raw.length <= 7
+        && new Set(raw).size === raw.length && raw.every((v) => DAYS.some((d) => d.value === v))
+        ? {value: raw} : {error: step.errors.empty};
     case 'multi':
-      return raw && raw.length ? {value: raw} : {error: step.errors.empty};
+      return Array.isArray(raw) && raw.length && new Set(raw).size === raw.length
+        && raw.every((v) => step.options.some((o) => o.value === v))
+        && !(raw.includes('none') && raw.length !== 1)
+        ? {value: raw} : {error: step.errors.empty};
     case 'time':
-      return /^\d{2}:\d{2}$/.test(raw ?? '') ? {value: raw} : {error: step.errors.empty};
+      return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(raw ?? '') ? {value: raw} : {error: step.errors.empty};
     default:
       return {error: 'Something went wrong.'};
   }

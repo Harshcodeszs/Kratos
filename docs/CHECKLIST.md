@@ -22,14 +22,14 @@
 - [x] Confirm test account and profile cleanup
 
 ## Phase 2 – Authentication and Profile
-- [ ] Registration
-- [ ] Email verification
-- [ ] Login and logout
-- [ ] Password recovery
-- [ ] Session management
-- [ ] Role-based access
-- [ ] Profile management
-- [ ] Authentication testing
+- [x] Registration
+- [x] Email verification
+- [x] Login and logout
+- [x] Password recovery
+- [x] Session management
+- [x] Role-based access
+- [x] Profile management
+- [x] Authentication testing
 
 ## Phase 3 – Fitness Assessment
 - [ ] Assessment validation

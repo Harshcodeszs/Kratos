@@ -57,7 +57,11 @@ function render() {
         </ul>
         <a class="btn pf-btn pf-btn--outline" href="update-assessment.html">Update assessment</a>
         <p class="pf-note">Updating refreshes your workout and nutrition plans.</p>
-      </section>` : ''}
+      </section>` : `<section class="card pf-card" aria-labelledby="assessment-title">
+        <h2 class="pf-title" id="assessment-title">Fitness assessment</h2>
+        <p class="pf-note">Save or edit your answers. Nutrition, workout and schedule plans are not available yet.</p>
+        <a class="btn pf-btn pf-btn--outline" href="../onboarding/assessment.html">Open assessment</a>
+      </section>`}
 
       <section class="card pf-card" aria-labelledby="mail-title">
         <h2 class="pf-title" id="mail-title">Email notifications</h2>

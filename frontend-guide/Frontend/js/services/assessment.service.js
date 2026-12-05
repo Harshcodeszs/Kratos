@@ -3,10 +3,11 @@ import {USE_MOCK} from '../core/config.js';
 import {MOCK} from '../mock/mock-data.js';
 import {api} from '../core/api.js';
 import {getSession} from '../core/auth.js';
+import {pruneAnswers} from '../features/assessment-steps.js';
 
 // Draft = {answers, plan?}. Where a person can resume is worked out from the answers themselves (see features/assessment-steps.js).
 // `plan` is only present once the plan has been created, which is also what unlocks the workspace.
-const draftKey = () => `kratos_assessment_draft:${getSession()?.email ?? 'guest'}`;
+const draftKey = () => `kratos_assessment_draft:${USE_MOCK ? (getSession()?.email ?? 'guest') : getSession()?.id}`;
 const emptyDraft = () => ({answers: {}, plan: null});
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const GOALS = ['lean-bulk', 'cutting', 'conditioning', 'maintenance'];
@@ -25,20 +26,32 @@ export async function loadDraft() {
     localStorage.removeItem(draftKey());
     return emptyDraft();
   }
-  // TODO: backend: GET /assessment/draft -> {answers, plan|null}
-  return api('/assessment/draft');
+  const saved = await api('/assessment');
+  let draft = null;
+  try { draft = JSON.parse(sessionStorage.getItem(draftKey()) || 'null'); }
+  catch { try { sessionStorage.removeItem(draftKey()); } catch { /* storage unavailable */ } }
+  return {answers: draft?.answers ?? saved.answers ?? {}, plan: null,
+    saved: saved.answers !== null, dirty: Boolean(draft)};
 }
 
 export async function saveDraft(draft) {
   if (USE_MOCK) { localStorage.setItem(draftKey(), JSON.stringify(draft)); return draft; }
-  // TODO: backend: PUT /assessment/draft {answers}. Called after every step, so keep it cheap. (plan is written by createPlan, not here.)
-  return api('/assessment/draft', {method: 'PUT', body: JSON.stringify(draft)});
+  if (!getSession()?.id) throw new Error('Sign in before saving a draft.');
+  try { sessionStorage.setItem(draftKey(), JSON.stringify({answers: draft.answers})); }
+  catch { throw Object.assign(new Error('Could not save draft in this browser session'), {code: 'DRAFT_UNAVAILABLE'}); }
+  return draft;
 }
 
 export async function clearDraft() {
   if (USE_MOCK) { localStorage.removeItem(draftKey()); return; }
-  // TODO: backend: DELETE /assessment/draft
-  return api('/assessment/draft', {method: 'DELETE'});
+  try { sessionStorage.removeItem(draftKey()); } catch { /* already saved remotely */ }
+}
+
+export async function saveAssessment(answers) {
+  if (USE_MOCK) throw new Error('Use createPlan for the mock preview.');
+  const result = await api('/assessment', {method: 'PUT', body: JSON.stringify({answers: pruneAnswers(answers)})});
+  await clearDraft();
+  return result;
 }
 
 /**
@@ -112,9 +125,5 @@ export async function createPlan(answers, {onStage = () => {}} = {}) {
     markAssessmentDone();
     return {plan};
   }
-  // TODO: backend/AI: POST /assessment {answers} saves the final answers ("saving"). The AI then generates the workout plan ("workout")
-  // and the calorie/protein targets ("nutrition"). If generation is slow, return a job id and poll GET /assessment/status (or use SSE)
-  // calling onStage as each stage changes. Resolve {plan: {workout: {focus, daysPerWeek, minutes},
-  // nutrition: {kcal, proteinG}, firstSession: {date: 'YYYY-MM-DD', time: 'HH:MM'}}}. Mark the account's assessment as done server-side.
-  return api('/assessment', {method: 'POST', body: JSON.stringify({answers})});
+  throw new Error('Plan generation is not part of the assessment phase.');
 }

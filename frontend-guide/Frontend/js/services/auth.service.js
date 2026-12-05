@@ -68,7 +68,9 @@ export async function login({email, password, remember}) {
       }
     }
     setSession({...getSession(), user}, remember);
-    return {user, redirect: ROUTES.profile};
+    const redirect = user.role === 'admin' || (await api('/assessment')).answers
+      ? ROUTES.profile : ROUTES.assessment;
+    return {user, redirect};
   } catch (error) {
     clearSession();
     throw error;

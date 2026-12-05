@@ -76,3 +76,21 @@ def test_parent_schedule_updates_cannot_invalidate_existing_children():
     )
     assert "from public.plan_exercise" in sql
     assert "from public.workout_log" in sql
+
+
+def test_assessment_write_migration_is_atomic_and_preserves_account_boundaries():
+    sql = (MIGRATIONS / "003_assessment_write_policies.sql").read_text().lower()
+    assert sql.count("\nbegin;") == 1
+    assert sql.count("\ncommit;") == 1
+    assert "grant insert (" in sql and "grant update (" in sql
+    assert "on public.fitness_assessment to authenticated" in sql
+    assert "for insert to authenticated" in sql
+    assert "for update to authenticated" in sql
+    assert "with check" in sql and "using (" in sql
+    assert "user_id = (select auth.uid())" in sql
+    assert "account_status = 'active'" in sql
+    assert "grant delete" not in sql
+    assert "to anon" not in sql
+    assert "service_role" not in sql
+    assert "on public.app_user to authenticated" not in sql
+    assert "updated_at = now()" in sql

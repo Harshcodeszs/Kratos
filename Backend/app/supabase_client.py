@@ -39,3 +39,18 @@ class SupabaseREST:
         )
         response.raise_for_status()
         return response.json()
+
+    def post(self, table: str, token: str, values: dict) -> list[dict]:
+        if not _TABLE.fullmatch(table):
+            raise ValueError("Invalid table name")
+        response = self.http.post(
+            f"{self.url}/rest/v1/{table}",
+            json=values,
+            headers={
+                "apikey": self.anon_key,
+                "Authorization": f"Bearer {token}",
+                "Prefer": "return=representation",
+            },
+        )
+        response.raise_for_status()
+        return response.json()

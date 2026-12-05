@@ -56,6 +56,7 @@ test('login uses Supabase password grant and verified backend profile', async ()
     calls.push([url, options]);
     if (url.includes('/auth/v1/token')) return {ok: true, json: async () => ({access_token: 'access', refresh_token: 'refresh', expires_in: 3600})};
     if (url.includes('/api/me')) return {ok: true, json: async () => ({id: 'user-id', name: 'Pat', role: 'user', email: 'pat@example.test'})};
+    if (url.includes('/api/assessment')) return {ok: true, json: async () => ({answers: {age: 24}})};
     throw Error('Unexpected request');
   };
   const result = await login({email: 'pat@example.test', password: 'StrongPass8', remember: false});
@@ -64,6 +65,17 @@ test('login uses Supabase password grant and verified backend profile', async ()
   assert.equal(calls[1][1].headers.Authorization, 'Bearer access');
   assert.equal(localStorage.getItem('kratos_auth'), null);
   assert.ok(sessionStorage.getItem('kratos_auth'));
+});
+
+test('new real-mode user is sent to the assessment when no saved answers exist', async () => {
+  globalThis.fetch = async url => {
+    if (url.includes('/auth/v1/token')) return {ok: true, json: async () => ({access_token: 'access', refresh_token: 'refresh', expires_in: 3600})};
+    if (url.includes('/api/me')) return {ok: true, json: async () => ({id: 'user-id', name: 'Pat', role: 'user', email: 'pat@example.test'})};
+    if (url.includes('/api/assessment')) return {ok: true, json: async () => ({answers: null})};
+    throw Error('Unexpected request');
+  };
+  const result = await login({email: 'pat@example.test', password: 'StrongPass8', remember: false});
+  assert.equal(result.redirect, '../onboarding/assessment.html');
 });
 
 test('refreshes expired session before returning a bearer token', async () => {

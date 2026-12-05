@@ -25,23 +25,21 @@ Workflow: Plan → Review → Understand → Approve → Build → Test.
 
 ## Phase 2 — Authentication and Profile Integration
 
-**Status:** Planned — Complete
+**Status:** Completed
 
-- Integrate Supabase registration, email verification, login, logout and password recovery.
+- Integrate Supabase registration, email verification, login, logout, and password recovery.
 - Use real access tokens with FastAPI; enforce ownership and roles server-side.
 - Connect essential profile settings and timezone.
-- Test account flows, session expiry, unauthorized access and email delivery.
+- Complete backend and frontend automated testing.
+- Verify basic authentication and profile updates.
 
 ## Phase 3 — Fitness Assessment
 
-**Status:** Planned.
+**Status:** Completed — migration applied and manual assessment testing confirmed by the owner.
 
-- Persist assessment data using the approved ERD contract.
-- Standardize goals: lean bulking, cutting, conditioning and maintenance.
-- Standardize durations: 30, 45, 60 and 75 minutes.
-- Validate weekdays, equipment and preferred workout time.
-- Support assessment updates and regeneration of affected plans as those features become available.
-- Test populated assessment isolation between users.
+- Persist assessment data using the approved ERD contract, with validated goals, durations, weekdays, equipment and preferred workout time.
+- Support saved-answer edits; regeneration of dependent plans remains deferred until those features exist.
+- Outstanding security verification: test populated two-user assessment isolation and insert/update restrictions; keep other pending automated and live security checks in the feature tracker.
 
 ## Phase 4 — Nutrition Calculator
 
@@ -83,6 +81,8 @@ Workflow: Plan → Review → Understand → Approve → Build → Test.
 - Test the complete registration-to-workout flow, mobile behavior, errors and security.
 
 **MVP milestone:** Users can determine what to eat, how to train and when to train.
+
+# Stop muna here
 
 ## Phase 8 — Supporting Features (Deferred)
 
