@@ -1,6 +1,7 @@
 // Login page (0.2-login, 0.2e-login-error). UI only: credentials are checked against mock data in services/auth.service.js.
 import {$} from '../core/utils.js';
 import {setSession} from '../core/auth.js';
+import {USE_MOCK} from '../core/config.js';
 import {login, ROUTES} from '../services/auth.service.js';
 import {initAuthVideo, initPasswordToggles, isEmail, setError, clearError, clearOnInput, setBusy} from '../components/auth_form.js';
 
@@ -15,6 +16,11 @@ initAuthVideo();
 initPasswordToggles();
 clearOnInput(email, password);
 email.focus();
+if (!USE_MOCK && location.hash) {
+  // Supabase has already verified the link before redirecting here; do not
+  // keep temporary credentials in the URL or treat them as a local session.
+  history.replaceState(null, '', location.pathname);
+}
 
 function showAlert(title, text) {
   $('#login-alert-title').textContent = title;
@@ -49,8 +55,7 @@ form.addEventListener('submit', async (e) => {
   setBusy(submit, true, 'Logging in…');
   try {
     const res = await login({email: email.value, password: password.value, remember: remember.checked});
-    // TODO: backend: the server should set the session (httpOnly cookie). Until then the mock session lives in localStorage.
-    setSession({...res.user, remember: remember.checked});
+    if (USE_MOCK) setSession({...res.user, remember: remember.checked});
     location.href = res.redirect ?? ROUTES.dashboard; // returning user -> dashboard
   } catch (err) {
     setBusy(submit, false);

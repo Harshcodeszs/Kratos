@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import {beforeEach, test} from 'node:test';
+
+const store = () => {
+  const data = new Map();
+  return {
+    getItem: k => data.get(k) ?? null,
+    setItem: (k, v) => data.set(k, v),
+    removeItem: k => data.delete(k),
+  };
+};
+globalThis.localStorage = store();
+globalThis.sessionStorage = store();
+globalThis.location = {href: 'http://localhost:5500/pages/auth/login.html', pathname: '/pages/auth/login.html', search: '', hash: '', origin: 'http://localhost:5500'};
+globalThis.KRATOS_CONFIG = {SUPABASE_URL: 'https://demo.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'publishable'};
+
+const {setSession, getSession, clearSession, getAccessToken} = await import('../js/core/auth.js');
+const {login, signup, requestPasswordReset, logout, recoveryToken, ROUTES} = await import('../js/services/auth.service.js');
+
+beforeEach(() => {
+  clearSession();
+  globalThis.location.href = 'http://localhost:5500/pages/auth/login.html';
+  globalThis.location.pathname = '/pages/auth/login.html';
+  globalThis.fetch = async () => { throw Error('Unexpected request'); };
+});
+
+test('signup waits for confirmation and does not create a local session', async () => {
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push([url, options]);
+    return {ok: true, json: async () => ({user: {id: 'new'}})};
+  };
+  const result = await signup({name: 'Pat Doe', email: 'pat@example.test', password: 'StrongPass8'});
+  assert.equal(result.pendingVerification, true);
+  assert.equal(getSession(), null);
+  assert.match(calls[0][0], /\/auth\/v1\/signup/);
+  assert.equal(JSON.parse(calls[0][1].body).data.full_name, 'Pat Doe');
+});
+
+test('signup refuses names too long for the profile schema before contacting Auth', async () => {
+  globalThis.fetch = async () => { throw Error('Should not contact Auth'); };
+  await assert.rejects(
+    signup({name: 'x'.repeat(101), email: 'pat@example.test', password: 'StrongPass8'}),
+    error => error.code === 'INVALID',
+  );
+});
+
+test('mock dashboard route is retained while real integration opens supported profile', () => {
+  assert.equal(ROUTES.dashboard, '../app/dashboard.html');
+  assert.equal(ROUTES.profile, '../app/profile-settings.html');
+});
+
+test('login uses Supabase password grant and verified backend profile', async () => {
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push([url, options]);
+    if (url.includes('/auth/v1/token')) return {ok: true, json: async () => ({access_token: 'access', refresh_token: 'refresh', expires_in: 3600})};
+    if (url.includes('/api/me')) return {ok: true, json: async () => ({id: 'user-id', name: 'Pat', role: 'user', email: 'pat@example.test'})};
+    throw Error('Unexpected request');
+  };
+  const result = await login({email: 'pat@example.test', password: 'StrongPass8', remember: false});
+  assert.equal(result.redirect, '../app/profile-settings.html');
+  assert.equal(getSession().name, 'Pat');
+  assert.equal(calls[1][1].headers.Authorization, 'Bearer access');
+  assert.equal(localStorage.getItem('kratos_auth'), null);
+  assert.ok(sessionStorage.getItem('kratos_auth'));
+});
+
+test('refreshes expired session before returning a bearer token', async () => {
+  setSession({access_token: 'old', refresh_token: 'refresh', expires_at: 1, user: {id: 'x'}}, false);
+  globalThis.fetch = async (url) => {
+    assert.match(url, /grant_type=refresh_token/);
+    return {ok: true, json: async () => ({access_token: 'new', refresh_token: 'next', expires_in: 3600})};
+  };
+  assert.equal(await getAccessToken(), 'new');
+  assert.equal(getSession().access_token, 'new');
+});
+
+test('forgot password does not reveal whether an email exists', async () => {
+  globalThis.fetch = async () => ({ok: true, json: async () => ({})});
+  assert.deepEqual(await requestPasswordReset({email: 'missing@example.test'}), {ok: true});
+});
+
+test('recovery accepts only Supabase recovery links and rejects unrelated fragments', () => {
+  assert.equal(recoveryToken('#type=recovery&access_token=one'), 'one');
+  assert.equal(recoveryToken('#type=signup&access_token=one'), null);
+  assert.equal(recoveryToken('#access_token=one'), null);
+});
+
+test('logout revokes the refresh token and clears local state even if offline', async () => {
+  setSession({access_token: 'access', refresh_token: 'refresh', expires_at: Date.now()/1000 + 3600, user: {id: 'x'}}, true);
+  globalThis.fetch = async () => { throw Error('offline'); };
+  await logout();
+  assert.equal(getSession(), null);
+});

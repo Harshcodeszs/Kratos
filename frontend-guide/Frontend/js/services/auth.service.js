@@ -2,13 +2,30 @@
 import {USE_MOCK} from '../core/config.js';
 import {MOCK} from '../mock/mock-data.js';
 import {api} from '../core/api.js';
+import {authHeaders, authURL, getAccessToken, getSession, setSession, clearSession} from '../core/auth.js';
 
 // Where each kind of user lands after authenticating (paths are relative to pages/auth/).
 export const ROUTES = {
   dashboard: '../app/dashboard.html',
+  profile: '../app/profile-settings.html',
   assessment: '../onboarding/assessment.html',
   admin: '../admin/overview.html', // admins skip the assessment and the user dashboard
 };
+
+async function supabase(path, {method = 'GET', body, token, code = 'REQUEST_FAILED'} = {}) {
+  let response;
+  try {
+    response = await fetch(authURL(path), {
+      method, headers: {...authHeaders(token), ...(body ? {'Content-Type': 'application/json'} : {})},
+      ...(body ? {body: JSON.stringify(body)} : {}),
+    });
+  } catch {
+    throw fail('NETWORK', 'Could not reach authentication service');
+  }
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw fail(code, 'Authentication request failed');
+  return result;
+}
 
 // ---- mock helpers (UI only) ----
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -22,7 +39,7 @@ const redirectFor = (a) => (a.role === 'admin' ? ROUTES.admin : a.assessmentDone
 
 /**
  * Log in.
- * Resolves {user, redirect}. Rejects with an Error whose .code is 'INVALID_CREDENTIALS' (or anything else = generic failure).
+ * Resolves {user, redirect}. Real mode verifies the role with FastAPI after Supabase login.
  * Mock: admin@example.com / Password1 is the admin account (role 'admin', redirect -> pages/admin/overview.html).
  */
 export async function login({email, password, remember}) {
@@ -32,17 +49,37 @@ export async function login({email, password, remember}) {
     if (!account) throw fail('INVALID_CREDENTIALS', 'Email or password does not match.');
     return {user: publicUser(account), remember, redirect: redirectFor(account)};
   }
-  // TODO: backend: POST /auth/login {email, password, remember}. Expected: {user: {name, email, role: 'user' | 'admin'}, redirect?} or a 401 mapped to code 'INVALID_CREDENTIALS'.
-  // The server decides the role. The page only picks the landing screen: admins -> admin overview, everyone else -> dashboard.
-  const res = await api('/auth/login', {method: 'POST', body: JSON.stringify({email, password, remember})});
-  return res.redirect ? res : {...res, redirect: res.user?.role === 'admin' ? ROUTES.admin : ROUTES.dashboard};
+  const session = await supabase('/token?grant_type=password', {
+    method: 'POST', body: {email: email.trim(), password}, code: 'INVALID_CREDENTIALS',
+  });
+  setSession({
+    access_token: session.access_token, refresh_token: session.refresh_token,
+    expires_at: Math.floor(Date.now() / 1000) + session.expires_in,
+    user: {},
+  }, remember);
+  try {
+    let user = await api('/me');
+    // Signup metadata is only a proposed display name; never trust it for role/status.
+    if (!user.name) {
+      const identity = await supabase('/user', {token: session.access_token});
+      const proposed = identity.user_metadata?.full_name;
+      if (typeof proposed === 'string' && proposed.trim().length >= 2) {
+        user = {...user, ...await api('/me', {method: 'PATCH', body: JSON.stringify({name: proposed.trim()})})};
+      }
+    }
+    setSession({...getSession(), user}, remember);
+    return {user, redirect: ROUTES.profile};
+  } catch (error) {
+    clearSession();
+    throw error;
+  }
 }
 
 /**
- * Create an account. New users always go to the fitness assessment.
- * Resolves {user, redirect}. Rejects with .code 'EMAIL_TAKEN' when the email already has an account.
+ * Create an account. Real mode waits for email confirmation and does not create a session.
  */
 export async function signup({name, email, password}) {
+  if (name.trim().length < 2 || name.trim().length > 100) throw fail('INVALID', 'Name must be 2–100 characters.');
   if (USE_MOCK) {
     await wait(800);
     const clean = email.trim().toLowerCase();
@@ -51,8 +88,11 @@ export async function signup({name, email, password}) {
     localStorage.setItem(STORE, JSON.stringify([...savedAccounts(), account]));
     return {user: publicUser(account), redirect: ROUTES.assessment};
   }
-  // TODO: backend: POST /auth/signup {name, email, password}. Expected: {user, redirect?}; 409 mapped to code 'EMAIL_TAKEN'.
-  return api('/auth/signup', {method: 'POST', body: JSON.stringify({name, email, password})});
+  await supabase(`/signup?redirect_to=${encodeURIComponent(new URL('login.html', location.href).href)}`, {
+    method: 'POST', body: {email: email.trim(), password, data: {full_name: name.trim()}},
+    code: 'SIGNUP_FAILED',
+  });
+  return {pendingVerification: true};
 }
 
 /**
@@ -66,14 +106,14 @@ export async function requestPasswordReset({email}) {
     if (email.trim().toLowerCase() === 'fail@example.com') throw fail('REQUEST_FAILED', 'Could not send the reset link.');
     return {ok: true};
   }
-  // TODO: backend: POST /auth/forgot-password {email}. Respond 200 for any email. The emailed link should open a reset page
-  // (pages/auth/reset-password.html?token=...) and expire after 30 minutes, as the Check Inbox screen promises.
-  return api('/auth/forgot-password', {method: 'POST', body: JSON.stringify({email})});
+  await supabase(`/recover?redirect_to=${encodeURIComponent(new URL('reset-password.html', location.href).href)}`, {
+    method: 'POST', body: {email: email.trim()}, code: 'REQUEST_FAILED',
+  });
+  return {ok: true};
 }
 
 /**
- * Is the reset link from the email still good? Called when reset-password.html opens (`token` = ?token= from the link).
- * Resolves {valid: true}. Rejects with .code 'TOKEN_INVALID' when the link is used up, expired (30 minutes) or wrong.
+ * Is the recovery session in the Supabase redirect still valid?
  * Mock: no token works (so the page can be opened directly); ?token=expired shows the expired state; ?token=fail makes the submit fail.
  */
 export async function checkResetToken({token}) {
@@ -82,15 +122,13 @@ export async function checkResetToken({token}) {
     if (token === 'expired') throw fail('TOKEN_INVALID', 'This reset link has expired.');
     return {valid: true};
   }
-  // TODO: backend: GET /auth/reset-password/validate?token=:token -> {valid: true}; 400/410 mapped to code 'TOKEN_INVALID'.
   if (!token) throw fail('TOKEN_INVALID', 'This reset link is not valid.');
-  return api(`/auth/reset-password/validate?token=${encodeURIComponent(token)}`);
+  await supabase('/user', {token, code: 'TOKEN_INVALID'});
+  return {valid: true};
 }
 
 /**
- * Set a new password with the token from the emailed link. The token works once.
- * Resolves {ok: true}. Rejects with .code 'TOKEN_INVALID' (link expired or used), 'REUSED_PASSWORD' (same as a recent password)
- * or 'WEAK_PASSWORD'; anything else = generic failure. Mock: 'Password1' counts as reused; ?token=fail always fails.
+ * Use the recovery session to set a password; expiry and reuse rules are controlled by Supabase.
  */
 export async function resetPassword({token, password}) {
   if (USE_MOCK) {
@@ -100,8 +138,43 @@ export async function resetPassword({token, password}) {
     if (password === 'Password1') throw fail('REUSED_PASSWORD', 'Choose a password you have not used before.');
     return {ok: true};
   }
-  // TODO: backend: POST /auth/reset-password {token, password} -> {ok: true}. Check the same password rules as signup on the server (8+ characters, at least one number),
-  // then end every other session for that account and mark the token used.
-  // NOTE: js/core/api.js puts the server's error `code` on the error (TOKEN_INVALID / REUSED_PASSWORD / WEAK_PASSWORD), or works it out from the HTTP status.
-  return api('/auth/reset-password', {method: 'POST', body: JSON.stringify({token, password})});
+  await supabase('/user', {method: 'PUT', body: {password}, token, code: 'TOKEN_INVALID'});
+  await supabase('/logout', {method: 'POST', token}).catch(() => {});
+  return {ok: true};
+}
+
+export function recoveryToken(fragment) {
+  const values = new URLSearchParams(fragment.replace(/^#/, ''));
+  return values.get('type') === 'recovery' ? values.get('access_token') : null;
+}
+
+export async function logout() {
+  const token = await getAccessToken();
+  try { if (token) await supabase('/logout', {method: 'POST', token}); }
+  catch { /* Local session must still be removed when offline. */ }
+  finally { clearSession(); }
+}
+
+export async function updateEmail(email) {
+  const token = await getAccessToken();
+  if (!token) throw fail('UNAUTHORIZED', 'Please log in');
+  await supabase('/user', {method: 'PUT', token, body: {email}, code: 'EMAIL_UPDATE_FAILED'});
+  return {pendingVerification: true};
+}
+
+export async function updatePassword(current, next) {
+  const token = await getAccessToken();
+  const email = getSession()?.email;
+  if (!token || !email) throw fail('UNAUTHORIZED', 'Please log in');
+  const verified = await supabase('/token?grant_type=password', {
+    method: 'POST', body: {email, password: current}, code: 'WRONG_PASSWORD',
+  });
+  // Password reauthentication issues a separate refresh session. Revoke
+  // only that new session before proceeding, never the active app session.
+  if (!verified.access_token) throw fail('WRONG_PASSWORD', 'Could not verify password');
+  await supabase('/logout?scope=local', {method: 'POST', token: verified.access_token});
+  await supabase('/user', {method: 'PUT', token, body: {password: next}, code: 'WEAK_PASSWORD'});
+  // Other refresh sessions are revoked, though already-issued access JWTs can live until expiry.
+  await supabase('/logout?scope=others', {method: 'POST', token}).catch(() => {});
+  return {ok: true};
 }

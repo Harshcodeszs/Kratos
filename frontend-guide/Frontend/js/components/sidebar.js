@@ -1,4 +1,6 @@
 import {clearSession,getSession} from '../core/auth.js';
+import {USE_MOCK} from '../core/config.js';
+import {logout} from '../services/auth.service.js';
 
 // [key, label, page, icon]
 const USER=[['dashboard','Dashboard','dashboard.html','dashboard'],['nutrition','Nutrition plan','nutrition-plan.html','nutrition'],['workout','Workout plan','workout-plan.html','workout'],['schedule','Workout schedule','workout-schedule.html','schedule'],['supplements','Supplement guide','supplement-guide.html','supplements']];
@@ -40,6 +42,16 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
  */
 export function mountSidebar(active,{admin=false,locked=false,setup=null,base='',total=0,user={},lockPlan=false,assessmentHref='../onboarding/assessment.html'}={}){
   const el=document.getElementById('sidebar');
+  if (!USE_MOCK) {
+    el.classList.add('sidebar--app');
+    el.innerHTML=`${brand}<div class="side-user"><p class="side-user__name">${esc(user?.name||'Your account')}</p><p class="side-user__sub">Account settings</p></div><nav class="side-nav" aria-label="Main"><ul class="nav-list"><li><a class="nav-item is-active" href="../app/profile-settings.html" aria-current="page">Profile settings</a></li></ul></nav><div class="sidebar__bottom"><a class="nav-item" href="../auth/login.html" data-logout>Log out</a></div>`;
+    el.querySelector('[data-logout]').addEventListener('click', async e => {
+      e.preventDefault();
+      await logout();
+      location.href = '../auth/login.html';
+    });
+    return;
+  }
   const setupMode=locked||setup==='complete';
   el.classList.toggle('sidebar--app',!setupMode); // the workspace look (dashboard and other app pages) is scoped to this class
   if(setupMode){

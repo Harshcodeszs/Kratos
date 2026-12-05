@@ -23,3 +23,19 @@ class SupabaseREST:
         )
         response.raise_for_status()
         return response.json()
+
+    def patch(self, table: str, token: str, params: dict, values: dict) -> list[dict]:
+        if not _TABLE.fullmatch(table):
+            raise ValueError("Invalid table name")
+        response = self.http.patch(
+            f"{self.url}/rest/v1/{table}",
+            params=params,
+            json=values,
+            headers={
+                "apikey": self.anon_key,
+                "Authorization": f"Bearer {token}",
+                "Prefer": "return=representation",
+            },
+        )
+        response.raise_for_status()
+        return response.json()

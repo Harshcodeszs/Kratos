@@ -1,6 +1,7 @@
 // Profile settings (10): account, password, plan summary, notifications, export and delete. UI only: data comes from services/profile.service.js (mock for now).
 import {$, esc} from '../core/utils.js';
 import {requireAuth, getSession, setSession, clearSession} from '../core/auth.js';
+import {USE_MOCK} from '../core/config.js';
 import {mountSidebar} from '../components/sidebar.js';
 import {toast} from '../components/toast.js';
 import {openDialog} from '../components/dialog.js';
@@ -8,6 +9,7 @@ import {initToggles} from '../components/toggle.js';
 import {getProfile, saveAccount, changePassword, saveNotification, requestExport, deleteAccount} from '../services/profile.service.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
+if (!USE_MOCK && location.hash) history.replaceState(null, '', location.pathname);
 
 mountSidebar('profile', {user: {name: getSession()?.name || 'Alex Morgan'}});
 
@@ -45,7 +47,7 @@ function render() {
     </div>
 
     <div class="pf-col">
-      <section class="card pf-card" aria-labelledby="plan-title">
+      ${USE_MOCK ? `<section class="card pf-card" aria-labelledby="plan-title">
         <h2 class="pf-title" id="plan-title">Your fitness plan</h2>
         <span class="pf-pill">${esc(p.plan.label)}</span>
         <ul class="pf-plan">
@@ -55,23 +57,23 @@ function render() {
         </ul>
         <a class="btn pf-btn pf-btn--outline" href="update-assessment.html">Update assessment</a>
         <p class="pf-note">Updating refreshes your workout and nutrition plans.</p>
-      </section>
+      </section>` : ''}
 
       <section class="card pf-card" aria-labelledby="mail-title">
         <h2 class="pf-title" id="mail-title">Email notifications</h2>
-        <ul class="pf-switches">${NOTIFS.map(([key, label]) => `
+        <ul class="pf-switches">${(USE_MOCK ? NOTIFS : [['notificationsEnabled', 'Email notifications']]).map(([key, label]) => `
           <li><span id="sw-${key}">${label}</span>
-          <button class="toggle ${p.notifications[key] ? 'is-on' : ''}" type="button" role="switch" aria-checked="${p.notifications[key]}" aria-labelledby="sw-${key}" data-key="${key}"></button></li>`).join('')}
-        </ul>
+          <button class="toggle ${(USE_MOCK ? p.notifications[key] : p.notificationsEnabled) ? 'is-on' : ''}" type="button" role="switch" aria-checked="${USE_MOCK ? p.notifications[key] : p.notificationsEnabled}" aria-labelledby="sw-${key}" data-key="${key}"></button></li>`).join('')}
+      </ul>
       </section>
 
-      <section class="card pf-card" aria-labelledby="data-title">
+      ${USE_MOCK ? `<section class="card pf-card" aria-labelledby="data-title">
         <h2 class="pf-title" id="data-title">Your data</h2>
         <div class="pf-data">
           <button class="btn pf-btn pf-btn--outline" type="button" id="export-btn">Export my data</button>
           <button class="pf-danger" type="button" id="delete-btn">Delete account</button>
         </div>
-      </section>
+      </section>` : ''}
     </div>`;
   $('#pf').setAttribute('aria-busy', 'false');
   initToggles($('#pf'), onToggle);
@@ -115,11 +117,11 @@ async function onSaveAccount(e) {
     const saved = await saveAccount({name, email, timezone});
     profile.name = saved.name; profile.email = saved.email; profile.timezone = saved.timezone;
     $('#acc-name').value = saved.name; $('#acc-email').value = saved.email;
-    setSession({...getSession(), name: saved.name, email: saved.email}); // TODO: backend: the server session already knows the new name
-    toast('Account details saved.');
+    if (USE_MOCK) setSession({...getSession(), name: saved.name, email: saved.email});
+    toast(saved.pendingEmail ? 'Details saved. Confirm your new email before it changes.' : 'Account details saved.');
   } catch (err) {
     if (err?.code === 'EMAIL_TAKEN') { setError('acc-email', 'That email is already in use.'); $('#acc-email').focus(); }
-    else toast('We couldn’t save your details. Try again in a moment.');
+    else toast(USE_MOCK ? 'We couldn’t save your details. Try again in a moment.' : 'Some details may have saved. Reload to check before trying again.');
   } finally {
     btn.disabled = false; btn.textContent = 'Save changes';
   }
@@ -154,6 +156,7 @@ async function onToggle(btn, on) {
   btn.disabled = true;
   try {
     await saveNotification({key, on});
+    if (!USE_MOCK) profile.notificationsEnabled = on;
   } catch {
     btn.classList.toggle('is-on', !on); // put it back, the save did not happen
     btn.setAttribute('aria-checked', String(!on));
@@ -240,6 +243,9 @@ try {
     history.replaceState(null, '', location.pathname);
     toast('Your plans were rebuilt. Your schedule now matches.');
   }
-} catch {
-  renderError();
+} catch (error) {
+  if (error?.code === 'UNAUTHORIZED' || error?.status === 401 || error?.status === 403) {
+    clearSession();
+    location.href = '../auth/login.html';
+  } else renderError();
 }

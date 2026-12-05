@@ -25,7 +25,7 @@ Workflow: Plan → Review → Understand → Approve → Build → Test.
 
 ## Phase 2 — Authentication and Profile Integration
 
-**Status:** Planned — next phase.
+**Status:** Planned — Complete
 
 - Integrate Supabase registration, email verification, login, logout and password recovery.
 - Use real access tokens with FastAPI; enforce ownership and roles server-side.

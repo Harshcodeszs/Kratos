@@ -4,6 +4,7 @@ import {MOCK} from '../mock/mock-data.js';
 import {api} from '../core/api.js';
 import {compatibleAnswers} from './assessment.service.js';
 import {getSession} from '../core/auth.js';
+import {updateEmail, updatePassword} from './auth.service.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const clone = (x) => structuredClone(x);
@@ -75,7 +76,10 @@ export async function saveAccount({name, email, timezone}) {
     return {name, email, timezone};
   }
   // TODO: backend: PATCH /me {name, email, timezone} -> {name, email, timezone}. Validate IANA timezone server-side; confirm changed email.
-  return api('/me', {method: 'PATCH', body: JSON.stringify({name, email, timezone})});
+  const saved = await api('/me', {method: 'PATCH', body: JSON.stringify({name, timezone})});
+  const pendingEmail = email.trim().toLowerCase() !== saved.email.toLowerCase()
+    ? (await updateEmail(email.trim())).pendingVerification : false;
+  return {...saved, pendingEmail};
 }
 
 /** Change the password. Resolves {ok: true}. Rejects with code 'WRONG_PASSWORD' (mock: the current one is Password1) or 'WEAK_PASSWORD'. */
@@ -88,7 +92,7 @@ export async function changePassword({current, next}) {
     return {ok: true};
   }
   // TODO: backend: POST /me/password {current, next} -> {ok: true}. Hash on the server, rate-limit wrong attempts, and sign out other devices.
-  return api('/me/password', {method: 'POST', body: JSON.stringify({current, next})});
+  return updatePassword(current, next);
 }
 
 /** Turn one email notification on or off. key: 'workoutReminders' | 'scheduleChanges'. Resolves {key, on}. */
@@ -100,7 +104,8 @@ export async function saveNotification({key, on}) {
     return {key, on};
   }
   // TODO: backend: PUT /me/notifications {key, on} -> {key, on}. The schedule screen's reminder switches use the same setting.
-  return api('/me/notifications', {method: 'PUT', body: JSON.stringify({key, on})});
+  const saved = await api('/me', {method: 'PATCH', body: JSON.stringify({notificationsEnabled: on})});
+  return {notificationsEnabled: saved.notificationsEnabled};
 }
 
 /** "Send me the file": start a data export. Resolves {email}, the address the download link goes to. */

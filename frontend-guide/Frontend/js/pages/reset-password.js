@@ -1,10 +1,12 @@
 // Reset password (opened from the emailed link: reset-password.html?token=...). UI only: nothing is really changed.
 // States: checking the link -> form -> success, or "link expired". Data calls live in services/auth.service.js.
 import {$, $$} from '../core/utils.js';
-import {checkResetToken, resetPassword} from '../services/auth.service.js';
+import {checkResetToken, resetPassword, recoveryToken} from '../services/auth.service.js';
+import {USE_MOCK} from '../core/config.js';
 import {initPasswordToggles, setError, clearError, clearOnInput, setBusy} from '../components/auth_form.js';
 
-const token = new URLSearchParams(location.search).get('token'); // TODO: backend: the emailed link carries this one-time token
+const token = USE_MOCK ? new URLSearchParams(location.search).get('token') : recoveryToken(location.hash);
+if (!USE_MOCK && location.hash) history.replaceState(null, '', location.pathname);
 
 const form = $('#reset-form');
 const password = $('#password');
@@ -78,6 +80,7 @@ form.addEventListener('submit', async (e) => {
 try {
   await checkResetToken({token});
   show('reset', '#password');
-} catch {
-  show('expired', '#expired-title'); // an expired link and a network error both lead to "send a new link", which is safe to retry
+} catch (error) {
+  if (error?.code === 'NETWORK') { alertBox.hidden = false; show('check', '#check-title'); }
+  else show('expired', '#expired-title');
 }
