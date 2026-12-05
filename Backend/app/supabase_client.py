@@ -54,3 +54,21 @@ class SupabaseREST:
         )
         response.raise_for_status()
         return response.json()
+
+
+class TrustedNutrition:
+    """Service credential is used only for the reviewed transactional nutrition RPC."""
+
+    def __init__(self, url: str, key: str, http: httpx.Client):
+        self.url = url.rstrip("/")
+        self.key = key
+        self.http = http
+
+    def save(self, payload: dict) -> dict:
+        response = self.http.post(
+            f"{self.url}/rest/v1/rpc/save_nutrition_plan",
+            json=payload,
+            headers={"apikey": self.key, "Authorization": f"Bearer {self.key}"},
+        )
+        response.raise_for_status()
+        return response.json()

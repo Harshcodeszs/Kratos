@@ -7,6 +7,8 @@ class Settings(BaseSettings):
 
     supabase_url: HttpUrl
     supabase_anon_key: str = Field(min_length=1)
+    supabase_service_role_key: str | None = None
+    groq_api_key: str | None = None
 
     @field_validator("supabase_anon_key")
     @classmethod

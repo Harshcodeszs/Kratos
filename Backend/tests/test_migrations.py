@@ -94,3 +94,55 @@ def test_assessment_write_migration_is_atomic_and_preserves_account_boundaries()
     assert "service_role" not in sql
     assert "on public.app_user to authenticated" not in sql
     assert "updated_at = now()" in sql
+
+
+def test_nutrition_migration_locks_assessment_and_restricts_rpc_to_trusted_role():
+    sql = (MIGRATIONS / "004_nutrition_transaction.sql").read_text().lower()
+    assert sql.count("\nbegin;") == 1 and sql.count("\ncommit;") == 1
+    assert "create table" not in sql and "alter table" not in sql
+    assert "security definer" in sql and "set search_path = ''" in sql
+    assert "for update of a" in sql
+    assert "assessment_updated_at" in sql
+    assert "on conflict (assessment_id) do nothing" in sql
+    assert "before update on public.fitness_assessment" in sql
+    assert "from public.nutrition_plan" in sql and "from public.workout_plan" in sql
+    assert "revoke all on function public.save_nutrition_plan" in sql
+    assert "from public, anon, authenticated" in sql
+    assert "to service_role" in sql
+    assert "grant insert" not in sql and "grant update" not in sql
+
+
+def test_disabled_accounts_cannot_read_nutrition_directly_even_with_an_old_token():
+    sql = (MIGRATIONS / "004_nutrition_transaction.sql").read_text().lower()
+    assert "create policy nutrition_read_active" in sql
+    assert "as restrictive for select to authenticated" in sql
+    assert "u.account_status = 'active'" in sql
+    assert "grant select" not in sql and "drop policy" not in sql
+
+
+def test_nutrition_role_check_correction_preserves_the_transaction_and_privileges():
+    original = (MIGRATIONS / "004_nutrition_transaction.sql").read_text()
+    correction = (MIGRATIONS / "005_nutrition_role_check.sql").read_text()
+    extract = r"create(?: or replace)? function public\.save_nutrition_plan\(.*?\$\$;"
+    before = re.search(extract, original, re.DOTALL | re.IGNORECASE)
+    after = re.search(extract, correction, re.DOTALL | re.IGNORECASE)
+    assert before and after
+    expected = before.group().replace(
+        "create function public.save_nutrition_plan(",
+        "create or replace function public.save_nutrition_plan(",
+        1,
+    ).replace(
+        "current_setting('request.jwt.claim.role', true)",
+        "(select auth.role())",
+        1,
+    )
+    assert after.group() == expected
+    assert "if (select auth.role()) is distinct from 'service_role' then" in correction
+    assert correction.count("\nbegin;") == 1
+    assert correction.count("\ncommit;") == 1
+    assert "revoke all on function public.save_nutrition_plan(" in correction
+    assert "from public, anon, authenticated;" in correction
+    assert "grant execute on function public.save_nutrition_plan(" in correction
+    assert ") to service_role;" in correction
+    assert not re.search(r"\b(?:create|alter|drop)\s+(?:table|policy|trigger)\b", correction, re.IGNORECASE)
+    assert not re.search(r"\bgrant\s+(?:select|insert|update|delete)\b", correction, re.IGNORECASE)

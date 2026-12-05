@@ -44,7 +44,26 @@ export async function getNutritionPlan() {
       guidance: n.guidance, disclaimer: n.disclaimer, meals: n.meals, mealsNote: n.mealsNote, pdf: n.pdf,
     });
   }
-  // TODO: backend/AI: GET /nutrition-plan -> the shape above. BMR/TDEE/targets come from the assessment answers;
-  // the AI writes `guidance` and the "easy day of eating" `meals` (keep the meal kcal adding up to `calories`).
-  return api('/nutrition-plan');
+  return present(await api('/nutrition-plan'));
+}
+
+export async function generateNutritionPlan() {
+  if (USE_MOCK) return getNutritionPlan();
+  return present(await api('/nutrition-plan', {method: 'POST'}));
+}
+
+function present(result) {
+  if (!result.plan) return null;
+  const p = result.plan;
+  const rows = [['protein', 'Protein', p.protein], ['carbs', 'Carbohydrates', p.carbohydrates], ['fats', 'Fats', p.fat]];
+  const kcals = rows.map(([key, , grams]) => grams * KCAL_PER_GRAM[key]);
+  const percents = sharePercents(kcals);
+  return {
+    goal: result.goal, bmr: p.bmr, tdee: p.tdee, calories: p.daily_calories,
+    targetNote: targetNote(result.goal.key, p.daily_calories, p.tdee),
+    macros: rows.map(([key, label, grams], i) => ({key, label, grams, kcal: kcals[i], percent: percents[i]})),
+    guidance: {lead: 'A starting estimate, not a strict rule.', body: p.explanation, note: ''},
+    disclaimer: 'Estimates only. Consult a qualified professional for medical or dietary needs.',
+    meals: [], pdf: null,
+  };
 }

@@ -5,6 +5,8 @@ import {mountSidebar} from '../components/sidebar.js';
 import {openPdfModal} from '../components/pdf-modal.js';
 import {getNutritionPlan} from '../services/nutrition.service.js';
 import {downloadPlanPdf} from '../services/plan.service.js';
+import {USE_MOCK} from '../core/config.js';
+import {generateNutritionPlan} from '../services/nutrition.service.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
 
@@ -71,30 +73,53 @@ function render(p) {
   renderStats(p);
   renderBalance(p);
   renderMean(p);
-  renderMeals(p);
+  if (USE_MOCK) renderMeals(p);
   $('#nutri').setAttribute('aria-busy', 'false');
 }
 
-function renderError() {
+function renderError(error) {
   $('#nutri').setAttribute('aria-busy', 'false');
+  const blocked = error?.status === 422;
+  const changed = error?.status === 409;
   $('#nutri').innerHTML = `
     <section class="card nutri-error" role="alert">
-      <h2 class="card__title">We couldn’t load your nutrition plan</h2>
-      <p class="muted">Check your connection and try again.</p>
+      <h2 class="card__title">${blocked ? 'Personalized targets are unavailable' : changed ? 'Assessment changed' : 'We couldn’t load your nutrition plan'}</h2>
+      <p class="muted">${blocked ? 'For minors or unsupported results, consult a qualified dietitian instead of using automated targets.' : changed ? 'Please review your saved assessment and try again.' : 'Check your connection and try again.'}</p>
       <button class="btn btn--primary" type="button" id="retry">Try again</button>
     </section>`;
   $('#retry').addEventListener('click', () => location.reload());
 }
 
 // ---- Download PDF (06e dialog, 06f preparing state) ----
-$('#pdf-btn').addEventListener('click', (e) => {
-  openPdfModal({trigger: e.currentTarget, workoutSummary: plan?.pdf?.workoutSummary ?? '', download: downloadPlanPdf});
-});
+if (USE_MOCK) {
+  $('#pdf-btn').hidden = false;
+  $('#card-meals').hidden = false;
+  $('#pdf-btn').addEventListener('click', (e) => {
+    openPdfModal({trigger: e.currentTarget, workoutSummary: plan?.pdf?.workoutSummary ?? '', download: downloadPlanPdf});
+  });
+} else {
+  $('#pdf-btn').remove();
+  $('#card-meals').remove();
+}
 
 // ---- start ----
 try {
   plan = await getNutritionPlan();
-  render(plan);
-} catch {
-  renderError();
+  if (plan) render(plan);
+  else {
+    $('#nutri').setAttribute('aria-busy', 'false');
+    $('#nutri').innerHTML = `<section class="card nutri-error">
+      <h2 class="card__title">No nutrition targets yet</h2>
+      <p class="muted">Save your fitness assessment first. Adults can then generate estimated targets.</p>
+      <a class="btn btn--ghost" href="../onboarding/assessment.html">Open assessment</a>
+      <button class="btn btn--primary" type="button" id="generate">Generate targets</button>
+    </section>`;
+    $('#generate').addEventListener('click', async () => {
+      $('#generate').disabled = true;
+      try { await generateNutritionPlan(); location.reload(); }
+      catch (error) { renderError(error); }
+    });
+  }
+} catch (error) {
+  renderError(error);
 }

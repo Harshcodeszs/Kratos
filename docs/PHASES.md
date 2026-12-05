@@ -43,13 +43,12 @@ Workflow: Plan → Review → Understand → Approve → Build → Test.
 
 ## Phase 4 — Nutrition Calculator
 
-**Status:** Planned.
+**Status:** Completed — owner confirmed manual nutrition generation, Groq API activity, database persistence and frontend integration.
 
-- Calculate BMR, TDEE, calories and macros using Python formulas.
-- Use GroqCloud GPT-OSS 20B for beginner-friendly explanations.
-- Validate AI responses with Pydantic; persist nutrition targets in Supabase.
-- Keep meal suggestions transient.
-- Test calculations, input boundaries and ownership.
+- Calculate validated adult BMR, TDEE, calories and macros using Python formulas; refuse personalized targets for minors or unsupported results.
+- Use GroqCloud GPT-OSS 20B for validated beginner-friendly explanations, with deterministic fallback; persist numeric targets in Supabase.
+- Keep meals, PDF export, workout generation and scheduling outside this phase.
+- Outstanding verification: populated two-user nutrition RLS/write rules, disabled-account access, and live concurrent generation versus assessment edits; retain other pending security checks in the feature tracker.
 
 ## Phase 5 — AI Workout Generation
 

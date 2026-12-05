@@ -32,12 +32,12 @@
 - [x] Authentication testing
 
 ## Phase 3 – Fitness Assessment
-- [ ] Assessment validation
-- [ ] Save assessment
-- [ ] Retrieve assessment
-- [ ] Update assessment
-- [ ] Frontend integration
-- [ ] Assessment testing
+- [x] Assessment validation
+- [x] Save assessment
+- [x] Retrieve assessment
+- [x] Update assessment
+- [x] Frontend integration
+- [x] Assessment testing
 
 ## Phase 4 – Nutrition Calculator
 - [ ] BMR calculation
