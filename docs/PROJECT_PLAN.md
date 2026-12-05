@@ -84,15 +84,15 @@ Both functionalities use GPT-OSS 20B through GroqCloud, with separate prompts an
 
 **Purpose:** Generate personalized workout routines.
 
-**Inputs:** Fitness goal, experience level, available days, preferred duration, preferred workout time, and available equipment.
+**Inputs:** Saved fitness goal, experience level, number of available days, preferred duration, available equipment, and explicitly confirmed movement restrictions. Preferred workout time is reserved for scheduling.
 
-**Outputs:** Workout routines, recommended exercises, sets, repetitions, rest intervals, weekly workout schedule, and rest day recommendations.
+**Outputs:** Undated workout routine days, catalog exercises, sets, repetitions, rest intervals, and muscle-group targets. Weekly dated schedules and rest days belong to Phase 6.
 
 **Implementation:**
 - GPT-OSS 20B generates workout routines.
 - Pydantic validates structured AI responses.
-- Python handles scheduling and recovery rules.
-- Generated routines are saved in Supabase.
+- Python validates exercise suitability, volume, duration, equipment, restrictions and muscle-group coverage.
+- The original undated routine is saved in Supabase. Phase 6 schedules its sessions, reschedules eligible occurrences and derives shorter alternatives using deterministic Python rules without changing the original.
 
 ## 7. Adaptive Scheduling
 

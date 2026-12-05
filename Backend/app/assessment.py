@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, m
 
 from .profile import current_profile, get_rest
 from .supabase_client import SupabaseREST
+from .workout_generation import LIMITATIONS
 
 router = APIRouter(prefix="/api")
 Day = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -89,6 +90,18 @@ class Submission(BaseModel):
     answers: Answers
 
 
+class LimitationsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    physicalLimitations: Annotated[list[str], Field(max_length=4)]
+
+    @field_validator("physicalLimitations")
+    @classmethod
+    def check_limitations(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value) or set(value) - LIMITATIONS:
+            raise ValueError("Choose distinct supported movement restrictions")
+        return value
+
+
 def as_answers(row: dict) -> dict:
     return {
         "age": row["age"], "sex": row["sex"], "heightCm": row["height"],
@@ -96,7 +109,35 @@ def as_answers(row: dict) -> dict:
         "goal": row["fitness_goal"], "experience": row["experience_level"],
         "sessionMinutes": row["preferred_duration"], "days": row["available_days"],
         **row["available_equipment"], "preferredTime": str(row["preferred_workout_time"])[:5],
+        **({"physicalLimitations": row["physical_limitations"]}
+           if "physical_limitations" in row else {}),
     }
+
+
+@router.patch("/assessment/limitations")
+def save_limitations(
+    submission: LimitationsUpdate,
+    account: tuple[str, str, dict] = Depends(current_profile),
+    rest: SupabaseREST = Depends(get_rest),
+) -> dict:
+    token, user_id, _ = account
+    try:
+        rows = owned_rows(rest, token, user_id)
+        if not rows:
+            raise HTTPException(409, detail="Save your assessment first")
+        assessment_id = rows[0]["assessment_id"]
+        if rest.get("workout_plan", token, {
+            "select": "workout_plan_id", "assessment_id": f"eq.{assessment_id}", "limit": 1,
+        }):
+            raise HTTPException(409, detail="Workout plan exists; limitations cannot be edited yet")
+        changed = rest.patch("fitness_assessment", token, {
+            "assessment_id": f"eq.{assessment_id}", "user_id": f"eq.{user_id}",
+        }, {"physical_limitations": submission.physicalLimitations})
+        if len(changed) != 1 or changed[0].get("user_id") != user_id:
+            raise HTTPException(403, detail="Assessment update denied")
+        return {"physicalLimitations": changed[0]["physical_limitations"]}
+    except httpx.HTTPError as exc:
+        raise upstream_error(exc) from None
 
 
 def owned_rows(rest: SupabaseREST, token: str, user_id: str) -> list[dict]:

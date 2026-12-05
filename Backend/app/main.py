@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .profile import router
 from .assessment import router as assessment_router
 from .nutrition import router as nutrition_router
+from .workout import router as workout_router
 
 app = FastAPI(title="Kratos API")
 app.add_middleware(
@@ -15,6 +16,7 @@ app.add_middleware(
 app.include_router(router)
 app.include_router(assessment_router)
 app.include_router(nutrition_router)
+app.include_router(workout_router)
 
 
 @app.get("/api/health")

@@ -1,7 +1,8 @@
-# Kratos API — Phase 1
+# Kratos API
 
-This is the FastAPI and Supabase foundation only. The frontend remains in mock mode.
-There are no login, assessment, AI, scheduling, or other feature endpoints yet.
+Authentication, assessment, nutrition, and the prepared Phase 5 undated workout
+routine endpoints live here. Phase 5 is not usable against Supabase until the
+owner reviews and applies its migration; dated scheduling remains deferred.
 
 ## Local setup
 
@@ -33,7 +34,7 @@ Existing frontend configuration points at `localhost:3000` and still uses
 
 ## Database migrations — owner-controlled
 
-Neither SQL file is run by Python or automatically at startup. After reviewing
+No SQL migration is run by Python or automatically at startup. After reviewing
 the SQL, the project owner may run these files **in this order** in their
 Supabase project using the SQL editor:
 
@@ -41,9 +42,26 @@ Supabase project using the SQL editor:
    entities, constraints, Auth triggers, RLS policies, and restricted grants.
    `public.app_user` corresponds to ERD `USER`. No table is committed without
    its RLS protection.
-2. `migrations/002_access_policies.sql` — optional **read-only audit** after
-   step 1; raises an error if any application table lacks RLS, anonymous roles
-   have table access, or deferred feature tables have authenticated grants.
+ 2. `migrations/002_access_policies.sql` — optional **read-only audit** after
+    step 1; raises an error if any application table lacks RLS, anonymous roles
+    have table access, or deferred feature tables have authenticated grants.
+ 3. `003_assessment_write_policies.sql`, `004_nutrition_transaction.sql`, and
+    `005_nutrition_role_check.sql` — assessment and nutrition phases, already
+    subject to the owner's separate approval and application history.
+ 4. `006_workout_routines.sql` — **not yet applied**. Adds the optional
+    limitations field, undated routine tables, RLS, a reviewed exercise seed,
+    and a trusted atomic save RPC. Review existing catalog names and policies
+    before application; do not overwrite an existing catalog entry blindly.
+
+For workout generation, configure `GROQ_API_KEY` and the server-only
+`SUPABASE_SERVICE_ROLE_KEY` in the backend environment. Do not put either key
+in frontend code. After applying migration 006, confirm restrictions on the
+workout page before generating. Missing restrictions require an explicit
+choice; unavailable equipment or unsafe output refuses generation rather
+than saving a partial plan. `GET /api/workout-plan` reads the saved routine
+without using Groq. `POST /api/workout-plan` reuses an existing plan, but
+two independent concurrent requests can still each call Groq before the
+transaction chooses one saved result.
 
 `001_schema.sql` is a one-time migration, not a repeatable setup script.
 `002_access_policies.sql` makes no schema or policy changes. The project owner

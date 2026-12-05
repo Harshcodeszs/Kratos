@@ -72,3 +72,21 @@ class TrustedNutrition:
         )
         response.raise_for_status()
         return response.json()
+
+
+class TrustedWorkout:
+    """Service credential is limited to the reviewed workout save RPC."""
+
+    def __init__(self, url: str, key: str, http: httpx.Client):
+        self.url = url.rstrip("/")
+        self.key = key
+        self.http = http
+
+    def save(self, payload: dict) -> dict:
+        response = self.http.post(
+            f"{self.url}/rest/v1/rpc/save_workout_routine",
+            json=payload,
+            headers={"apikey": self.key, "Authorization": f"Bearer {self.key}"},
+        )
+        response.raise_for_status()
+        return response.json()

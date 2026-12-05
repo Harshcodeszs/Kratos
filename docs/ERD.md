@@ -35,9 +35,10 @@ Supabase Auth manages email/password credentials, verification, recovery and ses
 | preferred_workout_time | TIME | NOT NULL; local time for scheduled sessions and reminders |
 | available_days | JSONB | NOT NULL |
 | available_equipment | JSONB | NOT NULL |
+| physical_limitations | TEXT[] | NULL; NULL = unanswered, empty array = explicitly none; approved movement-restriction codes only |
 | updated_at | TIMESTAMPTZ | NOT NULL; default now() |
 
-One current assessment per user. Validate positive measurements, availability, fitness goals (`lean-bulk`, `cutting`, `conditioning`, `maintenance`) and preferred duration (30, 45, 60 or 75 minutes). Resolve preferred workout time on each scheduled date using USER.timezone (IANA); handle daylight-saving transitions when sending reminders.
+One current assessment per user. Validate positive measurements, availability, fitness goals (`lean-bulk`, `cutting`, `conditioning`, `maintenance`) and preferred duration (30, 45, 60 or 75 minutes). Movement restrictions are `avoid_impact`, `avoid_overhead`, `avoid_deep_knee_bend`, and `avoid_floor`; they are not a diagnosis or safety clearance. Limitations-only updates remain possible with an existing nutrition plan but not once a workout exists; other assessment edits stay protected. Resolve preferred workout time on each scheduled date using USER.timezone (IANA); handle daylight-saving transitions when sending reminders.
 
 ## 3. NUTRITION_PLAN
 
@@ -68,7 +69,7 @@ One current plan per assessment. Calculate numeric targets in Python; AI supplie
 | created_at | TIMESTAMPTZ | NOT NULL; default now() |
 | updated_at | TIMESTAMPTZ | NOT NULL; default now() |
 
-One current plan per assessment; update in place. Preserve past dated schedules and logs, not full prior plan versions.
+One current plan per assessment. Phase 5 creates an undated original routine, not a dated schedule. Regeneration and historical versioning remain outside Phase 5; preserve past dated schedules and logs.
 
 ## 5. EXERCISE
 
@@ -82,8 +83,38 @@ One current plan per assessment; update in place. Preserve past dated schedules 
 | difficulty_level | VARCHAR(30) | NULL |
 | instructions | TEXT | NULL |
 | safety_tips | TEXT | NULL |
+| required_equipment | TEXT[] | NOT NULL; approved equipment codes; empty = bodyweight |
+| muscle_groups | TEXT[] | NOT NULL; approved muscle codes; eligible entries must be nonempty |
+| movement_flags | TEXT[] | NOT NULL; approved movement-restriction codes |
 
-Admin-managed exercise catalog; validate generated exercises against it.
+Admin-managed exercise catalog; Phase 5 migration seeds a reviewed starter catalog. Validate generated exercise IDs, equipment, muscle coverage, experience and restrictions against it. Unsupported custom descriptions are never silently treated as known equipment.
+
+## 5A. ROUTINE_DAY (undated Phase 5 original)
+
+| Attribute | Data type | Key / constraint |
+| --- | --- | --- |
+| routine_day_id | UUID | PK |
+| workout_plan_id | UUID | FK → WORKOUT_PLAN; NOT NULL |
+| day_order | SMALLINT | NOT NULL; 1–5; unique per plan |
+| title | VARCHAR(100) | NOT NULL |
+| target_muscle_groups | TEXT[] | NOT NULL; 1–5 approved groups |
+| target_minutes | SMALLINT | NOT NULL; 30/45/60/75 |
+
+Routine days have no date or weekday. The original routine is not modified by future scheduling or shortening.
+
+## 5B. ROUTINE_EXERCISE (undated Phase 5 original)
+
+| Attribute | Data type | Key / constraint |
+| --- | --- | --- |
+| routine_exercise_id | UUID | PK |
+| routine_day_id | UUID | FK → ROUTINE_DAY; NOT NULL |
+| exercise_id | UUID | FK → EXERCISE; NOT NULL |
+| exercise_order | SMALLINT | NOT NULL; 1–10; unique per routine day |
+| sets | SMALLINT | NOT NULL; 1–4 |
+| repetitions | VARCHAR(30) | NOT NULL; bounded reps or timed work |
+| rest_seconds | SMALLINT | NOT NULL; 30–120 |
+
+Unique (routine_day_id, exercise_id). A Phase 6 occurrence may reference a stable routine day and keep separate exercise snapshots or shorter alternatives. The dated schedule and its logs remain separate.
 
 ## 6. WORKOUT_SCHEDULE
 

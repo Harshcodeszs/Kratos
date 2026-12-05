@@ -65,6 +65,29 @@ def auth():
     return {"Authorization": "Bearer valid"}
 
 
+def test_limitations_only_update_allowed_with_nutrition_but_not_workout(client):
+    http, seen, database = client
+    assert http.put("/api/assessment", json={"answers": ANSWERS}, headers=auth()).status_code == 200
+    result = http.patch("/api/assessment/limitations",
+                        json={"physicalLimitations": ["avoid_impact"]}, headers=auth())
+    assert result.status_code == 200
+    assert result.json()["physicalLimitations"] == ["avoid_impact"]
+    assert seen[-1].method == "PATCH"
+    assert __import__("json").loads(seen[-1].content) == {"physical_limitations": ["avoid_impact"]}
+    assert http.patch("/api/assessment/limitations",
+                      json={"physicalLimitations": ["unknown"]}, headers=auth()).status_code == 422
+    database["dependent"] = True
+    assert http.patch("/api/assessment/limitations",
+                      json={"physicalLimitations": []}, headers=auth()).status_code == 409
+
+
+def test_get_exposes_saved_limitations_for_workout_confirmation(client):
+    http, _, database = client
+    assert http.put("/api/assessment", json={"answers": ANSWERS}, headers=auth()).status_code == 200
+    database["assessment"]["physical_limitations"] = ["avoid_floor"]
+    assert http.get("/api/assessment", headers=auth()).json()["answers"]["physicalLimitations"] == ["avoid_floor"]
+
+
 def test_get_returns_empty_state_before_first_assessment(client):
     http, seen, _ = client
     result = http.get("/api/assessment", headers=auth())

@@ -52,18 +52,22 @@ Workflow: Plan → Review → Understand → Approve → Build → Test.
 
 ## Phase 5 — AI Workout Generation
 
-**Status:** Planned.
+**Status:** Testing — implementation prepared; migration not applied and manual verification pending.
 
 - Integrate GroqCloud GPT-OSS 20B (`openai/gpt-oss-20b`).
 - Generate routines from goals, experience, equipment, availability and duration.
 - Validate exercises against the catalog, enforce safety rules and persist the plan.
 - Test structured output, invalid responses, API failures and user isolation.
+- Save undated original routine days/exercises separately from scheduled occurrences. Confirm movement restrictions before generation; store only approved restriction codes. Repeat reads and clicks avoid new AI requests; concurrent independent requests can still call Groq more than once before the transactional save.
+- Migration `006_workout_routines.sql` and the starter catalog require owner review and manual application before live generation.
 
 ## Phase 6 — Adaptive Scheduling and Workout Completion
 
 **Status:** Planned.
 
 - Create dated workout schedules with recovery days.
+- Support deterministic rescheduling and shorter alternatives that keep original target muscles and fitness goals without modifying the original routine.
+- Defer regeneration, undo, and historical routine versioning decisions to a later approved phase.
 - Preview and confirm availability changes and missed-workout rescheduling.
 - Keep in-progress workout sessions device-local.
 - Persist completed workouts and calculate streaks on the backend.

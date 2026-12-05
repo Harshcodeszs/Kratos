@@ -146,3 +146,23 @@ def test_nutrition_role_check_correction_preserves_the_transaction_and_privilege
     assert ") to service_role;" in correction
     assert not re.search(r"\b(?:create|alter|drop)\s+(?:table|policy|trigger)\b", correction, re.IGNORECASE)
     assert not re.search(r"\bgrant\s+(?:select|insert|update|delete)\b", correction, re.IGNORECASE)
+
+
+def test_workout_migration_keeps_originals_undated_and_read_only_to_users():
+    sql = (MIGRATIONS / "006_workout_routines.sql").read_text().lower()
+    assert "physical_limitations text[]" in sql
+    assert "create table public.routine_day" in sql
+    assert "create table public.routine_exercise" in sql
+    assert "routine_day_id uuid not null references public.routine_day" in sql
+    assert "alter table public.routine_day enable row level security" in sql
+    assert "alter table public.routine_exercise enable row level security" in sql
+    assert "for select to authenticated" in sql
+    assert "account_status = 'active'" in sql
+    assert "for update of a" in sql
+    assert "(select auth.role()) is distinct from 'service_role'" in sql
+    assert "grant execute on function public.save_workout_routine" in sql
+    assert "to service_role" in sql
+    assert "grant insert on public.routine" not in sql
+    assert "alter table public.nutrition_plan" not in sql
+    assert "alter table public.workout_schedule" not in sql
+    assert sql.count("\nbegin;") == 1 and sql.count("\ncommit;") == 1

@@ -40,26 +40,27 @@
 - [x] Assessment testing
 
 ## Phase 4 – Nutrition Calculator
-- [ ] BMR calculation
-- [ ] TDEE calculation
-- [ ] Daily calorie calculation
-- [ ] Macronutrient calculation
-- [ ] GroqCloud integration
-- [ ] AI nutrition guidance
-- [ ] Nutrition plan persistence
-- [ ] Frontend integration
-- [ ] Nutrition testing
+- [x] BMR calculation
+- [x] TDEE calculation
+- [x] Daily calorie calculation
+- [x] Macronutrient calculation
+- [x] GroqCloud integration
+- [x] AI nutrition guidance
+- [x] Nutrition plan persistence
+- [x] Frontend integration
+- [x] Nutrition testing
 
 ## Phase 5 – AI Workout Generation
-- [ ] Exercise catalog
-- [ ] GPT-OSS 20B integration
-- [ ] Workout generation prompt
-- [ ] Structured JSON output
-- [ ] AI output and safety validation
-- [ ] Workout plan persistence
-- [ ] Workout regeneration
-- [ ] Frontend integration
-- [ ] Workout testing
+- [x] Exercise catalog
+- [x] GPT-OSS 20B integration
+- [x] Workout generation prompt
+- [x] Structured JSON output
+- [x] AI output and safety validation
+- [x] Workout plan persistence
+- [x] Workout regeneration
+- [x] Frontend integration
+- [x] Workout testing
+
 
 ## Phase 6 – Adaptive Scheduling
 - [ ] Weekly workout scheduling

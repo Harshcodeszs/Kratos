@@ -56,6 +56,18 @@ export async function getWorkoutPlan() {
   return api('/workout-plan');
 }
 
+let generating = null;
+/** Reuses an in-flight request so repeated clicks cannot send another Groq job. */
+export function generateWorkoutPlan() {
+  if (generating) return generating;
+  generating = api('/workout-plan', {method: 'POST'}).finally(() => { generating = null; });
+  return generating;
+}
+
+export const getWorkoutAssessment = () => api('/assessment');
+export const saveWorkoutLimitations = (physicalLimitations) =>
+  api('/assessment/limitations', {method: 'PATCH', body: JSON.stringify({physicalLimitations})});
+
 /**
  * "Shorten workout": AI trims one day's session to the minutes the person has. Only that day changes; the weekly plan stays.
  * onStage(stage, 'active' | 'done') drives the checklist: stages are 'reading', 'choosing', 'adjusting'.

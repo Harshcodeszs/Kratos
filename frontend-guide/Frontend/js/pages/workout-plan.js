@@ -1,13 +1,15 @@
 // Workout plan (06). UI only: data comes from services/workout.service.js (mock for now).
 import {$, $$, esc} from '../core/utils.js';
+import {USE_MOCK} from '../core/config.js';
 import {requireAuth, getSession} from '../core/auth.js';
 import {mountSidebar} from '../components/sidebar.js';
 import {toast} from '../components/toast.js';
 import {openDialog} from '../components/dialog.js';
 import {openPdfModal} from '../components/pdf-modal.js';
 import {openShortenDialog} from '../features/shorten-workout.js';
-import {getWorkoutPlan, applyShortenedWorkout, revertShortenedWorkout, regeneratePlan, undoRegenerate} from '../services/workout.service.js';
+import {getWorkoutPlan, generateWorkoutPlan, getWorkoutAssessment, saveWorkoutLimitations, applyShortenedWorkout, revertShortenedWorkout, regeneratePlan, undoRegenerate} from '../services/workout.service.js';
 import {downloadPlanPdf} from '../services/plan.service.js';
+import {hideDeferredWorkoutActions, renderRoutineExerciseRow, routineDurationLabel} from '../features/workout-routine-view.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
 
@@ -15,9 +17,12 @@ mountSidebar('workout', {user: {name: getSession()?.name || 'Alex Morgan'}});
 
 let plan = null;
 let activeId = null;
+const originalPanel = $('#wp-panel').innerHTML;
+if (!USE_MOCK) {
+  hideDeferredWorkoutActions(document);
+}
 
 const day = () => plan.days.find((d) => d.id === activeId);
-const setsReps = (sets, reps) => `${sets} × ${reps}`;
 const joinAnd = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
 const FULL_DAY = {Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday'};
 const weekday = (d) => FULL_DAY[d.dateLabel.split(' ')[0]] ?? 'this day';
@@ -41,7 +46,8 @@ function renderBar(d, mode) {
         aria-selected="${x.id === activeId}" aria-controls="wp-panel" tabindex="${x.id === activeId ? 0 : -1}">${esc(x.tab)}</button>`).join('');
   }
   $('#wp-sync').textContent = '';
-  const note = mode === 'normal' ? (plan.syncedWithSchedule ? 'Synced with your schedule' : '') : `Only ${d.dateLabel} changes`;
+  const note = !USE_MOCK ? 'Original routine · Scheduling comes later'
+    : mode === 'normal' ? (plan.syncedWithSchedule ? 'Synced with your schedule' : '') : `Only ${d.dateLabel} changes`;
   if (note) $('#wp-sync').innerHTML = `<span class="wp-sync__dot" aria-hidden="true">●</span> ${esc(note)}`;
 }
 
@@ -54,8 +60,9 @@ function renderBanner(d, mode) {
     title = d.title;
     line1 = [d.focus, d.dateLabel, when].filter(Boolean).join(' · ');
     line2 = `${Number(d.minutes)} minutes · ${d.exercises.length} exercises · ${plan.equipment}`;
-    actions = `<button class="btn btn--outline-light" type="button" id="shorten-btn">Shorten workout</button>
+    actions = !USE_MOCK ? '' : `<button class="btn btn--outline-light" type="button" id="shorten-btn">Shorten workout</button>
                <a class="btn btn--white" href="workout-session.html?day=${encodeURIComponent(d.id)}">Start workout</a>`;
+    if (!USE_MOCK) line2 = routineDurationLabel(d);
   } else {
     title = `${d.title} · Shortened`;
     line1 = [s.headline, d.dateLabel, d.timeLabel].filter(Boolean).join(' · ');
@@ -75,17 +82,7 @@ function renderBanner(d, mode) {
 }
 
 // ---- the exercise table ----
-function row(e, was) {
-  const setsChanged = was && (was.sets !== e.sets || was.reps !== e.reps);
-  const restChanged = was && was.restSec !== e.restSec;
-  return `
-    <tr>
-      <th scope="row" class="wp-ex"><span class="wp-ex__name">${esc(e.name)}</span><span class="wp-ex__cue">${esc(e.cue)}</span></th>
-      <td data-label="Sets × reps">${esc(setsReps(e.sets, e.reps))}${setsChanged ? `<small>was ${esc(setsReps(was.sets, was.reps))}</small>` : ''}</td>
-      <td data-label="Rest">${Number(e.restSec)} sec${restChanged ? `<small>was ${Number(was.restSec)} sec</small>` : ''}</td>
-      <td data-label="Equipment"><span class="pill">${esc(e.equipment)}</span></td>
-    </tr>`;
-}
+const row = renderRoutineExerciseRow;
 
 function renderList(d, mode) {
   const s = d.shortened;
@@ -105,7 +102,8 @@ function renderList(d, mode) {
         <h3>Skipped for today</h3>
         <p>${esc(joinAnd(s.skipped))}. ${esc(s.skippedNote)}</p>
         <p class="wp-skipped__note">Your nutrition targets stay the same.</p>
-      </div>` : ''}`;
+      </div>` : ''}
+    ${!USE_MOCK ? '<p class="muted">Scheduling, shorter alternatives and workout completion come later. Stop if an exercise causes pain. This routine is general fitness guidance, not medical advice.</p>' : ''}`;
 }
 
 /** After a re-render the button that was clicked is gone, so put keyboard focus on the banner heading. */
@@ -278,20 +276,92 @@ $('#wp-tabs').addEventListener('keydown', (e) => {
   selectDay(ids[i], {focus: true});
 });
 
-$('#regen-btn').addEventListener('click', (e) => { if (plan) openRegenerate(e.currentTarget); });
-$('#pdf-btn').addEventListener('click', (e) => {
-  if (!plan) return;
-  const total = plan.days.reduce((n, x) => n + x.exercises.length, 0);
-  openPdfModal({trigger: e.currentTarget, workoutSummary: `${plan.days.length} training days · ${total} exercises`, download: downloadPlanPdf});
-});
+if (USE_MOCK) {
+  $('#regen-btn').addEventListener('click', (e) => { if (plan) openRegenerate(e.currentTarget); });
+  $('#pdf-btn').addEventListener('click', (e) => {
+    if (!plan) return;
+    const total = plan.days.reduce((n, x) => n + x.exercises.length, 0);
+    openPdfModal({trigger: e.currentTarget, workoutSummary: `${plan.days.length} training days · ${total} exercises`, download: downloadPlanPdf});
+  });
+}
+
+function showGenerate(assessment) {
+  if (!assessment) {
+    $('#wp-panel').innerHTML = `<section class="card"><h2>Save your assessment first</h2>
+      <p>A saved assessment is needed before we can build a workout routine.</p>
+      <a class="btn btn--primary" href="../onboarding/assessment.html">Go to assessment</a></section>`;
+    $('#wp').setAttribute('aria-busy', 'false');
+    return;
+  }
+  const needsLimitations = assessment.physicalLimitations == null;
+  $('#wp-panel').innerHTML = `<section class="card">
+    <h2>Build your workout routine</h2>
+    <p>We use your saved goal, experience, equipment, available days and session length. The routine has no dates yet.</p>
+    ${needsLimitations ? `<form id="wp-limitations">
+      <fieldset><legend>Are there movements you need to avoid?</legend>
+      <p class="muted">Select all that apply. We cannot assess injuries or medical conditions; consult a qualified professional if you are unsure.</p>
+      <label><input type="checkbox" name="none"> No known movement restrictions</label>
+      <label><input type="checkbox" name="limit" value="avoid_impact"> Avoid impact</label>
+      <label><input type="checkbox" name="limit" value="avoid_overhead"> Avoid overhead movement</label>
+      <label><input type="checkbox" name="limit" value="avoid_deep_knee_bend"> Avoid deep knee bending</label>
+      <label><input type="checkbox" name="limit" value="avoid_floor"> Avoid floor exercises</label>
+      </fieldset></form>` : '<p>Your saved movement restrictions will be respected.</p>'}
+    <p class="muted">If we cannot create a suitable routine with your equipment and restrictions, we will not save one.</p>
+    <button class="btn btn--primary" type="button" id="wp-create">Generate routine</button>
+    <p id="wp-create-message" role="status" aria-live="polite"></p></section>`;
+  $('#wp').setAttribute('aria-busy', 'false');
+  const button = $('#wp-create');
+  button.addEventListener('click', async () => {
+    if (button.disabled) return;
+    const message = $('#wp-create-message');
+    const form = $('#wp-limitations');
+    let limitations = null;
+    if (form) {
+      const none = form.querySelector('[name="none"]').checked;
+      limitations = [...form.querySelectorAll('[name="limit"]:checked')].map((x) => x.value);
+      if (none === Boolean(limitations.length)) {
+        message.textContent = 'Choose no known restrictions or select the movements you need to avoid.';
+        return;
+      }
+    }
+    button.disabled = true;
+    message.textContent = 'Checking your assessment and building a routine…';
+    $('#wp').setAttribute('aria-busy', 'true');
+    try {
+      if (limitations !== null) {
+        await saveWorkoutLimitations(limitations);
+        // Retrying a failed Groq request must not edit the assessment again.
+        const confirmed = document.createElement('p');
+        confirmed.textContent = 'Movement restrictions saved. Your routine will use these answers.';
+        form.replaceWith(confirmed);
+      }
+      const result = await generateWorkoutPlan();
+      plan = result.plan;
+      activeId = plan.days[0].id;
+      $('#wp-panel').innerHTML = originalPanel;
+      render();
+    } catch (error) {
+      message.textContent = error.status === 422
+        ? 'We could not safely build a routine for these answers. Review your equipment and restrictions with a qualified professional.'
+        : error.status === 409 ? 'Your assessment changed. Reload and try again.'
+          : 'Workout generation is unavailable right now. Your answers are saved; try again later.';
+      button.disabled = false;
+      $('#wp').setAttribute('aria-busy', 'false');
+    }
+  });
+}
 
 // ---- start ----
 try {
-  plan = await getWorkoutPlan();
-  activeId = plan.activeDay ?? plan.days[0].id;
-  render();
-  // "Shorten workout" on the schedule screen links here with ?shorten=1: open the same dialog straight away
-  if (new URLSearchParams(location.search).get('shorten') === '1') {
+  const response = await getWorkoutPlan();
+  plan = USE_MOCK ? response : response.plan;
+  if (plan) {
+    activeId = plan.activeDay ?? plan.days[0].id;
+    render();
+  } else {
+    showGenerate((await getWorkoutAssessment()).answers);
+  }
+  if (USE_MOCK && new URLSearchParams(location.search).get('shorten') === '1') {
     history.replaceState(null, '', location.pathname);
     $('#shorten-btn')?.click();
   }

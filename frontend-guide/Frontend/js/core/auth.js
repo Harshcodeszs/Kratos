@@ -65,10 +65,11 @@ export async function getAccessToken() {
 export function requireAuth() {
   if (USE_MOCK) { if (!getSession()) location.href = '../auth/login.html'; return; }
   if (!getSession()) { location.href = '../auth/login.html'; return; }
-  // Only profile, assessment and nutrition are wired to real data so far.
+  // Other mock-only pages stay unavailable until their backend phases.
   if (!location.pathname.endsWith('/profile-settings.html')
       && !location.pathname.endsWith('/assessment.html')
-      && !location.pathname.endsWith('/nutrition-plan.html')) location.href = '../app/profile-settings.html';
+      && !location.pathname.endsWith('/nutrition-plan.html')
+      && !location.pathname.endsWith('/workout-plan.html')) location.href = '../app/profile-settings.html';
 }
 export function requireAdmin() {
   if (USE_MOCK) { if (getSession()?.role !== 'admin') location.href = '../auth/login.html'; return; }
