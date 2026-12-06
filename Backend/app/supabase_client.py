@@ -113,3 +113,6 @@ class TrustedSchedule:
 
     def initialize(self, payload: dict) -> dict:
         return self._post("initialize_workout_schedule", payload)
+
+    def adjust(self, payload: dict) -> dict:
+        return self._post("adjust_workout_schedule", payload)

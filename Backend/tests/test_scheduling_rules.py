@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from app.scheduling_rules import initial_schedule
+from app.scheduling_rules import initial_schedule, adjustment
 
 
 ROUTINE = [
@@ -10,6 +10,50 @@ ROUTINE = [
     {"routine_day_id": "pull", "day_order": 2},
     {"routine_day_id": "legs", "day_order": 3},
 ]
+
+
+def test_adjustment_preserves_today_and_falls_back_if_remaining_slots_insufficient():
+    existing = [
+        {"schedule_id": str(n), "scheduled_date": f"2026-12-{n:02d}",
+         "routine_day_id": routine, "status": "planned", "workout_duration": 45}
+        for n, routine in [(3, "push"), (4, "pull"), (5, "legs")]
+    ]
+    result = adjustment(date(2026, 12, 3), ["mon", "wed", "fri"], 45,
+                        ["mon", "tue", "wed"], 30, ROUTINE, existing)
+    assert result["fallback"] is True
+    assert result["days"][0]["routine_day_id"] == "push"
+    assert result["days"][1]["routine_day_id"] == "pull"
+    assert result["days"][2]["routine_day_id"] == "legs"
+    assert [(x["scheduled_date"], x["routine_day_id"]) for x in result["days"] if x["scheduled_date"] >= "2026-12-07"] == [
+        ("2026-12-07", "push"), ("2026-12-08", "pull"),
+        ("2026-12-09", "legs"), ("2026-12-10", None),
+        ("2026-12-11", None), ("2026-12-12", None), ("2026-12-13", None),
+    ]
+
+
+def test_adjustment_keeps_future_session_order_and_rejects_short_availability():
+    existing = [{"schedule_id": "a", "scheduled_date": "2026-12-04",
+                 "routine_day_id": "pull", "status": "planned", "workout_duration": 45}]
+    result = adjustment(date(2026, 12, 3), ["mon", "wed", "fri"], 45,
+                        ["mon", "thu", "sat"], 60, ROUTINE, existing)
+    assert result["fallback"] is False
+    assert result["days"][1] == {"scheduled_date": "2026-12-04", "routine_day_id": None}
+    assert result["days"][2] == {"scheduled_date": "2026-12-05", "routine_day_id": "pull"}
+    with pytest.raises(ValueError):
+        adjustment(date(2026, 12, 3), ["mon", "wed", "fri"], 45,
+                   ["mon", "thu"], 60, ROUTINE, existing)
+
+
+def test_protected_future_day_is_not_a_slot_for_outstanding_workouts():
+    existing = [
+        {"scheduled_date": "2026-12-04", "routine_day_id": "push", "status": "missed"},
+        {"scheduled_date": "2026-12-05", "routine_day_id": "pull", "status": "planned"},
+    ]
+    result = adjustment(date(2026, 12, 3), ["mon", "wed", "fri"], 45,
+                        ["mon", "wed", "fri"], 45, ROUTINE, existing)
+    assert result["fallback"] is True
+    assert result["days"][1]["routine_day_id"] == "push"
+    assert result["days"][2]["routine_day_id"] == "pull"
 
 
 def test_midweek_initialization_uses_remaining_dates_then_full_next_week():

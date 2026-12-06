@@ -193,3 +193,18 @@ def test_workout_migration_keeps_originals_undated_and_read_only_to_users():
     assert "alter table public.nutrition_plan" not in sql
     assert "alter table public.workout_schedule" not in sql
     assert sql.count("\nbegin;") == 1 and sql.count("\ncommit;") == 1
+def test_availability_migration_is_atomic_restricted_and_preserves_sources():
+    from pathlib import Path
+    sql = (Path(__file__).parents[1] / "migrations" / "008_schedule_availability.sql").read_text().lower()
+    assert "create function public.adjust_workout_schedule" in sql
+    assert "for update of p" in sql
+    assert "p_expected_revision" in sql and "p_existing" in sql
+    assert "timezone(v_zone, now())::date" in sql
+    assert "status = 'cancelled'" in sql
+    assert "rescheduled_from_id" in sql
+    assert "insert into public.plan_exercise" in sql
+    assert "coalesce(v_source.workout_duration" in sql
+    assert "grant execute on function public.adjust_workout_schedule" in sql
+    assert "to service_role" in sql
+    assert "grant execute on function public.adjust_workout_schedule" in sql
+    assert "to authenticated" not in sql

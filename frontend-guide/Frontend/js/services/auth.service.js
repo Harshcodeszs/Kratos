@@ -2,7 +2,7 @@
 import {USE_MOCK} from '../core/config.js';
 import {MOCK} from '../mock/mock-data.js';
 import {api} from '../core/api.js';
-import {authHeaders, authURL, getAccessToken, getSession, setSession, clearSession} from '../core/auth.js';
+import {authHeaders, authURL, getAccessToken, getSession, setSession, clearSession, postLoginDestination} from '../core/auth.js';
 
 // Where each kind of user lands after authenticating (paths are relative to pages/auth/).
 export const ROUTES = {
@@ -70,7 +70,7 @@ export async function login({email, password, remember}) {
     setSession({...getSession(), user}, remember);
     const redirect = user.role === 'admin' || (await api('/assessment')).answers
       ? ROUTES.profile : ROUTES.assessment;
-    return {user, redirect};
+    return {user, redirect: postLoginDestination(redirect)};
   } catch (error) {
     clearSession();
     throw error;

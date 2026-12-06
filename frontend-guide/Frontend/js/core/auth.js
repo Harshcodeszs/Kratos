@@ -2,6 +2,7 @@ import {USE_MOCK, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY} from './config.js';
 
 const OLD_KEY = 'kratos_session';
 const KEY = 'kratos_auth';
+const AFTER_LOGIN = 'kratos_after_login';
 if (!USE_MOCK) localStorage.removeItem(OLD_KEY);
 let refreshing = null;
 
@@ -64,12 +65,29 @@ export async function getAccessToken() {
 }
 export function requireAuth() {
   if (USE_MOCK) { if (!getSession()) location.href = '../auth/login.html'; return; }
-  if (!getSession()) { location.href = '../auth/login.html'; return; }
+  if (!getSession()) {
+    if (location.pathname === '/pages/app/workout-schedule.html') {
+      try { sessionStorage.setItem(AFTER_LOGIN, 'schedule'); } catch { /* Navigation still works without storage. */ }
+    }
+    location.href = '../auth/login.html';
+    return;
+  }
   // Other mock-only pages stay unavailable until their backend phases.
   if (!location.pathname.endsWith('/profile-settings.html')
       && !location.pathname.endsWith('/assessment.html')
       && !location.pathname.endsWith('/nutrition-plan.html')
-      && !location.pathname.endsWith('/workout-plan.html')) location.href = '../app/profile-settings.html';
+       && !location.pathname.endsWith('/workout-plan.html')
+       && !location.pathname.endsWith('/workout-schedule.html')) location.href = '../app/profile-settings.html';
+}
+export function postLoginDestination(defaultRoute) {
+  if (USE_MOCK) return defaultRoute;
+  let requested;
+  try {
+    requested = sessionStorage.getItem(AFTER_LOGIN);
+    sessionStorage.removeItem(AFTER_LOGIN);
+  } catch { return defaultRoute; }
+  return requested === 'schedule' && defaultRoute === '../app/profile-settings.html'
+    ? '../app/workout-schedule.html' : defaultRoute;
 }
 export function requireAdmin() {
   if (USE_MOCK) { if (getSession()?.role !== 'admin') location.href = '../auth/login.html'; return; }

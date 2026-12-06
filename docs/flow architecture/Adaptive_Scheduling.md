@@ -9,8 +9,8 @@ schedule without modifying the original AI-generated routine.
 ## Progress
 
 Status: In Progress
-Completed Deliverables: 1/5
-Progress: 20%
+Completed Deliverables: 2/5
+Progress: 40%
 
 ## Deliverables
 
@@ -37,7 +37,7 @@ Verification:
 
 ### Deliverable 2 — Availability Adjustments
 
-Status: Planned
+Status: Completed (owner-approved)
 
 - View the generated workout schedule.
 - Update available workout days.
@@ -46,6 +46,12 @@ Status: Planned
 - Adjust eligible future workout schedules.
 - Preserve completed workouts and historical records.
 - Prevent conflicting schedule updates.
+
+Verification:
+- Migration 008, expected service-only function permissions and unchanged migration baseline counts confirmed by owner in cloud.
+- Owner reports manual frontend and API workflow passed locally and in cloud, including final cloud integrity, revision, cancelled-history, active-date uniqueness and snapshot checks.
+- Local rollback-scoped ownership, conflict, fallback, replacement and snapshot tests passed; a committed concurrent winner/loser test passed with a disposable local fixture and cleanup.
+- Automated preview regressions confirm next-week changes are included in the change count. Full cloud concurrency and negative-path checks were not independently repeated.
 
 ### Deliverable 3 — Workout Shortening
 
@@ -109,7 +115,10 @@ No additional AI requests are required for adaptive scheduling.
 - Privileged deletion of an entire remaining week may
   allow initialization to recreate its schedule.
 - Full concurrency and rejection tests were verified
-  locally but not repeated in the cloud.
+  locally but not independently repeated in the cloud; populated-user
+  schedule policy paths also need further cloud verification.
+- Deliverable 2 cloud migration, manual workflow and integrity results
+  are owner-reported, not an independent AI cloud audit.
 - Final frontend refinement is deferred to Phase 7.5.
 
 ## Completion Criteria

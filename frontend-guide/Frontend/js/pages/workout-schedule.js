@@ -1,5 +1,6 @@
 // Workout schedule (07), Edit availability (07b), shortened day (07c) and Mark as done (07e). UI only: data comes from services/schedule.service.js (mock for now).
 import {$, esc} from '../core/utils.js';
+import {USE_MOCK} from '../core/config.js';
 import {requireAuth, getSession} from '../core/auth.js';
 import {mountSidebar} from '../components/sidebar.js';
 import {toast} from '../components/toast.js';
@@ -13,7 +14,7 @@ requireAuth(); // TODO: backend: also enforce this on the server
 
 mountSidebar('schedule', {user: {name: getSession()?.name || 'Alex Morgan'}});
 
-const MAX_DAYS = 6; // keep at least one rest day (a product rule we chose; confirm with the backend team)
+const MAX_DAYS = USE_MOCK ? 6 : 7;
 const DAY_PILLS = [['mon', 'Mon', 'Monday'], ['tue', 'Tue', 'Tuesday'], ['wed', 'Wed', 'Wednesday'], ['thu', 'Thu', 'Thursday'], ['fri', 'Fri', 'Friday'], ['sat', 'Sat', 'Saturday'], ['sun', 'Sun', 'Sunday']];
 
 let schedule = null;
@@ -22,12 +23,12 @@ const fullName = (key) => DAY_PILLS.find((p) => p[0] === key)?.[2] ?? 'This day'
 // ---- This week ----
 function tile(d) {
   const rest = !d.short;
-  const status = d.done ? '✓ Done' : rest ? (d.today ? 'Today' : '') : d.time;
+  const status = d.done ? '✓ Done' : d.unscheduled ? 'Not scheduled' : rest ? (d.today ? 'Today' : '') : d.time;
   return `
     <li class="tile ${rest ? 'tile--rest' : ''} ${d.today ? 'tile--today' : ''} ${d.done ? 'tile--done' : ''}"${d.today ? ' aria-current="date"' : ''}>
       <span class="tile__name">${esc(d.name)}</span>
       <strong class="tile__date">${Number(d.date)}</strong>
-      <span class="tile__title">${esc(rest ? 'Rest day' : d.title)}</span>
+      <span class="tile__title">${esc(d.unscheduled ? 'Not scheduled' : rest ? 'Rest day' : d.title)}</span>
       ${status ? `<span class="tile__status">${esc(status)}</span>` : ''}
       ${rest ? '' : `<span class="tile__min">${d.shortened ? 'Short · ' : ''}${Number(d.minutes)} min</span>`}
     </li>`;
@@ -53,6 +54,12 @@ function nextCard(s) {
       <p class="sch-next__title">Nothing left this week</p>
       <p class="sch-next__line">Your next session comes with next week’s plan.</p>`;
   }
+  if (!USE_MOCK) return `
+    <h2 class="sch-next__label" id="next-label">Next up</h2>
+    <p class="sch-next__title">${esc(n.title)}</p>
+    <p class="sch-next__line">${esc(n.whenLabel)}</p>
+    <p class="sch-next__line">${Number(n.minutes)} minutes</p>
+    <p class="sch-next__note">Shortening and workout completion are not available yet.</p>`;
   return `
     <h2 class="sch-next__label" id="next-label" tabindex="-1">Next up</h2>
     <p class="sch-next__title">${esc(n.title)}</p>
@@ -70,6 +77,9 @@ function nextCard(s) {
 
 // ---- Reminders ----
 function remindersCard(s) {
+  if (!USE_MOCK) return `
+    <h2 class="card__title" id="rem-title">Reminders</h2>
+    <p class="muted">Reminders and training streaks are not available yet.</p>`;
   const row = (key, label, sub, on) => `
     <div class="rem">
       <div><p class="rem__label" id="rem-${key}">${label}</p><p class="rem__sub">${sub}</p></div>
@@ -89,7 +99,7 @@ function render() {
   $('#sch-week').innerHTML = weekCard(schedule);
   $('#sch-next').innerHTML = nextCard(schedule);
   $('#sch-rem').innerHTML = remindersCard(schedule);
-  initToggles($('#sch-rem'), onReminder);
+  if (USE_MOCK) initToggles($('#sch-rem'), onReminder);
   $('#sch').setAttribute('aria-busy', 'false');
 }
 
@@ -126,6 +136,7 @@ function openEdit(trigger) {
   let minutes = schedule.availability.sessionMinutes;
   let latest = 0;
   let hint = '';
+  let preview = null;
 
   dlg.set(`
     <h2 class="dlg__title" id="dlg-title">Edit availability</h2>
@@ -139,8 +150,10 @@ function openEdit(trigger) {
     <div class="dlg-times av-len" role="radiogroup" aria-labelledby="av-len-label">${[30, 45, 60, 75].map((m) => `
       <label class="dlg-time"><input type="radio" name="len" value="${m}" ${m === minutes ? 'checked' : ''}><span>${m} min</span></label>`).join('')}
     </div>
+    ${USE_MOCK ? '' : '<p class="av-count">Session length is a preference; it does not shorten saved workouts.</p>'}
     <p class="dlg__label" id="av-week-label">Your new week</p>
     <ul class="av-week" id="av-week" aria-labelledby="av-week-label"></ul>
+    <p class="av-count" id="av-warning" role="status" aria-live="polite"></p>
     <p class="av-error" id="av-error" role="alert" hidden></p>
     <div class="dlg__actions"><button class="btn" type="button" data-close>Cancel</button><button class="btn btn--primary" type="button" id="av-save">Update schedule</button></div>`);
 
@@ -150,10 +163,26 @@ function openEdit(trigger) {
   };
   async function refreshPreview() {
     const id = ++latest; // ignore answers that arrive after a newer choice
-    const {week} = await previewWeek({days: [...days], sessionMinutes: minutes});
-    if (id !== latest || dlg.closed) return;
-    $('#av-week').innerHTML = week.map((x) => `
-      <li class="av-cell ${x.short ? '' : 'is-rest'}"><span>${esc(x.name)}</span><strong>${esc(x.short ?? 'Rest')}</strong></li>`).join('');
+    preview = null;
+    $('#av-save').disabled = true;
+    $('#av-warning').textContent = 'Checking availability…';
+    try {
+      const result = await previewWeek({days: [...days], sessionMinutes: minutes});
+      if (id !== latest || dlg.closed) return;
+      preview = result;
+      $('#av-week').innerHTML = result.week.map((x) => `
+        <li class="av-cell ${x.short ? '' : 'is-rest'}"><span>${esc(x.name)}</span><strong>${esc(x.short ?? 'Rest')}</strong></li>`).join('');
+      $('#av-warning').textContent = result.fallback
+        ? 'Not enough future training slots this week. This week stays unchanged; the new availability starts next week.'
+        : `${result.changedDates?.length ?? 0} future dates change${result.changedDates?.length ? ` (${result.changedDates.join(', ')})` : ''}. Other dates keep their workouts and IDs. Completed workouts and past dates stay unchanged.`;
+      $('#av-save').disabled = false;
+    } catch (error) {
+      if (id !== latest || dlg.closed) return;
+      $('#av-week').innerHTML = '';
+      $('#av-warning').textContent = error.status === 422
+        ? `Choose at least ${schedule.routine?.length ?? 1} training days to fit your routine.`
+        : 'Preview unavailable. Check your connection and try again.';
+    }
   }
 
   dlg.el.addEventListener('click', (e) => {
@@ -165,7 +194,7 @@ function openEdit(trigger) {
       if (days.size === 1) hint = 'Pick at least one day.';
       else days.delete(key);
     } else if (days.size >= MAX_DAYS) {
-      hint = 'Keep at least one rest day.';
+      hint = 'Maximum days selected.';
     } else {
       days.add(key);
     }
@@ -181,6 +210,7 @@ function openEdit(trigger) {
 
   $('#av-save').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
+    if (!preview) return;
     const before = schedule.availability;
     const unchanged = minutes === before.sessionMinutes && days.size === before.days.length && before.days.every((d) => days.has(d));
     if (unchanged) return dlg.close();
@@ -190,18 +220,25 @@ function openEdit(trigger) {
     dlg.lock(true);
     $('#av-error').hidden = true;
     try {
-      const result = await updateAvailability({days: [...days], sessionMinutes: minutes});
+      const result = await updateAvailability({days: [...days], sessionMinutes: minutes, revision: preview.revision});
       schedule = result.schedule;
       dlg.lock(false);
       dlg.close();
       render();
       toast('Schedule updated. Your week was reorganized.');
-    } catch {
+    } catch (error) {
       dlg.lock(false);
       btn.disabled = false;
       btn.textContent = 'Update schedule';
-      $('#av-error').textContent = 'We couldn’t update your schedule. Your week is unchanged. Try again in a moment.';
+      $('#av-error').textContent = error.status === 409
+        ? 'Your schedule changed. Reload to review the latest dates before confirming.'
+        : 'We couldn’t update your schedule. Your week is unchanged. Try again in a moment.';
       $('#av-error').hidden = false;
+      if (error.status === 409) {
+        preview = null;
+        btn.disabled = true;
+        $('#av-warning').textContent = 'Reload the page and preview again.';
+      }
     }
   });
 
@@ -286,6 +323,7 @@ function openDone(trigger) {
 }
 
 $('#sch-next').addEventListener('click', (e) => {
+  if (!USE_MOCK) return;
   const b = e.target.closest('button');
   if (!b || !schedule) return;
   if (b.id === 'shorten-btn') openShorten(b);

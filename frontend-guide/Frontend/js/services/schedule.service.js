@@ -61,6 +61,32 @@ function rebuild(current, {days, sessionMinutes}) {
 
 // Mock "server copy" so changes survive within one page visit.
 let server = null;
+let realRoutine = [];
+
+function realSchedule(data) {
+  const [year, month, day] = data.today.split('-').map(Number);
+  const today = new Date(year, month - 1, day);
+  const monday = new Date(today);
+  monday.setDate(today.getDate() - (today.getDay() + 6) % 7);
+  const source = new Map(data.routine.map((r) => [r.routine_day_id, r]));
+  const occurrences = new Map(data.occurrences.map((r) => [r.scheduled_date, r]));
+  const days = ORDER.map((key, i) => {
+    const current = new Date(monday);
+    current.setDate(monday.getDate() + i);
+    const iso = `${current.getFullYear()}-${String(current.getMonth() + 1).padStart(2, '0')}-${String(current.getDate()).padStart(2, '0')}`;
+    const row = occurrences.get(iso);
+    const routine = source.get(row?.routine_day_id);
+    return {key, name: NAMES[key], date: current.getDate(), iso, short: routine?.title ?? null,
+      title: routine?.title ?? null, minutes: row?.workout_duration ?? null,
+      done: row?.status === 'completed', today: iso === data.today,
+      unscheduled: !row, status: row?.status, shortened: null};
+  });
+  const next = days.find((d) => d.iso >= data.today && d.short && d.status === 'planned');
+  const when = next && new Date(Number(next.iso.slice(0, 4)), Number(next.iso.slice(5, 7)) - 1, Number(next.iso.slice(8)));
+  return {...data, days, weekLabel: `${monday.getDate()}–${new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6).getDate()} ${monday.toLocaleString('en', {month: 'short'})}`,
+    nextUp: next ? {title: next.title, whenLabel: when.toLocaleDateString('en', {weekday: 'long', month: 'short', day: 'numeric'}),
+      minutes: next.minutes} : null};
+}
 
 /**
  * The week. Expected shape (the page only reads these fields):
@@ -83,8 +109,9 @@ export async function getSchedule() {
     }
     return clone(server);
   }
-  // TODO: backend: GET /schedule -> the shape above. Sessions should come from the same plan as the workout plan screen.
-  return api('/schedule');
+  const data = await api('/schedule');
+  realRoutine = data.routine;
+  return realSchedule(data);
 }
 
 /**
@@ -96,23 +123,28 @@ export async function previewWeek({days, sessionMinutes}) {
     const p = pattern(days);
     return {week: ORDER.map((key) => ({key, name: NAMES[key], short: p[key] ?? null}))};
   }
-  // TODO: backend/AI: POST /schedule/preview {days, sessionMinutes} -> {week}. Same rules as updateAvailability, but nothing is saved.
-  return api('/schedule/preview', {method: 'POST', body: JSON.stringify({days, sessionMinutes})});
+  const result = await api('/schedule/preview', {method: 'POST', body: JSON.stringify({days, sessionMinutes})});
+  const titles = new Map(realRoutine.map((r) => [r.routine_day_id, r.title]));
+  const shown = result.fallback ? result.days.slice(-7) : result.days.slice(0, 7);
+  return {...result, week: shown.map((row) => {
+    const date = new Date(`${row.scheduled_date}T12:00:00`);
+    const key = ORDER[(date.getDay() + 6) % 7];
+    return {key, name: NAMES[key], short: titles.get(row.routine_day_id) ?? null};
+  })};
 }
 
 /**
  * "Update schedule": save the new availability and reorganize the week.
  * Resolves {schedule} (same shape as getSchedule). Finished workouts and the streak must not change.
  */
-export async function updateAvailability({days, sessionMinutes}) {
+export async function updateAvailability({days, sessionMinutes, revision}) {
   if (USE_MOCK) {
     await wait(900);
     server = rebuild(server ?? clone(MOCK.schedule), {days, sessionMinutes});
     return {schedule: clone(server)};
   }
-  // TODO: backend/AI: PUT /schedule/availability {days, sessionMinutes} -> {schedule}. The AI picks which session goes on which day
-  // (e.g. 4 days: Push, Pull, Legs, Core), keeps the same split the workout plan uses, and moves the matching sessions on the workout plan screen.
-  return api('/schedule/availability', {method: 'PUT', body: JSON.stringify({days, sessionMinutes})});
+  await api('/schedule/availability', {method: 'PUT', body: JSON.stringify({days, sessionMinutes, revision})});
+  return {schedule: await getSchedule()};
 }
 
 /** Save the two reminder switches. `key` is 'email' or 'scheduleChanges'. Resolves {ok: true}. */

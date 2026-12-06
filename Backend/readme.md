@@ -1,10 +1,10 @@
 # Kratos API
 
-Authentication, assessment, nutrition, undated workout routines, and the prepared
-Phase 6 schedule-initialization endpoint live here. Migrations 001–007 were
-verified in a separate local Supabase instance. The owner manually applied 007
-in cloud Supabase and confirmed Deliverable 1 initialization and snapshot
-behavior. No database migration is applied by the API.
+Authentication, assessment, nutrition, undated workout routines, and
+Phase 6 schedule initialization and availability-adjustment endpoints live here.
+Migrations 001–008 were verified in a separate local Supabase instance. The owner
+manually applied 007 and 008 in cloud Supabase and confirmed Deliverables 1–2.
+No database migration is applied by the API.
 
 ## Local setup
 
@@ -55,13 +55,17 @@ Supabase project using the SQL editor:
     routine tables, RLS, a reviewed exercise seed, and a trusted atomic save
     RPC. Review existing catalog names and policies before cloud application;
     do not overwrite an existing catalog entry blindly.
- 5. `007_adaptive_scheduling.sql` — **verified locally; owner reports manual
-    cloud application and successful Deliverable 1 testing**. Requires 006;
-    refuses to run if dated history already exists.
-    Adds separate scheduling preferences, routine-day occurrence links,
-    owner-only reads and trusted atomic week initialization. Review existing
-    schedule rows and verify 006 before applying to any other project.
-    Do not rerun it or run it automatically.
+  5. `007_adaptive_scheduling.sql` — **verified locally; owner reports manual
+     cloud application and successful Deliverable 1 testing**. Requires 006;
+     refuses to run if dated history already exists.
+     Adds separate scheduling preferences, routine-day occurrence links,
+     owner-only reads and trusted atomic week initialization. Review existing
+     schedule rows and verify 006 before applying to any other project.
+     Do not rerun it or run it automatically.
+  6. `008_schedule_availability.sql` — **verified locally; owner reports manual
+     cloud application**, expected service-only function permissions and unchanged
+     migration baseline counts. Adds the trusted atomic availability-adjustment
+     RPC; requires 007. Do not rerun or apply automatically.
 
 ### Deliverable 1 — Completed
 
@@ -72,6 +76,18 @@ revision 1; all 15 saved exercise snapshots match their original routine,
 with zero mismatches. Local two-user security, negative-path and concurrency
 checks passed; those full checks were not repeated in cloud. Later Phase 6
 deliverables are not part of this completion.
+
+### Deliverable 2 — Completed
+
+The owner confirmed cloud migration 008, function permissions, unchanged baseline
+counts, manual cloud workflow and final integrity checks covering revision,
+cancelled history, active-date uniqueness and exercise snapshots. Local
+rollback-scoped ownership, conflict, fallback and replacement checks passed; a
+committed concurrent winner/loser test passed on a disposable local fixture,
+which was removed without changing retained data. Cloud results are
+owner-reported, not an independent AI cloud audit. Full concurrent winner/loser,
+negative-path and populated-user schedule policy checks were not independently
+repeated in cloud. Phase 6 remains In Progress; Deliverables 3–5 are not started.
 
 ### Known limitation — Deliverable 1
 

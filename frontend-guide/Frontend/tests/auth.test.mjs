@@ -14,11 +14,13 @@ globalThis.sessionStorage = store();
 globalThis.location = {href: 'http://localhost:5500/pages/auth/login.html', pathname: '/pages/auth/login.html', search: '', hash: '', origin: 'http://localhost:5500'};
 globalThis.KRATOS_CONFIG = {SUPABASE_URL: 'https://demo.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'publishable'};
 
-const {setSession, getSession, clearSession, getAccessToken} = await import('../js/core/auth.js');
+const {setSession, getSession, clearSession, getAccessToken, requireAuth, postLoginDestination} = await import('../js/core/auth.js');
 const {login, signup, requestPasswordReset, logout, recoveryToken, ROUTES} = await import('../js/services/auth.service.js');
+const {mountSidebar} = await import('../js/components/sidebar.js');
 
 beforeEach(() => {
   clearSession();
+  sessionStorage.removeItem('kratos_after_login');
   globalThis.location.href = 'http://localhost:5500/pages/auth/login.html';
   globalThis.location.pathname = '/pages/auth/login.html';
   globalThis.fetch = async () => { throw Error('Unexpected request'); };
@@ -65,6 +67,49 @@ test('login uses Supabase password grant and verified backend profile', async ()
   assert.equal(calls[1][1].headers.Authorization, 'Bearer access');
   assert.equal(localStorage.getItem('kratos_auth'), null);
   assert.ok(sessionStorage.getItem('kratos_auth'));
+});
+
+test('schedule visit without a session resumes there after successful returning-user login only once', async () => {
+  location.pathname = '/pages/app/workout-schedule.html';
+  requireAuth();
+  assert.equal(location.href, '../auth/login.html');
+  globalThis.fetch = async url => {
+    if (url.includes('/auth/v1/token')) return {ok: true, json: async () => ({access_token: 'access', refresh_token: 'refresh', expires_in: 3600})};
+    if (url.includes('/api/me')) return {ok: true, json: async () => ({id: 'user-id', name: 'Pat', role: 'user'})};
+    if (url.includes('/api/assessment')) return {ok: true, json: async () => ({answers: {age: 24}})};
+    throw Error('Unexpected request');
+  };
+  const result = await login({email: 'pat@example.test', password: 'StrongPass8', remember: false});
+  assert.equal(result.redirect, '../app/workout-schedule.html');
+  const second = await login({email: 'pat@example.test', password: 'StrongPass8', remember: false});
+  assert.equal(second.redirect, ROUTES.profile);
+});
+
+test('ordinary login cannot follow an arbitrary return URL or bypass assessment', async () => {
+  let answers = {age: 24};
+  globalThis.fetch = async url => {
+    if (url.includes('/auth/v1/token')) return {ok: true, json: async () => ({access_token: 'access', refresh_token: 'refresh', expires_in: 3600})};
+    if (url.includes('/api/me')) return {ok: true, json: async () => ({id: 'user-id', name: 'Pat', role: 'user'})};
+    if (url.includes('/api/assessment')) return {ok: true, json: async () => ({answers})};
+    throw Error('Unexpected request');
+  };
+  sessionStorage.setItem('kratos_after_login', 'https://attacker.example/');
+  assert.equal((await login({email: 'pat@example.test', password: 'StrongPass8', remember: false})).redirect, ROUTES.profile);
+  sessionStorage.setItem('kratos_after_login', 'schedule');
+  answers = null;
+  assert.equal((await login({email: 'pat@example.test', password: 'StrongPass8', remember: false})).redirect, ROUTES.assessment);
+  assert.equal(postLoginDestination(ROUTES.profile), ROUTES.profile);
+});
+
+test('real-mode sidebar shows Workout Schedule after Workout Routine as current page', () => {
+  const sidebar = {
+    classList: {add() {}}, innerHTML: '',
+    querySelector: () => ({addEventListener() {}}),
+  };
+  globalThis.document = {getElementById: () => sidebar};
+  mountSidebar('schedule', {user: {name: 'Pat'}});
+  assert.match(sidebar.innerHTML, /Workout routine.*Workout schedule/s);
+  assert.match(sidebar.innerHTML, /href="\.\.\/app\/workout-schedule\.html"[^>]*aria-current="page"/);
 });
 
 test('new real-mode user is sent to the assessment when no saved answers exist', async () => {

@@ -63,7 +63,7 @@ Workflow: Plan → Review → Understand → Approve → Build → Test.
 
 ## Phase 6 — Adaptive Scheduling and Workout Completion
 
-**Status:** In Progress - Deliverable 1 Completed (owner-confirmed local and cloud testing); later deliverables require separate approval.
+**Status:** In Progress — Deliverables 1 and 2 Completed (owner-approved; cloud migrations 007 and 008, manual workflows and final integrity checks reported passed). Deliverables 3–5 require separate approval.
 
 - Create dated workout schedules with recovery days.
 - Support deterministic rescheduling and shorter alternatives that keep original target muscles and fitness goals without modifying the original routine.
@@ -73,6 +73,7 @@ Workflow: Plan → Review → Understand → Approve → Build → Test.
 - Persist completed workouts and calculate streaks on the backend.
 - Preserve historical logs and prevent duplicate completions.
 - Test schedule transitions, atomic updates and RLS with populated records.
+- Remaining verification: accepted privileged-deletion initialization edge case; full concurrent winner/loser and negative-path/populated-user schedule policy checks passed locally but were not independently repeated in cloud. Cloud verification for Deliverable 2 is owner-reported, not an AI-run audit.
 
 ## Phase 7 — Dashboard and Core MVP Verification
 
