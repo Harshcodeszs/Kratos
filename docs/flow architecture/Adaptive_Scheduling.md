@@ -1,0 +1,118 @@
+# Phase 6 — Adaptive Scheduling
+
+## Objective
+
+Implement a flexible workout scheduling system that adapts
+to the user's availability, session duration, and daily
+schedule without modifying the original AI-generated routine.
+
+## Progress
+
+Status: In Progress
+Completed Deliverables: 1/5
+Progress: 20%
+
+## Deliverables
+
+### Deliverable 1 — Scheduling Foundation
+
+Status: Completed
+
+- Generate schedules from the saved workout routine.
+- Respect user availability and timezone.
+- Initialize the remaining current week and following week.
+- Automatically assign workout and rest days.
+- Create exercise snapshots for scheduled workouts.
+- Prevent duplicate schedule initialization.
+- Preserve original workout routines.
+- Enforce ownership and database security.
+
+Verification:
+- Local Supabase and Docker testing passed.
+- Cloud migration 007 applied successfully.
+- Postman API testing passed.
+- 174 backend tests passed.
+- Cloud schedule and exercise verification passed.
+- Zero exercise snapshot mismatches.
+
+### Deliverable 2 — Availability Adjustments
+
+Status: Planned
+
+- View the generated workout schedule.
+- Update available workout days.
+- Update preferred session duration.
+- Preview scheduling changes before confirmation.
+- Adjust eligible future workout schedules.
+- Preserve completed workouts and historical records.
+- Prevent conflicting schedule updates.
+
+### Deliverable 3 — Workout Shortening
+
+Status: Planned
+
+- Allow users to shorten scheduled workouts.
+- Adjust sets, rest periods, and exercise selection.
+- Preserve workout goals and muscle group coverage.
+- Preview shortened workouts before confirmation.
+- Allow restoration of the original workout.
+- Use deterministic rules instead of additional AI requests.
+
+### Deliverable 4 — Workout Rescheduling
+
+Status: Planned
+
+- Move workouts to another eligible date.
+- Preview and confirm rescheduling.
+- Prevent overlapping workout schedules.
+- Support same-week recovery of missed workouts.
+- Preserve original dates and rescheduling history.
+- Prevent modification of completed workouts.
+
+### Deliverable 5 — Workout Completion and Streaks
+
+Status: Planned
+
+- Display scheduled workout sessions.
+- Track sets and rest timers locally.
+- Resume unfinished workout sessions.
+- Mark workouts as completed.
+- Save workout completion records.
+- Prevent duplicate completion records.
+- Calculate workout streaks.
+- Preserve workout history.
+
+## Technical Approach
+
+- Backend: Python FastAPI
+- Database: Supabase PostgreSQL
+- Scheduling: Deterministic Python rules
+- Security: RLS and trusted RPCs
+- Local testing: Docker + Supabase CLI
+- API testing: Postman
+
+No additional AI requests are required for adaptive scheduling.
+
+## Development Workflow
+
+1. Review and plan each deliverable.
+2. Approve implementation.
+3. Run automated tests.
+4. Verify database changes locally.
+5. Test API endpoints.
+6. Apply verified changes to cloud Supabase.
+7. Perform final verification.
+8. Update documentation.
+
+## Known Limitations
+
+- Privileged deletion of an entire remaining week may
+  allow initialization to recreate its schedule.
+- Full concurrency and rejection tests were verified
+  locally but not repeated in the cloud.
+- Final frontend refinement is deferred to Phase 7.5.
+
+## Completion Criteria
+
+Phase 6 is complete when all five deliverables are
+implemented, tested, verified, and documented.

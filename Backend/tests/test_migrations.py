@@ -68,6 +68,33 @@ def test_profile_timezone_and_equipment_are_checked_at_write_boundary():
     assert "'dumbbells', 'barbell', 'bench', 'cable', 'rack', 'pullup', 'custom', 'none'" in sql
 
 
+def test_phase_6_follows_phase_5_undated_routine_schema_without_mutating_it():
+    phase5 = (MIGRATIONS / "006_workout_routines.sql").read_text().lower()
+    assert "create table public.routine_day" in phase5
+    assert "create table public.routine_exercise" in phase5
+    assert "create function public.save_workout_routine" in phase5
+    phase6 = (MIGRATIONS / "007_adaptive_scheduling.sql").read_text().lower()
+    assert phase6.count("\nbegin;") == phase6.count("\ncommit;") == 1
+    assert "create table public.schedule_preference" in phase6
+    assert "public.valid_weekdays(available_days)" in phase6
+    assert "routine_day_id uuid references public.routine_day" in phase6
+    assert "rescheduled_from_id uuid references public.workout_schedule" in phase6
+    assert "create function public.schedule_local_today" in phase6
+    assert "create function public.initialize_workout_schedule" in phase6
+    assert "grant execute on function public.initialize_workout_schedule" in phase6
+    assert "to service_role" in phase6
+    assert "for update" in phase6
+    assert "select a.* into v_assessment" in phase6
+    assert "select u.timezone into v_zone" in phase6
+    assert "partial scheduling week" in phase6
+    assert "create trigger protect_occurrence_source" in phase6
+    assert "create trigger protect_completed_snapshot" in phase6
+    assert "on conflict" not in phase6  # A partial or conflicting week must fail closed.
+    assert "delete from public.routine_day" not in phase6
+    assert "update public.routine_day" not in phase6
+    assert "delete from public.workout_log" not in phase6
+
+
 def test_parent_schedule_updates_cannot_invalidate_existing_children():
     sql = (MIGRATIONS / "001_schema.sql").read_text().lower()
     assert re.search(

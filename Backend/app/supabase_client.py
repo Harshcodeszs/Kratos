@@ -90,3 +90,26 @@ class TrustedWorkout:
         )
         response.raise_for_status()
         return response.json()
+
+
+class TrustedSchedule:
+    """Service-only, owner-checking scheduling RPCs; never a browser credential."""
+
+    def __init__(self, url: str, key: str, http: httpx.Client):
+        self.url = url.rstrip("/")
+        self.key = key
+        self.http = http
+
+    def _post(self, name: str, payload: dict):
+        response = self.http.post(
+            f"{self.url}/rest/v1/rpc/{name}", json=payload,
+            headers={"apikey": self.key, "Authorization": f"Bearer {self.key}"},
+        )
+        response.raise_for_status()
+        return response.json()
+
+    def today(self, user_id: str) -> str:
+        return self._post("schedule_local_today", {"p_user_id": user_id})
+
+    def initialize(self, payload: dict) -> dict:
+        return self._post("initialize_workout_schedule", payload)

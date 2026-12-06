@@ -1,8 +1,10 @@
 # Kratos API
 
-Authentication, assessment, nutrition, and the prepared Phase 5 undated workout
-routine endpoints live here. Phase 5 is not usable against Supabase until the
-owner reviews and applies its migration; dated scheduling remains deferred.
+Authentication, assessment, nutrition, undated workout routines, and the prepared
+Phase 6 schedule-initialization endpoint live here. Migrations 001–007 were
+verified in a separate local Supabase instance. The owner manually applied 007
+in cloud Supabase and confirmed Deliverable 1 initialization and snapshot
+behavior. No database migration is applied by the API.
 
 ## Local setup
 
@@ -48,10 +50,36 @@ Supabase project using the SQL editor:
  3. `003_assessment_write_policies.sql`, `004_nutrition_transaction.sql`, and
     `005_nutrition_role_check.sql` — assessment and nutrition phases, already
     subject to the owner's separate approval and application history.
- 4. `006_workout_routines.sql` — **not yet applied**. Adds the optional
-    limitations field, undated routine tables, RLS, a reviewed exercise seed,
-    and a trusted atomic save RPC. Review existing catalog names and policies
-    before application; do not overwrite an existing catalog entry blindly.
+ 4. `006_workout_routines.sql` — verified locally; cloud application **not
+    independently confirmed**. Adds the optional limitations field, undated
+    routine tables, RLS, a reviewed exercise seed, and a trusted atomic save
+    RPC. Review existing catalog names and policies before cloud application;
+    do not overwrite an existing catalog entry blindly.
+ 5. `007_adaptive_scheduling.sql` — **verified locally; owner reports manual
+    cloud application and successful Deliverable 1 testing**. Requires 006;
+    refuses to run if dated history already exists.
+    Adds separate scheduling preferences, routine-day occurrence links,
+    owner-only reads and trusted atomic week initialization. Review existing
+    schedule rows and verify 006 before applying to any other project.
+    Do not rerun it or run it automatically.
+
+### Deliverable 1 — Completed
+
+The owner confirmed cloud Postman initialization and stable schedule IDs on
+repeat, with eight distinct timezone-correct dates (three workouts and five
+rest days). Monday/Wednesday/Friday preferences use 75-minute sessions at
+revision 1; all 15 saved exercise snapshots match their original routine,
+with zero mismatches. Local two-user security, negative-path and concurrency
+checks passed; those full checks were not repeated in cloud. Later Phase 6
+deliverables are not part of this completion.
+
+### Known limitation — Deliverable 1
+
+If a privileged service-role operation deletes the only remaining current-week
+occurrence, a repeat initialization sees an empty week and recreates that row
+instead of reporting a partial week. Authenticated clients have no delete
+permission on `workout_schedule`. The owner accepted this behavior for
+Deliverable 1; do not treat it as approval for general schedule deletion.
 
 For workout generation, configure `GROQ_API_KEY` and the server-only
 `SUPABASE_SERVICE_ROLE_KEY` in the backend environment. Do not put either key
@@ -95,7 +123,8 @@ until their features are approved.
 
 ## Phase 1 boundaries
 
-SQL has been prepared but **not applied**. Tests do not contact Supabase.
+The original Phase 1 SQL was prepared before the local instance was provisioned.
+Unit tests do not contact Supabase; separate local integration tests now do.
 Live RLS behavior, signup triggers, database constraints, JWT key rotation,
 and end-to-end authentication require separate permission and integration
 testing against a configured project. A future workout-completion feature

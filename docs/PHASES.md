@@ -63,7 +63,7 @@ Workflow: Plan → Review → Understand → Approve → Build → Test.
 
 ## Phase 6 — Adaptive Scheduling and Workout Completion
 
-**Status:** Planned.
+**Status:** In Progress - Deliverable 1 Completed (owner-confirmed local and cloud testing); later deliverables require separate approval.
 
 - Create dated workout schedules with recovery days.
 - Support deterministic rescheduling and shorter alternatives that keep original target muscles and fitness goals without modifying the original routine.
