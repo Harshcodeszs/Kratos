@@ -1,4 +1,4 @@
-.app-shell{display:grid;grid-template-columns:240px 1fr;min-height:100vh}
+.app-shell{--side-w:240px;display:grid;grid-template-columns:var(--side-w) minmax(0,1fr);min-height:100vh}
 .sidebar{background:var(--sidebar);padding:24px 16px;display:flex;flex-direction:column}
 .main{padding:40px;max-width:1160px;width:100%;margin-inline:auto}
 .page-header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:32px}
@@ -49,3 +49,57 @@
 .sidebar--app .side-callout__link:hover{color:#EE8087}
 .sidebar--app .side-callout__link:focus-visible{outline:2px solid var(--coral);outline-offset:3px;border-radius:4px}
 @media (max-width:900px){.sidebar--app .side-callout{display:none}}
+
+/* ===== Collapsed rail / expanded sidebar (js/components/sidebar.js) =====
+   .sidebar--rail     = collapsed (desktop icon rail, phone closed menu). Without it the sidebar is expanded.
+   .app-shell--rail   = same state on the grid, narrows the first column.
+   .app-shell--ready  = added after first paint so the saved state does not animate on page load. */
+.sidebar--app .side-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:16px}
+.sidebar--app .side-head .brand{min-width:0;padding:4px 0 4px 12px}
+.sidebar--app a.brand:focus-visible{outline:2px solid var(--coral);outline-offset:2px;border-radius:10px}
+.sidebar--app .side-toggle{flex:none;display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:10px;background:transparent;color:var(--muted);cursor:pointer;transition:background .15s,color .15s}
+.sidebar--app .side-toggle:hover{background:rgba(255,255,255,.05);color:#fff}
+.sidebar--app .side-toggle:focus-visible{outline:2px solid var(--coral);outline-offset:2px}
+.sidebar--app .nav-item{position:relative}
+.sidebar--app .nav-item__label{min-width:0;overflow:hidden;text-overflow:ellipsis}
+
+/* desktop: 72px icon rail */
+@media (min-width:901px){
+  .sidebar--app{overflow-x:hidden}
+  .app-shell--ready{transition:grid-template-columns .2s ease}
+  .app-shell--rail{--side-w:72px}
+  .sidebar--rail{padding-inline:10px}
+  .sidebar--rail .side-head{flex-direction:column;gap:10px;padding-bottom:12px}
+  .sidebar--rail .side-head .brand{padding:4px 0;justify-content:center}
+  .sidebar--rail .brand__text,.sidebar--rail .side-user,.sidebar--rail .side-callout{display:none}
+  .sidebar--rail .sidebar__label{height:1px;margin:12px 14px;padding:0;overflow:hidden;font-size:0;background:var(--border)}
+  .sidebar--rail .nav-item{justify-content:center;gap:0;padding:0}
+  .sidebar--rail .nav-item__icon{width:20px;height:20px}
+  /* the name stays in the accessibility tree and in the tooltip (title), only the look is hidden */
+  .sidebar--rail .nav-item__label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .sidebar--rail .nav-item__lock{position:absolute;right:8px;bottom:8px;width:11px;height:11px;margin:0}
+}
+
+/* 701-900px: the sidebar is the scrollable top row, no toggle needed */
+@media (max-width:900px) and (min-width:701px){
+  .sidebar--app .side-head{flex:none;padding:0}
+  .sidebar--app .side-head .brand{padding:0 8px 0 4px}
+  .sidebar--app .side-toggle{display:none}
+}
+
+/* phone: top bar with a menu button. Closed = logo + button only. Open = a vertical list, so nothing scrolls sideways */
+@media (max-width:700px){
+  .sidebar--app{display:flex;flex-direction:column;align-items:stretch;gap:0;padding:8px 16px;overflow:visible}
+  .sidebar--app .side-head{width:100%;padding:0}
+  .sidebar--app .side-head .brand{padding:0}
+  .sidebar--app .side-toggle{width:44px;height:44px}
+  .sidebar--rail .side-user,.sidebar--rail .side-nav,.sidebar--rail .sidebar__bottom,.sidebar--rail .side-callout{display:none}
+  .sidebar--app:not(.sidebar--rail) .side-user{display:block;padding:12px 4px 0}
+  .sidebar--app:not(.sidebar--rail) .sidebar__label{display:block;margin:16px 4px 6px}
+  .sidebar--app:not(.sidebar--rail) .side-nav{display:block}
+  .sidebar--app:not(.sidebar--rail) .nav-list{display:grid}
+  .sidebar--app:not(.sidebar--rail) .sidebar__bottom{display:grid;margin-top:16px;padding:12px 0 4px;border-top:1px solid var(--border)}
+  .sidebar--app:not(.sidebar--rail) .side-callout{display:block}
+  .sidebar--app .nav-item{width:100%;min-height:44px}
+}
+@media (prefers-reduced-motion:reduce){.app-shell--ready{transition:none}.sidebar--app .side-toggle{transition:none}}

@@ -1,6 +1,7 @@
 @import url('base/tokens.css');
 @import url('base/reset.css');
 @import url('base/typography.css');
+@import url('base/motion.css');
 @import url('layout/app-shell.css');
 @import url('layout/auth-layout.css');
 @import url('components/buttons.css');
@@ -14,3 +15,5 @@
 @import url('components/toggle.css');
 @import url('components/progress.css');
 @import url('components/dialog.css');
+@import url('components/avatar.css');
+@import url('components/start-overlay.css');

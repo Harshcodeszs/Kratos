@@ -68,11 +68,15 @@
 .cm-cform__row .cm-input{flex:1;min-width:0;padding:10px 16px}
 .cm-send{flex:none;height:42px;padding:0 18px}
 
-/* ---- empty, summary, load more ---- */
+/* ---- empty, summary, end of feed ---- */
 .cm-empty,.cm-summary{padding:24px 26px}
 .cm-empty .muted,.cm-summary .muted{margin-top:6px;font-size:13px}
 .cm-retry{margin-top:16px}
-.cm-loadmore{justify-self:center;min-width:180px}
+.cm-sentinel{min-height:1px;text-align:center}
+.cm-sentinel:not(:empty){padding:12px 0}
+.cm-loading,.cm-end{font-size:13px;color:var(--muted)}
+.cm-end{display:flex;align-items:center;gap:16px;margin:8px 0 4px;text-align:center;text-wrap:balance}
+.cm-end::before,.cm-end::after{content:"";flex:1;min-width:16px;height:1px;background:var(--border)}
 
 /* ---- right column ---- */
 .cm-side{display:grid;gap:16px}
@@ -173,3 +177,13 @@
 @media (prefers-reduced-motion:reduce){.cm-bar span{transition:none}}
 .cm-side,.cm-saved__list{grid-template-columns:minmax(0,1fr)}
 .cm-saved__list>li{min-width:0}
+
+/* ---- names and pictures link to the member's profile page ---- */
+.cm-who-btn{padding:0;color:inherit;text-decoration:none;cursor:pointer}
+.cm-who-btn:hover{text-decoration:underline}
+.cm-who-btn:focus-visible{outline:2px solid var(--coral);outline-offset:3px;border-radius:4px}
+.cm-ava-btn{flex:none;display:block;border-radius:50%;line-height:0;cursor:pointer}
+.cm-ava-btn .cm-ava{transition:box-shadow .15s}
+.cm-ava-btn:hover .cm-ava{box-shadow:0 0 0 2px var(--coral)}
+.cm-comment__who .cm-who-btn{font-weight:700}
+@media (prefers-reduced-motion:reduce){.cm-ava-btn .cm-ava{transition:none}}

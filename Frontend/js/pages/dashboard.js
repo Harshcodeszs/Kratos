@@ -7,16 +7,31 @@ import {openShortenDialog} from '../features/shorten-workout.js';
 import {getDashboard} from '../services/dashboard.service.js';
 import {applyShortenedWorkout} from '../services/workout.service.js';
 import {downloadPlanPdf} from '../services/plan.service.js';
+import {getProfile} from '../services/profile.service.js';
+import {avatarHtml} from '../core/avatar.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
 
 const session = getSession();
 const fullName = session?.name || 'Alex Morgan'; // the signed-in person; falls back to the mock user
 const firstName = fullName.trim().split(/\s+/)[0];
-const words = fullName.trim().split(/\s+/);
-const initials = ((words[0]?.[0] ?? '') + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase();
 
 mountSidebar('dashboard', {user: {name: fullName}});
+
+// ---- top-right avatar: the saved profile picture, or the initials ----
+let avatarSrc = null; // profile.details.avatar from getProfile(); null shows the initials
+function paintAvatar() {
+  $('#avatar').innerHTML = avatarHtml({name: fullName, src: avatarSrc, className: 'avatar'}); // the link itself keeps its "Profile settings" label
+}
+async function loadAvatar() {
+  try { avatarSrc = (await getProfile()).details?.avatar ?? null; } catch { /* keep what is shown (initials) */ }
+  paintAvatar();
+}
+paintAvatar(); // initials at once, so the badge is never empty while the profile loads
+loadAvatar();
+// a new photo shows without a manual reload: after Back (the page comes from the browser cache) and when it was changed in another tab
+window.addEventListener('pageshow', (e) => { if (e.persisted) loadAvatar(); });
+window.addEventListener('storage', (e) => { if (e.key?.startsWith('kratos_profile_details')) loadAvatar(); });
 
 let data = null;
 
@@ -120,8 +135,6 @@ function renderEmpty(d) {
   const h = d.hero;
   $('#greeting').textContent = `${d.greeting}, ${firstName}`;
   $('#subtitle').textContent = d.tagline;
-  $('#avatar').textContent = initials;
-  $('#avatar').setAttribute('aria-label', fullName);
   // the plan pages stay locked until the assessment is done
   mountSidebar('dashboard', {user: {name: fullName}, lockPlan: true, assessmentHref: ASSESSMENT_URL});
   const dash = $('#dash');
@@ -149,8 +162,6 @@ function renderEmpty(d) {
 function render(d) {
   $('#greeting').textContent = `${d.greeting}, ${firstName}`;
   $('#subtitle').textContent = `${d.dateLabel} · ${d.tagline}`;
-  $('#avatar').textContent = initials;
-  $('#avatar').setAttribute('aria-label', fullName);
   $('#card-hero').innerHTML = heroCard(d);
   $('#card-week').innerHTML = weekCard(d);
   $('#card-streak').innerHTML = streakCard(d);

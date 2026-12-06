@@ -6,12 +6,14 @@ import {toast} from '../components/toast.js';
 import {openDialog} from '../components/dialog.js';
 import {openPdfModal} from '../components/pdf-modal.js';
 import {openShortenDialog} from '../features/shorten-workout.js';
+import {initStartWorkout} from '../features/start-workout.js';
 import {getWorkoutPlan, applyShortenedWorkout, revertShortenedWorkout, regeneratePlan, undoRegenerate} from '../services/workout.service.js';
 import {downloadPlanPdf} from '../services/plan.service.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
 
 mountSidebar('workout', {user: {name: getSession()?.name || 'Alex Morgan'}});
+initStartWorkout(); // "Start workout" links show the "Starting workout..." screen before the session opens
 
 let plan = null;
 let activeId = null;
@@ -55,14 +57,14 @@ function renderBanner(d, mode) {
     line1 = [d.focus, d.dateLabel, when].filter(Boolean).join(' · ');
     line2 = `${Number(d.minutes)} minutes · ${d.exercises.length} exercises · ${plan.equipment}`;
     actions = `<button class="btn btn--outline-light" type="button" id="shorten-btn">Shorten workout</button>
-               <a class="btn btn--white" href="workout-session.html?day=${encodeURIComponent(d.id)}">Start workout</a>`;
+               <a class="btn btn--white" href="workout-session.html?day=${encodeURIComponent(d.id)}" data-start-workout data-session-title="${esc(d.title)}">Start workout</a>`;
   } else {
     title = `${d.title} · Shortened`;
     line1 = [s.headline, d.dateLabel, d.timeLabel].filter(Boolean).join(' · ');
     line2 = `${Number(s.minutes)} minutes · ${s.exercises.length} exercises · ${s.equipment}`;
     actions = `<button class="btn btn--outline-light" type="button" data-act="original">Back to original</button>` + (mode === 'preview'
       ? `<button class="btn btn--white" type="button" id="use-btn">Use for ${esc(weekday(d))}</button>`
-      : `<a class="btn btn--white" href="workout-session.html?day=${encodeURIComponent(d.id)}">Start workout</a>`);
+      : `<a class="btn btn--white" href="workout-session.html?day=${encodeURIComponent(d.id)}" data-start-workout data-session-title="${esc(d.title)}">Start workout</a>`);
   }
   $('#wp-banner').setAttribute('aria-label', title);
   $('#wp-banner').innerHTML = `

@@ -91,3 +91,36 @@
 .pw-rules li[data-met="true"]::before{background:var(--red) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.5 7.3 2.3 2.3 4.7-4.9'/%3E%3C/svg%3E") center/10px no-repeat;border-color:var(--red)}
 .pw-rules+.field__error{margin-top:8px}
 @media (prefers-reduced-motion:reduce){.pw-rules li,.pw-rules li::before{transition:none}}
+
+/* Continue with Google (login). The multicolour "G" is Google's brand mark, so it keeps its own colours. */
+.auth__divider{display:flex;align-items:center;gap:16px;margin:24px 0;font-size:13px;color:var(--muted)}
+.auth__divider::before,.auth__divider::after{content:"";flex:1;height:1px;background:var(--border)}
+.auth .btn--google{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;height:54px;padding:0 20px;font-size:15px;font-weight:500;white-space:nowrap;color:#fff;background:var(--card);border-color:#3A3A3D;transition:background .15s,border-color .15s}
+.auth .btn--google:hover{background:rgba(255,255,255,.05);border-color:#5A5A5D}
+.auth .btn--google:disabled{opacity:.75;cursor:progress}
+.auth .btn--google:disabled:not(.is-busy){cursor:not-allowed}
+.btn-google__icon{flex:none}
+.auth .btn--google.is-busy .btn-google__icon{display:none}
+.auth .btn--google.is-busy::before{content:"";flex:none;width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;animation:auth-spin .7s linear infinite}
+.auth .btn--primary:disabled:not(.is-busy){cursor:not-allowed}
+@media (prefers-reduced-motion:reduce){.auth .btn--google{transition:none}.auth .btn--google.is-busy::before{animation-duration:1.6s}}
+
+/* ===== Responsive rhythm (all auth pages) =====
+   Compact spacing on phones/tablets and on short desktop windows, so the form, the Google button and the links stay close together. */
+@media (max-width:900px),(min-width:901px) and (max-height:820px){
+  .auth__logo{width:44px;margin-bottom:16px}
+  .auth__lede{margin:6px 0 24px}
+  .auth .field{margin-bottom:16px}
+  .auth__row{margin:-4px 0 20px}
+  .auth__row--terms{margin:0 0 20px}
+  .auth .btn--primary,.auth .btn--google,.auth .btn--outline{height:50px}
+  .auth__divider{margin:18px 0}
+  .auth__switch{margin-top:20px}
+  .auth__icon{width:64px;height:64px;margin-bottom:20px}
+}
+@media (max-width:900px){.auth__title{font-size:28px}}
+@media (max-width:380px){
+  .auth__title{font-size:26px}
+  .auth__row{flex-wrap:wrap;row-gap:8px}
+  .auth .btn--google{gap:10px;padding:0 12px}
+}

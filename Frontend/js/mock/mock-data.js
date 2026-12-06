@@ -240,6 +240,18 @@ export const MOCK={
   // Order = newest first. `mine` posts belong to the signed-in person; `inFeed: false` keeps them out of "For you" until they post again.
   community:{
     me:{id:'u1', name:'Alex Morgan'},
+    // Member profiles by authorId, for everyone except the signed-in person (u1), whose own details come from services/profile.service.js.
+    // avatar: image URL or null (initials). bio: up to 160 characters. since: 'YYYY-MM', the month they started working out, or null.
+    // TODO: backend: GET /community/authors/:authorId/profile sends these; the server also adds the author's avatar, bio and tenure to every post and comment.
+    people:{
+      u2:{name:'Jamie Rivera', avatar:'../../assets/images/community/avatars/jamie.svg', bio:'Three workouts a week and learning as I go.', since:'2026-01'},
+      u3:{name:'Taylor Chen', avatar:'../../assets/images/community/avatars/taylor.svg', bio:'Meal prep on Sundays. Oats forever.', since:'2025-09'},
+      u4:{name:'Priya Nair', avatar:'../../assets/images/community/avatars/priya.svg', bio:'Morning stretches and mobility work.', since:'2024-06'},
+      u5:{name:'Marcus Reyes', avatar:'../../assets/images/community/avatars/marcus.svg', bio:'Strength first, cardio second.', since:'2023-02'},
+      u6:{name:'Sam Lee', avatar:'../../assets/images/community/avatars/sam.svg', bio:'Weekend runner, weekday lifter.', since:'2025-04'},
+      u7:{name:'Maria Santos', avatar:'../../assets/images/community/avatars/maria.svg', bio:'Yoga on Mondays, squats on Wednesdays.', since:'2022-11'},
+      u8:{name:'Ken Villanueva', avatar:'../../assets/images/community/avatars/ken.svg', bio:'New to the gym. Learning one rep at a time.', since:'2025-12'}
+    },
     // Authors the person follows (by authorId) and post ids they saved. TODO: backend: these come from the server.
     following:['u3','u5'],
     saved:[],
@@ -248,34 +260,34 @@ export const MOCK={
        text:'First week done! Three workouts felt impossible last month. Turns out starting small really helps.',
        image:{src:'../../assets/images/community/first-week.svg', alt:'A gym mat with two dumbbells and a water bottle on a wooden floor'},
        comments:[
-         {id:'c1', author:'Sam Lee', when:'1h ago', text:'That’s a big win. The first week is the hardest!'},
-         {id:'c2', author:'Maria Santos', when:'45m ago', text:'Love this. What weights are you using?'},
-         {id:'c3', author:'Ken Villanueva', when:'20m ago', text:'Keep it up! Consistency wins.'}]},
+         {id:'c1', authorId:'u6', author:'Sam Lee', when:'1h ago', text:'That’s a big win. The first week is the hardest!'},
+         {id:'c2', authorId:'u7', author:'Maria Santos', when:'45m ago', text:'Love this. What weights are you using?'},
+         {id:'c3', authorId:'u8', author:'Ken Villanueva', when:'20m ago', text:'Keep it up! Consistency wins.'}]},
       {id:'p2', authorId:'u3', author:'Taylor Chen', when:'4 hours ago', topic:'Nutrition', mine:false, inFeed:true, likes:12, liked:false,
        text:'What’s your go-to quick breakfast? Oats, yogurt and a banana have made my mornings much easier.', image:null,
        comments:[
-         {id:'c4', author:'Priya Nair', when:'3h ago', text:'Overnight oats with berries for me.'},
-         {id:'c5', author:'Marcus Reyes', when:'3h ago', text:'Eggs on toast. Ready in five minutes.'},
-         {id:'c6', author:'Sam Lee', when:'2h ago', text:'Greek yogurt with a little honey.'},
-         {id:'c7', author:'Ken Villanueva', when:'2h ago', text:'Same as you, plus peanut butter.'},
-         {id:'c8', author:'Maria Santos', when:'1h ago', text:'Smoothie if I am in a hurry.'},
-         {id:'c9', author:'Jamie Rivera', when:'1h ago', text:'Thanks for asking, saving these ideas.'}]},
+         {id:'c4', authorId:'u4', author:'Priya Nair', when:'3h ago', text:'Overnight oats with berries for me.'},
+         {id:'c5', authorId:'u5', author:'Marcus Reyes', when:'3h ago', text:'Eggs on toast. Ready in five minutes.'},
+         {id:'c6', authorId:'u6', author:'Sam Lee', when:'2h ago', text:'Greek yogurt with a little honey.'},
+         {id:'c7', authorId:'u8', author:'Ken Villanueva', when:'2h ago', text:'Same as you, plus peanut butter.'},
+         {id:'c8', authorId:'u7', author:'Maria Santos', when:'1h ago', text:'Smoothie if I am in a hurry.'},
+         {id:'c9', authorId:'u2', author:'Jamie Rivera', when:'1h ago', text:'Thanks for asking, saving these ideas.'}]},
       {id:'p3', authorId:'u4', author:'Priya Nair', when:'Yesterday', topic:'Mobility', mine:false, inFeed:true, likes:9, liked:false,
        text:'Ten minutes of stretching after work has made my back feel so much better. Small habit, big difference.', image:null,
-       comments:[{id:'c10', author:'Taylor Chen', when:'Yesterday', text:'Going to try this tonight.'}]},
+       comments:[{id:'c10', authorId:'u3', author:'Taylor Chen', when:'Yesterday', text:'Going to try this tonight.'}]},
       {id:'p4', authorId:'u5', author:'Marcus Reyes', when:'Yesterday', topic:'Running', mine:false, inFeed:true, likes:17, liked:false,
        text:'Ran 3 km without stopping today. Slow pace, but I did not walk once.', image:null,
        comments:[
-         {id:'c11', author:'Jamie Rivera', when:'Yesterday', text:'Slow and steady wins. Well done!'},
-         {id:'c12', author:'Sam Lee', when:'Yesterday', text:'That is a great start.'}]},
+         {id:'c11', authorId:'u2', author:'Jamie Rivera', when:'Yesterday', text:'Slow and steady wins. Well done!'},
+         {id:'c12', authorId:'u6', author:'Sam Lee', when:'Yesterday', text:'That is a great start.'}]},
       {id:'m1', authorId:'u1', author:'Alex Morgan', when:'Today', topic:'Beginner strength', mine:true, inFeed:false, likes:12, liked:false,
        text:'Finished Pull Day. First week done and feeling strong! Thanks everyone for the encouragement.', image:null, streak:3,
        comments:[
-         {id:'c13', author:'Jamie Rivera', when:'1h ago', text:'Proud of you!'},
-         {id:'c14', author:'Taylor Chen', when:'1h ago', text:'Nice work, Alex.'}]},
+         {id:'c13', authorId:'u2', author:'Jamie Rivera', when:'1h ago', text:'Proud of you!'},
+         {id:'c14', authorId:'u3', author:'Taylor Chen', when:'1h ago', text:'Nice work, Alex.'}]},
       {id:'m2', authorId:'u1', author:'Alex Morgan', when:'Yesterday', topic:'Nutrition', mine:true, inFeed:false, likes:8, liked:false,
        text:'Oats, yogurt and a banana are now my go-to breakfast. Quick, easy and keeps me full until lunch.', image:null,
-       comments:[{id:'c15', author:'Priya Nair', when:'Yesterday', text:'Same here, it works.'}]}
+       comments:[{id:'c15', authorId:'u4', author:'Priya Nair', when:'Yesterday', text:'Same here, it works.'}]}
     ]
   },
   // Profile settings (UI only). TODO: backend: replace with GET /me/profile (see services/profile.service.js).
@@ -283,7 +295,10 @@ export const MOCK={
     name:'Alex Morgan', email:'alex.morgan@example.com', password:'Password1',
     // The saved assessment answers. The plan summary on the profile page is worked out from these (see services/profile.service.js).
     assessment:{age:28, sex:'male', height:175, weight:75, activity:'moderate', goal:'lean-bulk', experience:'beginner', days:['mon','wed','fri'], session:60, equipment:'dumbbells-mat'},
-    notifications:{workoutReminders:true, scheduleChanges:true}
+    notifications:{workoutReminders:true, scheduleChanges:true},
+    // Public profile: shown on community posts and in the profile view. avatar: image URL (the mock keeps a small data URL) or null for the initials.
+    // bio: up to 160 characters. since: 'YYYY-MM', the month the person started working out, or null. TODO: backend: GET /me/profile sends these.
+    details:{avatar:'../../assets/images/community/avatars/alex.svg', bio:'Lifting after work and building the habit. Small steps, real progress.', since:'2026-03'}
   },
   // Dashboard before the assessment is done (0.4b). TODO: backend: GET /dashboard returns {state: 'empty', ...this shape} until the plan exists (see services/dashboard.service.js).
   dashboardEmpty:{
@@ -380,3 +395,24 @@ export const MOCK={
   },
   supplements:[],exercises:[],posts:[],users:[],reports:[]
 };
+
+// ---------------------------------------------------------------- member profile records (added for the member profile view)
+// One record per member u1-u5 with the fields the profile view needs. avatar, bio and trainingSince are read from the existing
+// MOCK.profile.details (u1) and MOCK.community.people (u2-u5), so there is still ONE copy of each value (trainingSince = their `since`).
+// coverBg: a banner preset name (see COVER_PRESETS in services/profile.service.js) or an image URL.
+// followingIds: edit this. followerIds is worked out from it just below, so the two lists can never disagree.
+// TODO: backend: GET /community/authors/:authorId/profile sends all of this; follower and following lists come from the follow table.
+{
+  const people = MOCK.community.people;
+  const own = MOCK.profile.details;
+  const fromPeople = (id) => ({id, name: people[id].name, avatar: people[id].avatar, bio: people[id].bio, trainingSince: people[id].since});
+  const records = {
+    u1: {id: 'u1', name: MOCK.profile.name, avatar: own.avatar, bio: own.bio, trainingSince: own.since, coverBg: 'crimson-glow', followingIds: [...MOCK.community.following]},
+    u2: {...fromPeople('u2'), coverBg: 'ember', followingIds: ['u1', 'u3', 'u4']},
+    u3: {...fromPeople('u3'), coverBg: 'night', followingIds: ['u1', 'u2', 'u5']},
+    u4: {...fromPeople('u4'), coverBg: 'steel-red', followingIds: ['u1', 'u5']},
+    u5: {...fromPeople('u5'), coverBg: 'ember', followingIds: ['u3']},
+  };
+  for (const r of Object.values(records)) r.followerIds = Object.values(records).filter((o) => o.followingIds.includes(r.id)).map((o) => o.id);
+  MOCK.memberProfiles = records;
+}

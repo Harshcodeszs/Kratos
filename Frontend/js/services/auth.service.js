@@ -38,6 +38,39 @@ export async function login({email, password, remember}) {
   return res.redirect ? res : {...res, redirect: res.user?.role === 'admin' ? ROUTES.admin : ROUTES.dashboard};
 }
 
+// The mock "Google account" used by the Continue with Google button (UI only).
+const MOCK_GOOGLE = {name: 'Jordan Lee', email: 'jordan.lee@gmail.com'};
+
+/**
+ * Continue with Google (mock). Used by both the Log in and the Create account screens (Google signs in an existing account or creates one).
+ * Same result shape as login(): resolves {user, remember, redirect}.
+ * Mock: signs in MOCK_GOOGLE. If that email has no account yet one is created (no password, assessment not done), so a first Google sign-in
+ * goes to the assessment, like a new signup. Pass {email} to sign in as another demo account (e.g. admin@example.com -> admin overview).
+ * Rejects with .code 'GOOGLE_CANCELLED' (the person closed the Google window) or 'REQUEST_FAILED' (anything else).
+ * Mock knobs: login.html?google=cancel and login.html?google=fail pass {simulate: 'cancel' | 'fail'}.
+ * TODO: backend: Google sign-in. The page gets a Google ID token (Google Identity Services, `credential`) and sends it to POST /auth/google {credential}.
+ * The server checks the token with Google, finds or creates the account by the verified email, and answers {user: {name, email, role}, redirect?}.
+ * An admin is still decided by the server (never by the page). Same redirect rules as login().
+ */
+export async function loginWithGoogle({credential, email, remember = true, simulate} = {}) {
+  if (USE_MOCK) {
+    await wait(900); // the "Google window"
+    if (simulate === 'cancel') throw fail('GOOGLE_CANCELLED', 'Google sign-in was cancelled.');
+    if (simulate === 'fail') throw fail('REQUEST_FAILED', 'Could not reach Google.');
+    const clean = (email || MOCK_GOOGLE.email).trim().toLowerCase();
+    let account = allAccounts().find((a) => a.email === clean);
+    if (!account) {
+      account = {name: MOCK_GOOGLE.name, email: clean, password: null, provider: 'google', role: 'user', assessmentDone: false};
+      localStorage.setItem(STORE, JSON.stringify([...savedAccounts(), account]));
+    }
+    return {user: publicUser(account), remember, redirect: redirectFor(account)};
+  }
+  // TODO: backend: POST /auth/google {credential}. See the note above.
+  if (!credential) throw fail('REQUEST_FAILED', 'Google sign-in is not connected yet.');
+  const res = await api('/auth/google', {method: 'POST', body: JSON.stringify({credential})});
+  return res.redirect ? res : {...res, redirect: res.user?.role === 'admin' ? ROUTES.admin : ROUTES.dashboard};
+}
+
 /**
  * Create an account. New users always go to the fitness assessment.
  * Resolves {user, redirect}. Rejects with .code 'EMAIL_TAKEN' when the email already has an account.

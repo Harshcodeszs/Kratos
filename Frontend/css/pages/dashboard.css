@@ -2,7 +2,14 @@
 .dash-header{align-items:center;margin-bottom:28px}
 .dash-header h1{font-size:28px;font-weight:700;line-height:1.2}
 .dash-header .muted{margin-top:6px;font-size:14px}
-.avatar{flex:none;width:40px;height:40px;border-radius:50%;background:var(--red);color:#fff;display:grid;place-items:center;font-size:13px;font-weight:600}
+.avatar{flex:none;width:40px;height:40px;border-radius:50%;background:var(--red);color:#fff;display:grid;place-items:center;font-size:13px;font-weight:600;transition:box-shadow .15s ease}
+/* the badge is a link to Profile settings: a soft crimson ring on hover and keyboard focus, and a bigger invisible tap area (about 48px) for phones */
+.avatar-link{position:relative;flex:none;display:block;border-radius:50%;line-height:0;text-decoration:none}
+.avatar-link::after{content:"";position:absolute;inset:-4px;border-radius:50%}
+.avatar-link:hover .avatar,.avatar-link:focus-visible .avatar{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--coral)}
+.avatar-link:focus-visible{outline:none}
+.avatar-link:active .avatar{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--red)}
+@media (prefers-reduced-motion:reduce){.avatar{transition:none}}
 
 /* grid: hero | this week | streak, then targets (tall) | week at a glance (wide), then habit | shortcuts */
 .dash{display:grid;gap:16px;align-items:stretch;

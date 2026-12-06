@@ -1,29 +1,70 @@
-// Profile settings (10): account, password, plan summary, notifications, export and delete. UI only: data comes from services/profile.service.js (mock for now).
+// Profile settings (10): account, password, plan summary, notifications, export and delete, plus a link to the public profile. UI only: data comes from services/profile.service.js (mock for now).
+// The public profile (picture, banner, bio, working out since) is edited in the Edit profile window on profile.html, not here.
 import {$, esc} from '../core/utils.js';
 import {requireAuth, getSession, setSession, clearSession} from '../core/auth.js';
 import {mountSidebar} from '../components/sidebar.js';
 import {toast} from '../components/toast.js';
 import {openDialog} from '../components/dialog.js';
 import {initToggles} from '../components/toggle.js';
+import {avatarHtml} from '../core/avatar.js';
 import {getProfile, saveAccount, changePassword, saveNotification, requestExport, deleteAccount} from '../services/profile.service.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
 
-mountSidebar('profile', {user: {name: getSession()?.name || 'Alex Morgan'}});
+mountSidebar('profile', {user: {name: getSession()?.name || ''}});
 
 const NOTIFS = [['workoutReminders', 'Workout reminders'], ['scheduleChanges', 'Schedule changes']];
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 let profile = null;
+
+/** The session says who is signed in. Keep profile.name and profile.email equal to it. Returns true when something changed. */
+function syncIdentity() {
+  const s = getSession();
+  if (!s || !profile) return false;
+  const changed = (!!s.name && s.name !== profile.name) || (!!s.email && s.email !== profile.email);
+  if (s.name) profile.name = s.name;
+  if (s.email) profile.email = s.email;
+  return changed;
+}
+/** Redraw everything that shows the name or email: the Account details inputs, the Public profile card and the sidebar.
+ *  `prev` (the values before) makes an input that the person has already started to edit stay as it is. */
+function paintIdentity(prev) {
+  const name = $('#acc-name'), email = $('#acc-email');
+  if (name && (!prev || name.value === prev.name)) name.value = profile.name;
+  if (email && (!prev || email.value === prev.email)) email.value = profile.email;
+  const card = $('#pp-card');
+  if (card) card.outerHTML = publicCardHtml(profile);
+  mountSidebar('profile', {user: {name: profile.name}});
+}
 
 // ---------- drawing ----------
 function field(id, label, input, hint = '') {
   return `<div class="field pf-field"><label for="${id}">${label}</label>${input}${hint}<p class="pf-err" id="${id}-err" role="alert" hidden></p></div>`;
 }
 
+/** A read-only glance at the public profile with a link to the page where it is edited. */
+function publicCardHtml(p) {
+  const t = p.details?.tenure;
+  return `<section class="card pf-card pf-public" id="pp-card" aria-labelledby="pp-title">
+        <h2 class="pf-title" id="pp-title">Public profile</h2>
+        <p class="pf-intro">Your picture, banner, bio and training start date are edited on your profile page.</p>
+        <div class="pf-public__who">
+          ${avatarHtml({name: p.name, src: p.details?.avatar ?? null, className: 'pf-ava pf-ava--sm'})}
+          <div class="pf-public__text">
+            <p class="pf-public__name">${esc(p.name)}</p>
+            <p class="pf-public__since${t ? '' : ' is-empty'}">${t ? `Working out for ${esc(t.duration)} · ${esc(t.label)}` : 'Training start date not added yet.'}</p>
+          </div>
+        </div>
+        <a class="btn btn--primary pf-btn" href="profile.html">View public profile</a>
+      </section>`;
+}
+
 function render() {
   const p = profile;
   $('#pf').innerHTML = `
     <div class="pf-col">
+      ${publicCardHtml(p)}
+
       <section class="card pf-card" aria-labelledby="acc-title">
         <h2 class="pf-title" id="acc-title">Account details</h2>
         <form id="acc-form" novalidate>
@@ -109,9 +150,9 @@ async function onSaveAccount(e) {
   btn.disabled = true; btn.textContent = 'Saving…';
   try {
     const saved = await saveAccount({name, email});
-    profile.name = saved.name; profile.email = saved.email;
-    $('#acc-name').value = saved.name; $('#acc-email').value = saved.email;
     setSession({...getSession(), name: saved.name, email: saved.email}); // TODO: backend: the server session already knows the new name
+    syncIdentity();
+    paintIdentity(); // inputs, Public profile card and sidebar all show the saved name and email at once
     toast('Account details saved.');
   } catch (err) {
     if (err?.code === 'EMAIL_TAKEN') { setError('acc-email', 'That email is already in use.'); $('#acc-email').focus(); }
@@ -231,6 +272,7 @@ $('#pf').addEventListener('click', (e) => {
 // ---------- start ----------
 try {
   profile = await getProfile();
+  syncIdentity(); // the session wins if it ever disagrees with the service
   render();
   if (new URLSearchParams(location.search).has('rebuilt')) { // coming back from Update assessment
     history.replaceState(null, '', location.pathname);
@@ -239,3 +281,12 @@ try {
 } catch {
   renderError();
 }
+
+// The session can change while this page is open (another tab saved the account, or this page came back from the browser cache): follow it.
+function followSession() {
+  if (!profile) return;
+  const prev = {name: profile.name, email: profile.email};
+  if (syncIdentity()) paintIdentity(prev);
+}
+window.addEventListener('storage', (e) => { if (e.key === 'kratos_session') followSession(); });
+window.addEventListener('pageshow', (e) => { if (e.persisted) followSession(); });

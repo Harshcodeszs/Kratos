@@ -5,6 +5,7 @@ import {requireAuth, getSession} from '../core/auth.js';
 import {mountSidebar} from '../components/sidebar.js';
 import {toast} from '../components/toast.js';
 import {openDialog} from '../components/dialog.js';
+import {avatarHtml} from '../core/avatar.js';
 import {openReportDialog} from '../features/report-dialog.js';
 import {openPostDialog, getPostDraft} from '../features/post-dialog.js';
 import {getFeed, getPost, likePost, followAuthor, savePost, getSavedPosts, getStreak, addComment, deletePost} from '../services/community.service.js';
@@ -23,7 +24,9 @@ const SUB_POST = 'Join the conversation, keep it supportive.';
 
 let tab = 'foryou';
 let posts = [];
-let cursor = null;
+let cursor = null;      // where the next page starts; null = the end of the feed
+let failed = false;     // the last automatic "load more" failed: wait for "Try again" instead of retrying in a loop
+let endObserver = null; // watches the bottom of the list
 let summary = null;     // {posts, likes} for the My posts tab, from the server (the list itself is paged)
 let busy = false;
 let feedLoaded = false;
@@ -37,17 +40,23 @@ const drafts = new Map(); // comment drafts, kept while a view redraws
 
 const feed = $('#cm-feed');
 const postBox = $('#cm-post');
-const initial = (name) => (name || '?').trim().charAt(0).toUpperCase();
 const find = (id) => posts.find((p) => p.id === id) ?? (viewPost?.id === id ? viewPost : null);
 const sameAuthor = (aid) => [...posts, ...(viewPost && !posts.includes(viewPost) ? [viewPost] : [])].filter((p) => p.authorId === aid);
 const redraw = (sel) => (view === 'post' ? renderPost(sel) : renderFeed(sel));
 
 // ---------- shared pieces ----------
+// A name or picture that opens the member's profile page (profile.html?id=<authorId>). The picture link is for mouse and touch only
+// (the name next to it is the keyboard and screen reader one). Without an author id (should not happen) the name is plain text.
+const profileHref = (aid) => `profile.html?id=${encodeURIComponent(aid)}`;
+const whoName = (name, aid) => (aid ? `<a class="cm-who-btn" href="${esc(profileHref(aid))}" aria-label="View ${esc(name)}’s profile">${esc(name)}</a>` : esc(name));
+const whoAvatar = (name, src, aid, pid, cls) => (aid
+  ? `<a class="cm-ava-btn" href="${esc(profileHref(aid))}" tabindex="-1" aria-hidden="true">${avatarHtml({name, src, className: cls, max: 1})}</a>`
+  : avatarHtml({name, src, className: cls, max: 1}));
 function headHtml(p, pfx = '') {
   return `
       <header class="cm-post__head">
-        <span class="cm-ava" aria-hidden="true">${esc(initial(p.author))}</span>
-        <div class="cm-post__who"><h3 id="pt-${pfx}${esc(p.id)}">${esc(p.author)}</h3><p class="muted">${esc(p.when)} · ${esc(p.topic)}${p.edited ? ' · Edited' : ''}</p></div>
+        ${whoAvatar(p.author, p.authorAvatar, p.authorId, p.id, 'cm-ava')}
+        <div class="cm-post__who"><h3 id="pt-${pfx}${esc(p.id)}">${whoName(p.author, p.authorId, p.id)}</h3><p class="muted">${esc(p.when)} · ${esc(p.topic)}${p.edited ? ' · Edited' : ''}${p.authorTenure ? ` · training for ${esc(p.authorTenure.duration)}` : ''}</p></div>
         ${p.mine ? '' : `<button class="cm-pill cm-pill--quiet cm-follow${p.following ? ' is-on' : ''}" type="button" data-act="follow" data-id="${esc(p.id)}" aria-pressed="${p.following}" aria-label="Follow ${esc(p.author)}">${p.following ? 'Following' : 'Follow'}</button>`}
       </header>`;
 }
@@ -81,7 +90,7 @@ function commentsHtml(p) {
   return `
     <div class="cm-thread" id="th-${esc(p.id)}">
       ${shown.map((c) => `
-        <div class="cm-comment"><p class="cm-comment__who"><strong>${esc(c.author)}</strong><span>${esc(c.when)}</span></p><p>${esc(c.text)}</p></div>`).join('')}
+        <div class="cm-comment"><p class="cm-comment__who"><strong>${whoName(c.author, c.authorId, p.id)}</strong><span>${esc(c.when)}</span></p><p>${esc(c.text)}</p></div>`).join('')}
       ${p.comments.length > shown.length ? `<button class="cm-more" type="button" data-act="all" data-id="${esc(p.id)}">View all ${p.comments.length} comments</button>` : ''}
       <form class="cm-cform" data-id="${esc(p.id)}" novalidate>
         <label class="cm-label" for="ci-${esc(p.id)}">Join the conversation</label>
@@ -108,9 +117,21 @@ function renderFeed(focusSel) {
   feed.innerHTML = `
     ${tab === 'mine' && count ? `<section class="card cm-summary"><h2 class="cm-card-title">Your posts</h2><p class="muted">${count} ${count === 1 ? 'post' : 'posts'} · ${likes} ${likes === 1 ? 'like' : 'likes'}</p><p class="muted">Edit or delete them anytime.</p></section>` : ''}
     ${posts.length ? posts.map(postHtml).join('') : `<section class="card cm-empty"><h2 class="cm-card-title">${eTitle}</h2><p class="muted">${eText}</p></section>`}
-    ${cursor ? '<button class="btn cm-btn-outline cm-loadmore" type="button" id="cm-more">Show more posts</button>' : ''}`;
+    ${cursor ? '<div class="cm-sentinel" id="cm-sentinel" role="status"></div>' : ''}
+    ${!cursor && posts.length ? '<p class="cm-end"><span>You’re all caught up · No more posts to show</span></p>' : ''}`;
   feed.setAttribute('aria-busy', 'false');
   if (focusSel) $(focusSel, feed)?.focus();
+  watchEnd();
+}
+
+/** No "Show more" button: the next page loads by itself when the bottom of the list comes near the screen. */
+function watchEnd() {
+  endObserver?.disconnect();
+  const end = $('#cm-sentinel');
+  if (!end) return;
+  if (!('IntersectionObserver' in window)) { loadMore(); return; } // very old browsers: just load everything
+  endObserver = new IntersectionObserver((entries) => { if (entries.some((x) => x.isIntersecting)) loadMore(); }, {rootMargin: '0px 0px 400px 0px'});
+  endObserver.observe(end);
 }
 
 function renderLoading() {
@@ -132,8 +153,8 @@ function renderFeedError() {
 function commentRow(c, p) {
   return `
         <li class="cm-crow">
-          <span class="cm-ava cm-ava--sm" aria-hidden="true">${esc(initial(c.author))}</span>
-          <div class="cm-crow__body"><p class="cm-comment__who"><strong>${esc(c.author)}</strong><span>${esc(c.when)}</span></p><p class="cm-crow__text">${esc(c.text)}</p></div>
+          ${whoAvatar(c.author, c.authorAvatar, c.authorId, p.id, 'cm-ava cm-ava--sm')}
+          <div class="cm-crow__body"><p class="cm-comment__who"><strong>${whoName(c.author, c.authorId, p.id)}</strong><span>${esc(c.when)}</span></p><p class="cm-crow__text">${esc(c.text)}</p></div>
           ${c.mine ? '' : `<button class="cm-pill cm-pill--quiet cm-crow__report" type="button" data-act="report-comment" data-id="${esc(p.id)}" data-cid="${esc(c.id)}" aria-label="Report comment by ${esc(c.author)}">Report</button>`}
         </li>`;
 }
@@ -220,6 +241,7 @@ async function loadTab(next) {
   });
   feed.setAttribute('aria-labelledby', `tab-${tab}`);
   $('#cm-error').hidden = true;
+  failed = false;
   renderLoading();
   try {
     const page = await getFeed({tab});
@@ -233,20 +255,25 @@ async function loadTab(next) {
   }
 }
 
-async function loadMore() {
-  if (busy) return;
+async function loadMore({retry = false} = {}) {
+  if (busy || !cursor || view !== 'list' || (failed && !retry)) return;
+  const t = tab;
   busy = true;
-  const btn = $('#cm-more');
-  if (btn) { btn.disabled = true; btn.textContent = 'Loading…'; }
+  const end = $('#cm-sentinel');
+  if (end) end.innerHTML = '<span class="cm-loading">Loading more posts…</span>';
   try {
-    const page = await getFeed({tab, cursor});
+    const page = await getFeed({tab: t, cursor});
+    if (t !== tab) return; // the person switched tabs while this was loading
     posts = posts.concat(page.posts);
     cursor = page.nextCursor;
+    failed = false;
     $('#cm-error').hidden = true;
-    renderFeed();
+    renderFeed(); // draws the new posts, then the footer (when this was the last page) or the next watch point
   } catch {
+    if (t !== tab) return;
+    failed = true;
     $('#cm-error').hidden = false; // the "Couldn't load more posts" card
-    if (btn) { btn.disabled = false; btn.textContent = 'Show more posts'; }
+    if (end) end.textContent = '';
   } finally {
     busy = false;
   }
@@ -415,8 +442,7 @@ function onClick(e) {
   const b = e.target.closest('button');
   if (!b) return;
   const id = b.dataset.id;
-  if (b.id === 'cm-more') loadMore();
-  else if (b.id === 'cm-feed-retry') loadTab(tab);
+  if (b.id === 'cm-feed-retry') loadTab(tab);
   else if (b.id === 'cm-post-retry') showPost(id);
   else if (b.dataset.act === 'like') toggleLike(id);
   else if (b.dataset.act === 'save') toggleSave(id);
@@ -492,7 +518,7 @@ $('#cm-streak-share').addEventListener('click', (e) => openComposer(e.currentTar
 
 // ---------- side cards ----------
 $('#cm-guidelines').addEventListener('click', (e) => openGuidelines(e.currentTarget));
-$('#cm-retry').addEventListener('click', loadMore);
+$('#cm-retry').addEventListener('click', () => loadMore({retry: true}));
 
 // ---------- start ----------
 syncLaunch();

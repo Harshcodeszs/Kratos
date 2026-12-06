@@ -1,248 +1,454 @@
-# Kratos Athleta: Frontend
+# Kratos Athleta (Gym Bai): Frontend
 
-Fitness web app (Gym Bai). **Frontend only**: vanilla HTML, CSS and JavaScript (ES modules). There is no real backend, login or AI. Everything runs on mock data in the browser.
+A fitness web app: sign up, take a fitness assessment, get a workout and nutrition plan, train, share progress with a community, and manage everything from a profile. There is also an admin area.
 
-## Run it
-1. Open the `Frontend` folder in VS Code and start **Live Server** (Go Live) on `index.html`.
-2. Serve over `http://`. Double-clicking a file (`file://`) breaks ES modules.
-3. Demo logins (same password, `Password1`):
-   - `alex.morgan@example.com` is a normal user and goes to the dashboard. A new signup goes to the fitness assessment.
-   - `admin@example.com` is the admin and goes to `pages/admin/overview.html`.
-4. `localStorage.clear()` in the browser console resets all mock state (including admin reports).
+**This repository is the frontend only.** It is plain HTML, CSS and JavaScript (ES modules). There is no build step, no framework, and no real backend, login or AI. Everything runs on mock data in the browser. Every place where a server or AI call will go is marked with a `// TODO: backend` (or `// TODO: backend/AI`) comment.
 
-## Rules
-- **Frontend UI only.** Mock state lives in `localStorage` (`kratos_session` and a few others, see below). Every place a server or AI will be needed has a `// TODO: backend` or `// TODO: backend/AI` comment.
-- **Pages never call `fetch`.** Page script → `js/services/*.service.js` → mock (`js/mock/mock-data.js`) or real API (`js/core/api.js`). The switch is `USE_MOCK` in `js/core/config.js`.
-- **Colors only from `css/base/tokens.css`** (`--red`, `--coral`, `--pink`, `--red-tint`, `--red-deep`, `--card`, `--input`, `--border`, `--muted`, `--text-soft`, `--grad-red`). No raw hex in new code.
-- **Escape all dynamic text** with `esc()` from `js/core/utils.js`. Toast text is plain text.
-- **Auth helper import is `../components/auth_form.js` (underscore).** A wrong file name gives a silent blank page (404 on a module).
-- Keep the finished auth and assessment pages as they are unless fixing a specific bug.
+---
 
-## Folder map
-```
-index.html                     landing page
-pages/auth/                    login, signup, forgot-password, reset-password
-pages/onboarding/              assessment (fitness assessment, its own setup sidebar)
-pages/app/                     the workspace pages (signed in)
-pages/admin/                   the 6 admin pages (admin account only)
-pages/contact.html             contact form (mock send)
-pages/legal/                   terms, privacy
-js/core/                       config.js, api.js, auth.js (fake session), utils.js ($, $$, esc)
-js/services/                   the ONLY place that knows mock vs real API
-js/mock/mock-data.js           all fake data (the MOCK object)
-js/pages/                      one script per page: loads data, draws the screen
-js/pages/admin/                the admin page scripts (overview, users, exercises, nutrition, supplements, reported-posts)
-js/components/                 small shared pieces (sidebar, toast, dialog, ...)
-js/features/                   bigger shared flows (shorten, post dialog, report dialog, ...)
-css/base/                      tokens.css, reset.css, typography.css
-css/layout/                    app-shell.css (layout + workspace sidebar), auth-layout.css
-css/components/                shared pieces, all loaded by css/main.css
-css/pages/                     one file per page (admin.css covers all admin pages)
-assets/                        images, videos, fonts, icons
-design/svg/                    the Figma exports (53)
-docs/SCREEN-MAP.md             which design belongs to which page
-```
+## Contents
 
-## Screens (all built, all on mock data)
-| Page | What it does |
+1. [Run it](#1-run-it)
+2. [Rules of the codebase](#2-rules-of-the-codebase)
+3. [Demo accounts and test switches](#3-demo-accounts-and-test-switches)
+4. [Folder map](#4-folder-map)
+5. [How data flows](#5-how-data-flows)
+6. [Screens](#6-screens)
+7. [Shared building blocks](#7-shared-building-blocks)
+8. [Feature guides](#8-feature-guides)
+9. [Browser storage](#9-browser-storage)
+10. [Service reference](#10-service-reference)
+11. [CSS conventions](#11-css-conventions)
+12. [Testing and checks](#12-testing-and-checks)
+13. [Backend hand-off](#13-backend-hand-off)
+14. [Decisions to remember](#14-decisions-to-remember)
+15. [Known loose ends](#15-known-loose-ends)
+16. [Troubleshooting](#16-troubleshooting)
+
+---
+
+## 1. Run it
+
+1. Open the `Frontend` folder in VS Code.
+2. Install the **Live Server** extension and click **Go Live**.
+3. Open `pages/auth/login.html` (or `index.html` for the landing page).
+
+You must serve the files over `http://` (Live Server does this). Opening a file with `file://` breaks ES modules and the page stays blank.
+
+Node.js is **not** needed to run the app. It is only needed for the optional import checker in [section 12](#12-testing-and-checks).
+
+---
+
+## 2. Rules of the codebase
+
+Keep these when you add or change code.
+
+- **Frontend UI only.** Keep mock state in `localStorage` or memory. Leave a `// TODO: backend` or `// TODO: backend/AI` comment wherever a server or AI call will go.
+- **Pages never call `fetch`.** Page script, then `js/services/*.service.js`, then either the mock (`js/mock/mock-data.js`) or the real API (`js/core/api.js`). The switch is `USE_MOCK` in `js/core/config.js`.
+- **Colors come only from `css/base/tokens.css`**: `--red`, `--coral`, `--pink`, `--red-tint`, `--red-deep`, `--bg`, `--card`, `--input`, `--border`, `--muted`, `--text`, `--text-soft`, `--grad-red`. No raw hex in new code. (One deliberate exception: the multicolor Google "G" icon keeps Google's brand colors.)
+- **Escape every piece of dynamic text** with `esc()` from `js/core/utils.js`. Toast text is plain text.
+- **The auth form helper is imported as `../components/auth_form.js`** (with an underscore). A wrong path gives a silent blank page.
+- **Do not touch finished pages** unless fixing a specific bug. Ignore `.git/` and `Backend/`.
+- **Check each file's line endings before editing.** Some files (for example `js/components/dialog.js`, `css/components/dialog.css`, `js/pages/admin/*.js`, `pages/auth/reset-password.html`) use CRLF. Keep CRLF in those so diffs stay small.
+- **A cut-off file breaks its page silently.** After editing, run `node --check` on every changed JS file (copy it to `.mjs` first), and run `tools/check-imports.mjs` (see section 12).
+- **Typographic punctuation in visible text:** use `’` for apostrophes and `“ ”` for quotes, like the rest of the interface.
+
+---
+
+## 3. Demo accounts and test switches
+
+### Logins (password for both: `Password1`)
+
+| Account | Goes to |
 |---|---|
-| `index.html` | Landing page (footer links go to Privacy, Terms and Contact; the zoom-proof gradient fix is still open) |
-| `pages/auth/login.html` | Log in, error state. Admins are sent to the admin overview |
-| `pages/auth/signup.html` | Create account, validation, links to Terms and Privacy |
-| `pages/auth/forgot-password.html` | Ask for a reset link, then "Check your inbox" with resend cooldown |
-| `pages/auth/reset-password.html` | New password and confirm, live rules, expired-link state, success state |
-| `pages/onboarding/assessment.html` | Fitness assessment, draft saved per account, plan creation, unlocks the workspace |
-| `pages/app/dashboard.html` | Dashboard; **empty state** (no plan yet) with locked sidebar and "Start/Continue assessment" |
-| `pages/app/nutrition-plan.html` | Nutrition targets and meals, plan PDF dialog |
-| `pages/app/workout-plan.html` | Plan by day, Shorten (shared dialog), Regenerate with Undo, PDF |
-| `pages/app/workout-schedule.html` | Week, Edit availability, shorten one day, mark as done, reminders |
-| `pages/app/workout-session.html` | Do a workout set by set, rest timer, exit dialog, workout complete |
-| `pages/app/supplement-guide.html`, `supplement-detail.html` | Supplement list and detail (general information only) |
-| `pages/app/community.html` | Feed (For you, Following, My posts), New post dialog with streak badge, edit/delete own post, like, comment, follow, save, report, comments view (`#post-<id>`). Posts and comments an admin removed are hidden |
-| `pages/app/profile-settings.html` | Account, password, notifications, export, delete account |
-| `pages/app/update-assessment.html` | Change assessment answers and rebuild plans |
-| `pages/contact.html` | Contact form (name, email, message), validation, mock "Message sent" state. Uses the legal page header and footer |
-| `pages/legal/terms.html`, `privacy.html` | Terms of Service and Privacy Policy (draft text, mock-data notices) |
+| `alex.morgan@example.com` (user) | `pages/app/dashboard.html` |
+| `admin@example.com` (admin) | `pages/admin/overview.html` |
 
-### Admin pages (admin account only)
-Every admin page calls `requireAdmin()` (a non-admin session is sent to the login page) and `mountSidebar(<key>, {admin: true})`. All data comes from `js/services/admin.service.js`. Log in with `admin@example.com` / `Password1`.
+The redirect logic is `redirectFor` and `ROUTES` in `js/services/auth.service.js`.
 
-| Route | Script | Sidebar key | Designs (`design/svg/`) | What it does |
-|---|---|---|---|---|
-| `pages/admin/overview.html` | `js/pages/admin/overview.js` | `overview` | 11 | 4 KPI cards, newest 3 open reports, 5 newest sign-ups, Quick add links |
-| `pages/admin/users.html` | `js/pages/admin/users.js` | `users` | 11b, 11h | Search, All/Active/Suspended tabs, paginated table, Manage user dialog (role, suspend/reactivate, send password reset, delete with confirm) |
-| `pages/admin/exercises.html` | `js/pages/admin/exercises.js` | `exercises` | 11e, 11g | Paginated exercise table, Add/Edit exercise dialog, sub-tabs Exercises / Nutrition info |
-| `pages/admin/nutrition.html` | `js/pages/admin/nutrition.js` | `nutrition-info` | 11f, 11l | Entries table, Add/Edit entry dialog, "numbers come from fixed formulas" note |
-| `pages/admin/supplements.html` | `js/pages/admin/supplements.js` | `supplements` | 11d, 11k | Table plus editor with goal tags and Save draft / Publish / Save changes / Unpublish. Editor is the side panel above 1100 px and a dialog below |
-| `pages/admin/reported-posts.html` | `js/pages/admin/reported-posts.js` | `reports` | 11c, 11i, 11j | Open / Resolved tabs, report list, review panel, Remove (with confirm), Dismiss, Restore, live sidebar badge |
+Accounts made on the Sign up screen, and the mock Google sign-in, are saved in `localStorage` and survive reloads. A new account goes to the fitness assessment first.
 
-Notes:
-- The sidebar key for Reported posts is `reports` and for Nutrition info is `nutrition-info`, but the Nutrition page file is `nutrition.html` (the sidebar link points there).
-- Deep links: `exercises.html?add=1`, `nutrition.html?add=1` and `supplements.html?add=1` open the Add dialog or editor (used by Quick add on the overview). `reported-posts.html?report=<id>` preselects a report and opens the Resolved tab if it is already resolved. The pages remove the parameter from the address after using it.
-- Admin tables use `data-label` on every `<td>`; below 700 px the tables turn into cards and show those labels. Keep this when adding columns.
-- On phones the admin sidebar is the same scrollable row as the user pages (the name, ADMIN pill and "Manage" label are hidden there).
+### "Continue with Google" (mock)
 
-### Not built yet
-- Empty placeholder files kept for later: `js/features/edit-availability.js`, `pdf-export.js`, `regenerate-plan.js`, `post-composer.js` (the community composer now lives in `post-dialog.js`), `js/components/tabs.js`.
+Always signs in `jordan.lee@gmail.com` (name "Jordan Lee"). If that account does not exist it is created, so the first Google sign-in goes to the assessment. The Google account has no password.
 
-## Shared components (`js/components/`)
-| File | Use |
-|---|---|
-| `sidebar.js` | `mountSidebar(active, {user, admin, locked, setup, base, total, lockPlan, assessmentHref})`. Workspace keys: `dashboard`, `nutrition`, `workout`, `schedule`, `supplements`, `community`, `profile`. Admin keys (with `admin: true`): `overview`, `users`, `exercises`, `nutrition-info`, `supplements`, `reports`. `lockPlan` locks the plan pages before the assessment is done. Admin mode shows the ADMIN pill, the signed-in name with "Administrator", a "Manage" label and a live open-report badge on Reported posts. |
-| `sidebar.js` → `refreshReportBadge()` | Re-reads the open-report count (`getOpenReportCount()`) and updates the badge (hidden at 0). Call it after a page changes the number of open reports. The admin service is loaded on demand, so user pages never download it. |
-| `dialog.js` | `openDialog({trigger})`: accessible pop-up (Esc, focus trap that includes buttons, inputs, selects, textareas and links, restores focus). `set(html, {focus})`, `lock(bool)`, `close()`, `el`, `closed`. Heading id `dlg-title`; `data-close` closes. `trigger` can be an element or any object with a `focus()` method (admin pages use this when the list is redrawn behind the dialog). |
-| `toast.js` | `toast(message, ms, {label, onClick})`. Adds the "✓" itself. |
-| `toggle.js` | `initToggles(root, onChange)` for `<button class="toggle" role="switch">`. |
-| `pdf-modal.js` | `openPdfModal({trigger, workoutSummary, download})`. |
-| `modal.js` | Older template-based modal. No page uses it any more (the dashboard moved to `dialog.js` via the shared shorten feature). Safe to delete later. |
-| `auth_form.js` | Helpers for auth pages: `isEmail`, `setError`, `clearError`, `clearOnInput`, `setBusy`, `initPasswordToggles`, `initAuthVideo`. |
+### Special addresses
 
-## Shared features (`js/features/`)
-| File | Use |
-|---|---|
-| `shorten-workout.js` | `openShortenDialog({trigger, day, onShortened, note})`. The one "Short on time?" flow (20 / 30 / 45 min, only times shorter than the day; a day of 20 minutes or less shows "Already a short one"). Used by the **dashboard, workout plan, schedule and session** pages. Each page passes `day: {id, title, minutes, lead}` and saves the result in `onShortened`. |
-| `post-dialog.js` | `openPostDialog({mode: 'new' \| 'edit', ...})`: New post (photo upload with progress, streak badge) and Edit post. Keeps a text draft. |
-| `report-dialog.js` | `openReportDialog({trigger, id, commentId, onSent})`: report a post or a comment. Sends through `reportPost` (reasons: `spam`, `unsafe`, `harassment`, `other`), which feeds the admin Reported posts page. |
-| `assessment-steps.js` | Step flow, validation and summary rules for the assessment. |
+| Address | Where | Effect |
+|---|---|---|
+| `taken@example.com` | Profile settings (Account details) | "That email is already in use" error. Any address already used by another account does the same. |
+| `fail@example.com` | Forgot password | Shows the "could not send" error state. |
 
-## Admin styles (`css/pages/admin.css`)
-Loaded after `main.css` on every admin page. All class names start with `adm-`, so nothing can touch a user page. The header comment of the file lists the vocabulary (layout `adm-stats`, `adm-grid`, `adm-split`, `adm-reports`; panels `adm-panel`; tables `adm-table` with `adm-tablewrap`; pills `adm-pill--ok|draft|bad|info`; forms `adm-field`, `adm-input`, `adm-select`, `adm-textarea`, `adm-chips`; dialogs add `dlg--adm` to `dlg.el`; states `adm-empty`). It also styles the admin parts of the sidebar (`adm-side-pill`, `adm-side-badge`). Breakpoints: 1100 px (grids stack, supplement editor becomes a dialog), 700 px (tables become cards), 480 px (KPI cards stack). Page-level `.sr-only` is defined here.
+### URL switches (add to the page address)
 
-## Services and their backend/AI hooks (`js/services/`)
-Every function has an `if (USE_MOCK)` branch and an `api(...)` branch. The `// TODO` next to each `api(...)` call gives the expected JSON.
+| Switch | Page | Effect |
+|---|---|---|
+| `?empty=1` | `dashboard.html` | Shows the empty dashboard (no plan yet). |
+| `?offline=1` | `community.html` | The first feed page loads; "load more" fails, to show the error card. |
+| `?uploadfail=1` | `community.html` | Photo upload in the composer fails. |
+| `?avatarfail=1` | `profile.html`, `profile-settings.html` | Profile photo upload fails. |
+| `?google=cancel` or `?google=fail` | `login.html`, `signup.html` | Google sign-in is cancelled or fails. |
+| `?token=expired` or `?token=fail` | `reset-password.html` | Shows the expired or failed link state. |
+| `?id=<memberId>` | `profile.html` | Opens that member (`u1` is you; `u2` to `u8` are the community members). |
+| `?add=1` | admin `exercises.html`, `nutrition.html`, `supplements.html` | Opens the "add" window. |
+| `?report=<id>` | admin `reported-posts.html` | Opens that report. |
 
-| Service | Functions → endpoint to build |
-|---|---|
-| `auth.service.js` | `login` POST /auth/login (**returns `redirect`: admins → `pages/admin/overview.html`, users → dashboard or assessment**) · `signup` POST /auth/signup · `requestPasswordReset` POST /auth/forgot-password · `checkResetToken` GET /auth/reset-password/validate · `resetPassword` POST /auth/reset-password |
-| `assessment.service.js` | `loadDraft`/`saveDraft`/`clearDraft` /assessment/draft · `interpretCustomText` POST /assessment/interpret **(AI)** · `createPlan` POST /assessment **(AI builds workout + nutrition)** |
-| `dashboard.service.js` | `getDashboard` GET /dashboard (`state: 'ready' \| 'empty'`; `next` carries `dayId` and `lead` for the shorten dialog) · re-exports `downloadPlanPdf` from `plan.service.js` (no PDF logic here) |
-| `nutrition.service.js` | `getNutritionPlan` GET /nutrition-plan **(AI writes guidance and meals)** |
-| `plan.service.js` | `downloadPlanPdf` GET /plan/pdf **(the only PDF code; shared by the dashboard, nutrition plan and workout plan)** |
-| `workout.service.js` | `getWorkoutPlan` GET /workout-plan · `getPlanDay` GET /workout-plan/days/:id · `requestShorterWorkout` POST …/days/:id/shorten **(AI)** · `applyShortenedWorkout` PUT / `revertShortenedWorkout` DELETE …/days/:id/shortened · `regeneratePlan` POST /workout-plan/regenerate **(AI)** · `undoRegenerate` POST …/regenerate/undo · `planDayId` (helper) |
-| `schedule.service.js` | `getSchedule` GET /schedule · `previewWeek` POST /schedule/preview **(AI)** · `updateAvailability` PUT /schedule/availability **(AI)** · `saveReminder` PUT /schedule/reminders · `shortenDay` PUT / `restoreDay` DELETE /schedule/days/:key/shortened · `markDone` POST /schedule/days/:key/done |
-| `session.service.js` | `getWorkoutSession` GET /workout-session · `saveProgress` PUT /workout-session/:id/progress · `completeWorkout` POST …/complete · `shareWorkout` POST /community/posts |
-| `supplement.service.js` | `getSupplementGuide` GET /supplements **(AI picks from the assessment)** · `getSupplement` GET /supplements/:id (reviewed text, not free AI output) |
-| `community.service.js` | `getFeed`, `getPost`, `likePost`, `followAuthor`, `savePost`, `getSavedPosts`, `getStreak`, `addComment` **(moderation)**, `uploadPhoto`, `createPost` **(moderation)**, `updatePost` **(moderation)**, `deletePost`, `reportPost` POST /community/posts/:id/report (in mock mode it files the report in the shared admin store; `getFeed`/`getPost` hide what an admin removed) |
-| `profile.service.js` | `getProfile`, `saveAccount`, `changePassword`, `saveNotification`, `requestExport`, `deleteAccount`, `getAssessmentAnswers`, `rebuildPlans` **(AI)** |
-| `admin.service.js` | See the table below. Every `/admin/*` endpoint must check the admin role on the server. |
+### Resetting
 
-### `admin.service.js`
-| Area | Functions → endpoint to build |
-|---|---|
-| Overview | `getAdminOverview` GET /admin/overview → `{stats, recentReports, newSignups}` |
-| Users | `listUsers` GET /admin/users?search&status&page · `getUser` GET /admin/users/:id · `updateUser` PATCH /admin/users/:id `{role?, status?}` · `sendUserPasswordReset` POST /admin/users/:id/password-reset · `deleteUser` DELETE /admin/users/:id |
-| Exercises | `listExercises` GET /admin/exercises?search&status&page · `getExercise` · `addExercise` POST · `updateExercise` PATCH /admin/exercises/:id · `deleteExercise` DELETE (only **active** exercises may be used by the AI planner) |
-| Nutrition entries | `listNutritionEntries` GET /admin/nutrition-entries?search&status · `getNutritionEntry` · `addNutritionEntry` POST · `updateNutritionEntry` PATCH · `deleteNutritionEntry` DELETE (reviewed text, never free AI output; calorie and macro numbers are not edited here) |
-| Supplements | `listSupplements` GET /admin/supplements?search&status · `getAdminSupplement` · `addSupplement` POST · `updateSupplement` PATCH · `publishSupplement` / `unpublishSupplement` PUT /admin/supplements/:id/status · `deleteSupplement` DELETE (reviewed text, not free AI output) |
-| Reports | `listReports` GET /admin/reports?status=open\|resolved · `getReport` GET /admin/reports/:id · `getOpenReportCount` GET /admin/reports/count · `resolveReport` POST /admin/reports/:id/resolve `{decision: 'removed' \| 'dismissed'}` · `restoreReport` POST /admin/reports/:id/restore |
-| Mock only (delete when the backend exists) | `addMockReport`, `getHiddenContent`: the bridge to the Community page |
-| Constants | `REPORT_REASONS`, `REPORT_DECISIONS`, `USER_ROLES`, `USER_STATUSES`, `EXERCISE_OPTIONS`, `CONTENT_STATUSES`, `SUPPLEMENT_GOALS`, and the date helpers `fmtShort` / `fmtLong` |
+`localStorage.clear()` in the browser console resets everything. To act as the admin without logging in, set:
 
-How the admin service behaves:
-- **List shapes.** `listUsers` and `listExercises` return `{items, total, page, pages, pageSize, from, to, libraryTotal}`. `total` counts the matching rows; `libraryTotal` is the real number in the library (only when no search or filter is set, else `null`) for "Showing 1–9 of 1,284 users". Nutrition entries and supplements are not paged.
-- **Form errors.** Add and update functions reject with `.code === 'VALIDATION'` and `.fields` (`{fieldName: 'message'}`); pages show each message under its field. Other codes: `NOT_FOUND`, `CANNOT_CHANGE_SELF`, `ALREADY_RESOLVED`, `NOT_RESTORABLE`. **TODO: backend:** send `code` (and `fields` for 422) in every error body; `api.js` does not map these codes from HTTP status.
-- **Rules the server must repeat.** An admin cannot change the role or status of, or delete, their own account. A supplement cannot be published without benefits, common use, safety text and at least one goal (a draft only needs a name). Published nutrition text cannot be empty. Names and titles are unique. Removing a post also resolves the other open reports about the same post or comment.
-- **Reports.** A report points at a post or at one comment. `resolveReport` with `'removed'` hides the content in the community, `'dismissed'` keeps it. `restoreReport` shows removed content again and marks the report `restored`. Duplicate open reports from the same person about the same target are ignored.
-- **Audit log.** Every moderation and account change should be written to an audit log on the server (who, what, when). Marked with `// TODO: backend` in the service.
-
-Other hooks to remember:
-- `js/core/auth.js` is a fake session in `localStorage`. The server should set an httpOnly cookie and enforce `requireAuth` / `requireAdmin` itself.
-- `js/core/api.js` throws an `Error` with `.code` and `.status`. The code is the server's `code` field; if the server only sends an HTTP status, `api.js` works it out from the status and path (rules at the top of the file): `INVALID_CREDENTIALS`, `EMAIL_TAKEN`, `WRONG_PASSWORD`, `WEAK_PASSWORD`, `TOKEN_INVALID`, `REUSED_PASSWORD`; anything else is `REQUEST_FAILED`, and a dropped connection is `NETWORK`. It skips the JSON header for `FormData` (photo upload), lets the caller override headers, handles `204`, and passes `AbortError` through. **TODO: backend:** send `code` in every error body, then delete the fallback rules.
-- The streak badge number must be worked out by the server, never trusted from the page.
-- Legal pages: operator name, governing law, retention period and AI provider details are placeholders (marked with `TODO` comments in the HTML).
-- Deleting a user account (admin or self-service) needs a decision on what happens to their posts, comments and plans (delete or anonymise); say so on the Privacy page.
-
-## Mock data (`js/mock/mock-data.js`)
-Keys: `user`, `accounts`, `targets`, `week`, `dashboard`, `dashboardEmpty`, `nutrition`, `workoutPlan`, `extraSessions`, `workoutPlanAlt`, `schedule`, `supplementGuide`, `community`, `profile`, `admin`. Insert new keys before the line `  supplements:[],exercises:[],posts:[],users:[],reports:[]` at the end. Those trailing empty arrays are old leftovers; they are top-level keys, so **never put real data in top-level `supplements`, `exercises`, `posts`, `users` or `reports`**. Admin data lives only under `MOCK.admin` and is read only through `admin.service.js`.
-
-- **Accounts:** `MOCK.accounts` has the demo user (`role: 'user'`) and the admin (`admin@example.com` / `Password1`, `role: 'admin'`, `assessmentDone: true`). `login` sends admins to `pages/admin/overview.html` (`ROUTES.admin` in `auth.service.js`). `admin@example.com` counts as taken on signup.
-- **Training sessions:** the workout plan has Push, Pull and Legs. `extraSessions` holds Core, Cardio, Upper, Lower and Full body, so a schedule rebuilt with other split names still opens, shortens and starts cleanly (they are not tabs on the workout plan page). Look them up with `getPlanDay({dayId})`, or `planDayId('Full body')` → `'full-body'`.
-- Mock "server" state is in memory per page load, so pages do not share it (finishing a workout does not change the schedule streak). The one admin exception is reports (see below).
-- Greeting, date and "today" on the dashboard, schedule and community are fixed mock text (Tuesday 17 Nov 2026). Admin "today" is `MOCK.admin.meta.today` (`2026-11-17`).
-
-### `MOCK.admin`
-| Key | What it holds |
-|---|---|
-| `meta` | `today` (`'2026-11-17'`), `newUsersThisWeek` (36), `offsets`: rows the real library would have beyond the sample rows, so totals match the designs (`users` 1274, `exercises` 76, `supplementsPublished` 8, `supplementsDrafts` 0) |
-| `users` | 10 sample accounts: `{id, name, email, role: 'user'\|'admin', joined (ISO), lastActive, posts, status: 'active'\|'suspended'}`. Overview totals = rows + `meta.offsets` (1,284 users); the users table pages through the 10 rows (9 per page) |
-| `exercises` | 10 sample rows: `{id, name, muscle, equipment, level, status: 'active'\|'draft', instructions, updated}` (86 in the library with the offset) |
-| `nutritionEntries` | 6 rows: `{id, title, summary, text, status: 'published'\|'draft', updated}` |
-| `supplements` | 6 rows: `{id, name, goals: ['lean-bulk'\|'cutting'\|'conditioning'\|'maintenance'], status, updated, benefits, commonUse, safety}`. All four goals show as "All goals". The first three ids (`protein`, `creatine`, `vitamin-d`) match the user-facing `MOCK.supplementGuide` |
-| `reportedPosts` | 8 post snapshots: `{id, authorId, author, when, topic, text, image: {src, alt}\|null, status: 'visible'\|'removed'}`. A snapshot is kept so the admin still sees the post if the author edits or deletes it |
-| `reports` | 8 reports (4 open, 4 resolved), newest first: `{id, postId, target: 'post'\|'comment', commentId, comment, reason, reporter, details, status: 'open'\|'resolved', decision: null\|'removed'\|'dismissed'\|'restored', decidedBy, decidedOn}` |
-
-### Shared reports: `kratos_admin_reports`
-Pages do not share memory, so reports use `localStorage` key `kratos_admin_reports` (`{v, reportedPosts, reports}`). The first read seeds it from `MOCK.admin.reportedPosts` and `MOCK.admin.reports`; after the first write, `localStorage` is the truth. If the stored shape is unreadable or its version differs (`REPORTS_VERSION` in `admin.service.js`), the seed is used again.
-- **Community → admin:** `reportPost` calls `addMockReport`, so a report made on Community shows up under Open on the admin Reported posts page and raises the sidebar badge.
-- **Admin → Community:** `getFeed`, `getPost` and `getSavedPosts` use `getHiddenContent()` to leave out removed posts and comments (`getPost` of a removed post throws `NOT_FOUND`). Restoring shows them again.
-- Everything else in `MOCK.admin` (users, exercises, nutrition entries, supplements) is copied into memory per page load, so edits there do not survive a reload or carry to other pages.
-
-`localStorage` keys: `kratos_session`, `kratos_mock_accounts` (signup accounts and their `assessmentDone` flag), `kratos_assessment_draft:<email>`, `kratos_workout_progress`, `kratos_profile_assessment`, `kratos_admin_reports`.
-
-### Mock test knobs
-| Try | What happens |
-|---|---|
-| `admin@example.com` / `Password1` on login | Opens the admin overview |
-| Report a post or comment on Community (any reason) | Appears first in Open on `reported-posts.html`; badge +1 |
-| Remove that report on the admin page | The post disappears from the Community feed (after reload); Restore brings it back |
-| `exercises.html?add=1`, `nutrition.html?add=1`, `supplements.html?add=1` | Opens the Add dialog or editor |
-| `reported-posts.html?report=r5` | Opens the Resolved tab with that report selected |
-| Try to suspend, change or delete `admin@example.com` while signed in as it | "You can't change your own account here" (those controls are disabled in the dialog) |
-| Publish a draft supplement with empty fields (for example Caffeine) | Field errors for benefits, common use and safety |
-| `dashboard.html?empty=1` | Empty dashboard (0.4b) for any account |
-| `community.html?offline=1` | "Show more posts" fails: "Couldn't load more posts" card |
-| `community.html?uploadfail=1` | Photo upload fails in the New post dialog |
-| `reset-password.html` | Valid link (no token needed in mock) |
-| `reset-password.html?token=expired` | "This link has expired" state |
-| `reset-password.html?token=fail` | Server error banner on submit |
-| New password `Password1` on reset | "Reused password" error |
-| `fail@example.com` on forgot password | "Couldn't send the reset link" error |
-| `fail@example.com` on the contact form | "We couldn't send your message" banner |
-| `taken@example.com` on signup | "Email already exists" error |
-| Type `fail` as custom equipment (assessment) | "Couldn't read that" state |
-| Current password `Password1` (profile) | The correct current password |
-
-## Consistency decisions
-- **Colors:** project tokens are used (`--red` is `#B62A2D`), not `#dc2626` / `#b91c1c`. To change them everywhere, change the tokens.
-- **"Short on time?":** one flow, `features/shorten-workout.js`, used by the dashboard, workout plan, schedule and session. Durations are 20 / 30 / 45 minutes everywhere, and options not shorter than the day are hidden.
-- **PDF:** `downloadPlanPdf` lives only in `services/plan.service.js`.
-- **Training session ids:** a schedule day name becomes a plan session id with `planDayId()` (`Pull` → `pull`, `Full body` → `full-body`). `getPlanDay()` finds it in the plan or in `MOCK.extraSessions` (Core, Cardio, Upper, Lower, Full body), so shorten and start-workout work for every split the schedule can build.
-- **Wednesday's session time:** 6:00 PM (schedule tile, Next up card and dashboard).
-- **Copy vs values:** copy follows the Figma screenshot or the owner's message; values the app depends on follow the app. The message says which was used. Example: the admin row in the users table uses `admin@example.com` (the login), not the design's `admin@gymbai.example`; the admin buttons read "+ Add exercise", "+ Add entry" and "+ Add supplement" as requested.
-- **Goal "Lean bulking"** appears in the profile and supplement designs but is not one of the setup assessment's goal choices. The Update assessment dropdown includes it (`lean-bulk`). Backend/AI must know it. The admin supplement goal keys (`lean-bulk`, `cutting`, `conditioning`, `maintenance`) follow the supplement design, not the assessment goals; **TODO: backend:** map them to the assessment goals.
-- **Session lengths:** 20 / 35 / 45 / 60 min, default 60, in every place that offers a length.
-- **Schedule rule:** at most 6 training days (keep one rest day), at least 1. Same rule in Update assessment.
-- **Community:** the Figma screenshot (Following tab, saved posts, streak card) was followed over the older repo SVG. The streak badge switch starts off, and on when opened from "Share your streak".
-- **Admin editors:** a new nutrition entry or supplement starts as a **draft**, so nothing goes live by accident. "Unpublish" also saves what was typed. Admin removal and dismissal act at once for dismiss, and ask first for remove (design 11i). Restore acts at once.
-- **Admin sample data:** lists hold sample rows and `meta.offsets` adds the rest, so the overview shows the designed totals while the tables show what is really in the mock. The seeded resolved reports keep the design's dates (16–20 Nov), which are later than the mock "today" (17 Nov); new decisions use 17 Nov.
-- **Admin sidebar badge:** shows the number of open reports, hidden at 0, and is refreshed by `refreshReportBadge()`.
-- Supplement detail text for Whey and Vitamin D was written by the assistant (only creatine was in the design). The admin nutrition entries, exercise instructions and supplement texts, and several seeded report texts, were also written for the mock. Review all health wording before launch.
-- The photo on the Jamie Rivera post is a drawn placeholder SVG.
-
-## Decisions closed
-- **Session lengths:** one set everywhere: **20 / 35 / 45 / 60 minutes, default 60** (Assessment, Update assessment, Schedule "Edit availability", and the mock defaults).
-- **Finishing a workout early:** finishes at once (`CONFIRM_EARLY_FINISH = false` in `js/pages/workout-session.js`). Set it to `true` to ask first.
-- **Edit availability:** rebuilds the week, resets "done" on today and later days, keeps earlier days and the streak.
-- **Admin pages:** all six are built on mock data. The admin mock account, the real `MOCK.admin` data, reports shared with Community and the admin actions (remove/dismiss/restore, manage user, add/edit exercise, nutrition entry and supplement) are done.
-
-## Known loose ends
-- The contact form has no `contact.service.js`; the mock send lives inside `js/pages/contact.js` (with a `// TODO: backend`). Move it to a service when the backend starts.
-- `README` rule "pages never call fetch" holds everywhere; the contact mock is the only page-level mock.
-- Community timestamps in the mock are already-worded text ("2 hours ago"), and so are report ages on the admin pages. A real backend should send ISO dates and the page should format them.
-- Rebuilding plans or changing notifications on the profile page does not change the schedule page in mock mode (separate mock state).
-- On the dashboard, shortening saves through `applyShortenedWorkout` only; in mock mode it does not change the schedule page (separate mock state).
-- Admin edits to users, exercises, nutrition entries and supplements are in memory only (lost on reload). Only reports persist (`kratos_admin_reports`).
-- The admin supplements in `MOCK.admin.supplements` and the user-facing `MOCK.supplementGuide` are separate copies; the backend should have one source of truth.
-- The admin pages have no Delete button for exercises, nutrition entries or supplements (the service functions exist). Switching rows in the supplement editor discards unsaved edits without asking.
-- Leftover files that nothing uses and are safe to delete: `js/pages/admin-overview.js`, `admin-users.js`, `admin-exercises.js`, `admin-nutrition-info.js`, `admin-supplements.js`, `admin-reported-posts.js` (replaced by `js/pages/admin/*.js`), and `pages/admin/nutrition-info.html` (replaced by `nutrition.html`).
-- `docs/SCREEN-MAP.md` still lists `pages/admin/nutrition-info.html`; it should say `nutrition.html`.
-- `components/modal.js` and the `.short-options` CSS are unused.
-
-## How to test
-Run the server and the test in the same shell command (a background server dies between commands):
-
-```
-python3 -m http.server 8765 & sleep 2; python3 test.py; kill $!
+```js
+localStorage.setItem('kratos_session', JSON.stringify({name: 'Gym Bai Admin', email: 'admin@example.com', role: 'admin'}));
 ```
 
-Use Playwright (Chromium): open `index.html`, set `kratos_session` in `localStorage` (`{"name":"Alex Morgan"}` for the workspace, or `{"name":"Gym Bai Admin","email":"admin@example.com","role":"admin"}` for the admin pages), open the page, check text and flows, and check 1440, 900 and 390 px wide (`document.documentElement.scrollWidth <= innerWidth`). Run `node --check` on each changed JS file (copy it to a `.mjs` first). **A cut-off file breaks the whole page silently**: if a page renders only its header, check the browser console for "Unexpected end of input".
+The mock "today" is **Tuesday 17 Nov 2026** (`MOCK.admin.meta.today`). Seeded resolved reports keep the design's 16 to 20 Nov dates. Training tenure ("Working out for 9 months") uses the real clock.
+
+---
+
+## 4. Folder map
+
+```
+Frontend/
+├─ index.html                      Landing page (includes the contact form mock)
+├─ pages/
+│  ├─ auth/        login, signup, forgot-password, reset-password
+│  ├─ onboarding/  assessment
+│  ├─ app/         dashboard, nutrition-plan, workout-plan, workout-schedule, workout-session,
+│  │               supplement-guide, supplement-detail, community, profile (public profile),
+│  │               profile-settings, update-assessment
+│  ├─ admin/       overview, users, exercises, nutrition, supplements, reported-posts
+│  └─ legal/       terms, privacy
+├─ css/
+│  ├─ main.css                     Imports everything below (every page loads this)
+│  ├─ base/        tokens, reset, typography, motion (page transitions)
+│  ├─ layout/      app-shell (workspace + sidebar), auth-layout
+│  ├─ components/  buttons, cards, forms, pills, progress, table, tabs, toast, toggle,
+│  │               dialog, modal, avatar, start-overlay
+│  └─ pages/       one file per page or area (admin, community, dashboard, profile, ...)
+├─ js/
+│  ├─ core/        config, api, auth (session), utils, avatar
+│  ├─ components/  sidebar, dialog, toast, toggle, auth_form, pdf-modal, (modal, tabs: unused)
+│  ├─ features/    start-workout, report-dialog, post-dialog, shorten-workout,
+│  │               assessment-steps, (post-composer, edit-availability, pdf-export,
+│  │               regenerate-plan: empty placeholders)
+│  ├─ services/    one file per area; the only place pages get data from
+│  ├─ mock/        mock-data.js (all mock data)
+│  └─ pages/       one script per page (admin scripts are in pages/admin/)
+├─ assets/         images (incl. community/avatars/*.svg), icons, fonts, videos
+├─ design/svg/     the 53 screen designs
+├─ docs/           SCREEN-MAP.md (design screen to page map)
+└─ tools/          check-imports.mjs (finds broken imports; needs Node)
+```
+
+---
+
+## 5. How data flows
+
+```
+page script (js/pages/x.js)
+   └─ service (js/services/x.service.js)
+        ├─ USE_MOCK = true  → js/mock/mock-data.js  (+ localStorage / memory)
+        └─ USE_MOCK = false → js/core/api.js  → your backend (API_BASE in config.js)
+```
+
+- A page imports **only** services (and shared components). It never reads `MOCK` or calls `fetch`.
+- Every service function has two branches: the mock branch, and the real branch marked `// TODO: backend` with the endpoint it expects.
+- `api.js` throws errors that carry `.code` and `.status`. Services throw errors with a `.code` too (for example `VALIDATION` with `.fields`, `NOT_FOUND`, `EMAIL_TAKEN`). Pages decide what to show from the code.
+- Mock "server" state is held in memory per page load, unless a feature is listed in [section 9](#9-browser-storage).
+
+---
+
+## 6. Screens
+
+| Screen | Page | Script | Main services |
+|---|---|---|---|
+| Landing, contact | `index.html` | `landing.js` | none (contact form is a mock inside the page script) |
+| Login | `auth/login.html` | `login.js` | `auth` (`login`, `loginWithGoogle`) |
+| Sign up | `auth/signup.html` | `signup.js` | `auth` (`signup`, `loginWithGoogle`) |
+| Forgot / reset password | `auth/forgot-password.html`, `reset-password.html` | `forgot-password.js`, `reset-password.js` | `auth` |
+| Fitness assessment | `onboarding/assessment.html` | `assessment.js` | `assessment` |
+| Dashboard (and empty state) | `app/dashboard.html` | `dashboard.js` | `dashboard`, `workout`, `plan`, `profile` |
+| Nutrition plan | `app/nutrition-plan.html` | `nutrition-plan.js` | `nutrition`, `plan` |
+| Workout plan | `app/workout-plan.html` | `workout-plan.js` | `workout` |
+| Workout schedule | `app/workout-schedule.html` | `workout-schedule.js` | `schedule`, `workout` |
+| Workout session | `app/workout-session.html` | `workout-session.js` | `session` |
+| Supplement guide and detail | `app/supplement-guide.html`, `supplement-detail.html` | `supplement-guide.js`, `supplement-detail.js` | `supplement` |
+| Community | `app/community.html` | `community.js` | `community` |
+| **Public profile** | `app/profile.html` | `profile.js` | `community`, `profile` |
+| Profile settings | `app/profile-settings.html` | `profile-settings.js` | `profile` |
+| Update assessment | `app/update-assessment.html` | `update-assessment.js` | `profile` |
+| Terms, Privacy | `legal/terms.html`, `privacy.html` | none | none (draft text with `TODO` placeholders) |
+| Admin (6 pages) | `admin/*.html` | `js/pages/admin/*.js` | `admin` |
+
+`docs/SCREEN-MAP.md` maps each page to the SVG designs it covers.
+
+---
+
+## 7. Shared building blocks
+
+Use these. Do not rebuild them.
+
+### `mountSidebar(active, options)`: `js/components/sidebar.js`
+
+Draws the workspace sidebar into `<aside id="sidebar">`.
+
+- `active`: the key of the highlighted item: `dashboard`, `nutrition`, `workout`, `schedule`, `supplements`, `community`, `view-profile`, `profile` (Profile settings). Admin pages use `overview`, `users`, `exercises`, `nutrition-info`, `supplements`, `reports`.
+- `options`: `{user, admin, locked, setup, base, lockPlan, assessmentHref}`.
+- **Collapsed rail:** on desktop (wider than 900 px) the sidebar starts as a 72 px icon rail with a toggle button (`aria-expanded`). The choice is saved in `localStorage` (`kratos_sidebar`). The rail hides labels but keeps each name in `title` and `aria-label`.
+- **Phone (700 px and below):** the sidebar is a top bar with a menu button. The menu starts closed, opens as a vertical list, and Escape closes it. It is not saved.
+- 701 to 900 px: a scrollable top row (no toggle).
+- The **logo links home**: the dashboard for users, the admin overview for admins. In locked setup mode it is not a link.
+- The bottom group has **View profile** (`profile.html`), **Profile settings** and **Log out**.
+- Admin: shows the ADMIN pill and a live open-report count badge. After you change report counts call `refreshReportBadge()` (exported from the same file).
+
+### `openDialog({trigger})`: `js/components/dialog.js`
+
+An accessible pop-up (focus trap, Esc, click-outside).
+
+- `trigger`: an element, or any object with a `focus()` method. The window calls `trigger.focus()` when it closes.
+- Returns `{set(html, {focus}), lock(bool), close(), el, closed}`.
+- The heading must have the id `dlg-title`. Elements with `data-close` close the window.
+- Add a class to `dlg.el` for page-specific sizing (for example `dlg--adm`, `ap-dlg`).
+- When a list is redrawn behind a dialog, pass a `trigger` object whose `focus()` finds the new button, so focus never lands on a removed element.
+
+### `toast(message, ms, {label, onClick})`: `js/components/toast.js`
+
+Adds the "✓" itself. Plain text only.
+
+### Avatars: `js/core/avatar.js` and `css/components/avatar.css`
+
+- `avatarHtml({name, src, className, max})` returns a round picture, or the initials when there is no picture. `max: 1` gives a single initial.
+- A picture that fails to load falls back to the initials by itself.
+- Size and color come from the class you pass (`cm-ava`, `pf-ava`, `ap-ava`, `avatar`).
+
+### Other helpers
+
+- `initToggles(root, onChange)`: `js/components/toggle.js`.
+- `openReportDialog`: `js/features/report-dialog.js`. `openPostDialog`: `post-dialog.js`. `openShortenDialog`: `shorten-workout.js`. `openPdfModal`: `js/components/pdf-modal.js`.
+- Auth form helpers from `js/components/auth_form.js`: `isEmail`, `setError`, `clearError`, `clearOnInput`, `setBusy`.
+- `esc`, `$` from `js/core/utils.js`. `getSession`, `setSession`, `clearSession`, `requireAuth`, `requireAdmin` from `js/core/auth.js`.
+
+### `initStartWorkout()`: `js/features/start-workout.js`
+
+Shows the "Starting workout..." screen for 600 ms before opening a workout session. Call it once on a page, then mark links:
+
+```html
+<a href="workout-session.html?day=pull" data-start-workout data-session-title="Pull Day">Start workout</a>
+```
+
+It is `role="status"`, respects reduced motion, ignores ctrl/cmd/middle clicks, and clears itself when the browser restores the page from its back/forward cache. It is currently used by the Workout plan page.
+
+---
+
+## 8. Feature guides
+
+### Page transitions (`css/base/motion.css`)
+
+Pure CSS, no JavaScript, no timers. Links stay normal links.
+
+- `@view-transition { navigation: auto }` cross-fades the old and new page in 160 ms (`ease-out`) in Chrome, Edge and Safari 18.2+. Other browsers navigate normally. Chrome may skip a transition when it cannot capture in time; the page then opens as usual.
+- The browser needs a short moment to take a snapshot of the old page. In testing this made the next page appear about 35 ms later (median 78 ms against 42 ms without it). There is no artificial delay.
+- `<main>` plays `kaPageEnter` (opacity and a 6 px upward move, 180 ms). Sidebars are not `<main>`, so they never move.
+- The sidebar is its own transition layer (`view-transition-name: ka-sidebar`): pages build their sidebar a moment after the first frame, so without this the icons would blink. The old sidebar stays still during the fade.
+- Both are wrapped so that `prefers-reduced-motion: reduce` gets no fade and no entrance.
+- The only timed navigation in the app is the "Starting workout..." screen (section 7).
+
+### Authentication
+
+- Auth pages share `css/layout/auth-layout.css` and `css/pages/auth.css`.
+- Every auth page has a **"← Return to landing"** link at the top of the form column (in the flow, above the card, on screens up to 900 px).
+- **Login and Sign up** have a **Continue with Google** button (divider, Google icon, busy state) wired through `loginWithGoogle()` in `auth.service.js`. On Sign up the Terms box must be ticked first. A new Google account goes to the fitness assessment; an existing one goes where its normal login goes.
+- Spacing is compact on phones and short desktop windows (see the "Responsive rhythm" block at the end of `auth.css`).
+
+### Profile and identity
+
+- **Who is signed in:** the name and email come from the session (`getSession()`), overlaid by the saved account. `getProfile()` and `saveAccount()` never fall back to the demo user unless nobody is signed in.
+- **`saveAccount({name, email})`** trims and lowercases, rejects blank names, bad emails and addresses another account already uses. For accounts made on Sign up or Google it updates the saved record, so the next login returns the new name and email. It also moves the profile details, follow lists and assessment draft from the old email to the new one. The demo accounts (Alex, admin) are fixed data: their edit lasts until they log in again. The page then updates the session, the Public profile card and the sidebar name.
+- **Profile settings** (`profile-settings.html`) now only holds: a Public profile glance card with a **View public profile** link, Account details, Password, Fitness plan summary and retake, Email notifications, and Your data (export, delete).
+- **Public profile data** (picture, banner, bio, training start) is edited in the **Edit profile** window on `profile.html`.
+
+Public profile fields (stored per account in `localStorage`):
+
+| Field | Meaning |
+|---|---|
+| `avatar` | Image URL or data URL; `null` shows initials. Uploads are cropped to a square and shrunk to 256 px. JPG, PNG, WebP, GIF, up to 5 MB. |
+| `bio` | Up to 160 characters. |
+| `since` (also called `trainingSince` in the new APIs) | `'YYYY-MM'`, the month they started working out. Shown as "Working out for 9 months · Started Mar 2026". |
+| `coverBg` | Banner: a preset name (`crimson-glow`, `ember`, `night`, `steel-red`) or an image link. |
+
+### Public profile page (`pages/app/profile.html`)
+
+- Your own profile: `profile.html` or `?id=u1`. Another member: `?id=u2`.
+- Shows banner, picture (initials fallback), name, bio, a "Working out for…" badge, and post, follower and following counts.
+- **Followers / Following** open a window with a switcher and a Follow button per member.
+- **Your profile** has **Edit profile** (banner presets or image link, picture, bio, start month) and **Account settings**.
+- **Another member's profile** has a Follow / Following button; the follower count changes at once and reverts if saving fails.
+- Below: all of that member's posts, with Like and Comments (the same ones as the Community feed). Save, Report, Edit and Delete stay on the Community page.
+- Reuses the Community post styles (`community.css`) and a few `.pf-*` styles for the edit window. Its own styles start with `.ap-` in `css/pages/profile.css`.
+
+### Community
+
+- Post authors' **names and pictures are links** to `profile.html?id=<authorId>`; commenters' names too.
+- Posts show the author's picture and "training for …" line.
+- **No "Show more" button.** The next page loads by itself when the end of the list scrolls near the screen. When there are no more pages, a footer reads "You’re all caught up · No more posts to show". Empty states (a tab with zero posts) are unchanged. If loading more fails, an error card appears once and loading waits for "Try again".
+- The person's own posts and comments always show their **current** name, picture and tenure, because the service reads the profile when it draws them (nothing is copied into posts).
+- Follows are saved (`kratos_follow_graph:<email>`), so they survive a reload. The feed's Follow button and `toggleFollowUser` share the same list.
+- Community and report timestamps are worded text ("2 hours ago"), not ISO dates.
+
+### Dashboard
+
+The top-right avatar badge is a link to Profile settings (`aria-label="Profile settings"`). It shows the saved profile picture, or the initials, with a soft ring on hover and focus. It refreshes after Back and when the photo changes in another tab.
+
+### Admin
+
+- Pages in `pages/admin/`, scripts in `js/pages/admin/`, styles in `css/pages/admin.css` (all classes start with `adm-`; tables need `data-label` on every `<td>` so they become cards under 700 px).
+- All admin logic, validation and mock state live in `js/services/admin.service.js`. Pages only draw and wire.
+- Admin mock data is under `MOCK.admin`. **Never use the trailing top-level `supplements`, `exercises`, `posts`, `users`, `reports` arrays in `mock-data.js`.**
+- Reports are shared with the Community through `localStorage` (`kratos_admin_reports`): reporting a post adds a report; removing it on the admin page hides the post or comment in the Community (`getHiddenContent()`).
+- An admin cannot change or delete their own account. New nutrition entries and supplements start as drafts; publishing needs complete text. Dismiss and Restore act at once; Remove asks first.
+
+---
+
+## 9. Browser storage
+
+| Key | Holds | Used by |
+|---|---|---|
+| `kratos_session` | `{name, email, role}` of who is signed in | everything |
+| `kratos_mock_accounts` | accounts made on Sign up / Google (name, email, password, role, assessment flag) | `auth.service`, `profile.service` |
+| `kratos_profile_details:<email>` | public profile: avatar, bio, since, plus `coverBg` and an optional `name` override | `profile.service` |
+| `kratos_follow_graph:<email>` | follower and following lists | `profile.service`, `community.service` |
+| `kratos_sidebar` | `expanded` or `collapsed` (desktop sidebar) | `sidebar.js` |
+| `kratos_assessment_draft:<email>` | unfinished assessment answers | `assessment.service` |
+| `kratos_profile_assessment` | the saved assessment answers | `profile.service`, `assessment.service` |
+| `kratos_workout_progress` | workout session progress | `session.service` |
+| `kratos_admin_reports` | reports shared between Community and Admin | `admin.service` |
+
+Everything else (posts, comments, likes, plans, admin edits) lives in memory and is lost on reload. **Community posts are not saved across reloads.**
+
+---
+
+## 10. Service reference
+
+Short list of what each service exports. Read the doc comment above each function for the exact shape and error codes.
+
+- **`auth.service`**: `login`, `loginWithGoogle`, `signup`, `requestPasswordReset`, `checkResetToken`, `resetPassword`, `ROUTES`.
+- **`profile.service`**:
+  - Settings: `getProfile`, `saveAccount`, `changePassword`, `saveNotification`, `requestExport`, `deleteAccount`, `getAssessmentAnswers`, `rebuildPlans`.
+  - Public profile: `getPublicProfile`, `updateMyProfile({name, avatar, coverBg, bio, trainingSince})` (only passed fields change; `null` clears), `uploadAvatar`, `saveProfileDetails`.
+  - Helpers: `tenureOf('2026-03')` gives `{label: 'Started Mar 2026', duration: '9 months'}`; `COVER_PRESETS`, `DEFAULT_COVER`, `coverCssOf`, `isCoverValid`, `BIO_MAX`, `AVATAR_TYPES`, `AVATAR_MAX_BYTES`; mock-only `currentPublicProfile`, `followListsOf`, `setFollowEdge`, `onProfileChange`.
+- **`community.service`**: `getFeed({tab, cursor})`, `getMemberProfile(userId)`, `toggleFollowUser(targetUserId)`, `getMember`, `getPost`, `likePost`, `followAuthor`, `savePost`, `getSavedPosts`, `getStreak`, `addComment`, `uploadPhoto`, `createPost`, `updatePost`, `deletePost`, `reportPost`.
+- **`session.service`**: `getWorkoutSession`, `saveProgress`, `completeWorkout`, `shareWorkout` (a stub: it does not create a community post yet).
+- **`plan.service`**: `downloadPlanPdf`. **`admin.service`**: see section 8 (many list/get/add/update/delete/publish functions per area).
+- Others: `assessment`, `dashboard`, `nutrition`, `schedule`, `supplement`, `workout`.
+
+### Error codes you will meet
+
+`VALIDATION` (with `.fields`), `NOT_FOUND`, `EMAIL_TAKEN`, `INVALID`, `WRONG_PASSWORD`, `WEAK_PASSWORD`, `CANNOT_FOLLOW_SELF`, `INVALID_TYPE`, `TOO_LARGE`, `UPLOAD_FAILED`, `STORAGE_FULL`, `GOOGLE_CANCELLED`, `REQUEST_FAILED`, and for admin: `CANNOT_CHANGE_SELF`, `ALREADY_RESOLVED`, `NOT_RESTORABLE`.
+
+---
+
+## 11. CSS conventions
+
+- `main.css` imports all base, layout and component files; each page then adds its own file from `css/pages/`.
+- Class prefixes: `adm-` admin, `cm-` community, `pf-` profile settings (and the edit window), `ap-` athlete (public) profile, `lp-` landing, `auth-`/`auth__` auth pages, `dlg` dialogs, `ava` avatars.
+- The layout is `.app-shell` (sidebar column plus `<main class="main">`). The sidebar column is a CSS variable (`--side-w`): 240 px expanded, 72 px as a rail.
+- Check every change at **1440 px and 390 px**: no sideways scroll, no console errors.
+- Respect `prefers-reduced-motion`: every stylesheet that animates or transitions also has a `prefers-reduced-motion` rule. Keep doing that for new motion.
+
+---
+
+## 12. Testing and checks
+
+There is no automated test suite. Before handing work over:
+
+1. `node --check` every JS file you changed (copy to `.mjs` first).
+2. Run the import checker from the `Frontend` folder:
+   ```
+   node tools/check-imports.mjs js
+   ```
+   It lists every named import that points at an export that does not exist (the cause of "does not provide an export named …" in the browser console).
+3. Open the changed pages at 1440 px and 390 px. No horizontal scroll, no red console errors.
+4. Walk the flow on both a demo account and a freshly signed-up account.
+
+A script pattern that works for browser tests: run `python3 -m http.server` and Playwright in the same shell command.
+
+---
+
+## 13. Backend hand-off
+
+Each service function documents the endpoint it expects in a `// TODO: backend` comment. Highlights of what the new public-profile and community work expects:
+
+| Area | Expected endpoint |
+|---|---|
+| Google sign-in | `POST /auth/google {credential}` (verify the token on the server; the server decides the role) |
+| Account | `PATCH /me {name, email}` (confirm a changed email by link) |
+| Public profile | `PATCH /me/profile {name, avatar, coverBg, bio, trainingSince}`; `GET /me/public-profile` |
+| Profile photo | `POST /me/avatar` (multipart): check the real file type, resize, strip EXIF |
+| Member profile | `GET /community/authors/:authorId/profile?include=followers,following,posts` |
+| Follow | `POST /community/authors/:authorId/follow/toggle`, or prefer idempotent `PUT` / `DELETE …/follow` |
+| Feed | cursor paging; the page loads the next page automatically as the end of the list scrolls into view |
+| Counts | follower and following counts should come from `COUNT` queries, never stored numbers |
+
+Rules for the backend:
+
+- Show the **current** picture, name, bio and tenure on posts and comments by reading the profile, not by copying it into each post.
+- Moderate bios like posts. Allow only image links from your own storage for `coverBg`.
+- Supplement, nutrition and exercise text is reviewed content, never free AI output. Wording written for the mock still needs a human review before launch.
+- Admin supplement goal keys are `lean-bulk`, `cutting`, `conditioning`, `maintenance` (the backend must map them).
+
+---
+
+## 14. Decisions to remember
+
+- Project color tokens are used (`--red` is `#B62A2D`), not `#dc2626` / `#b91c1c`.
+- Session lengths everywhere: 20 / 35 / 45 / 60 min, default 60. "Short on time?" is one shared flow with 20 / 30 / 45 min.
+- Wednesday's session is 6:00 PM. Maximum 6 training days per week.
+- The goal "Lean bulking" (`lean-bulk`) exists in the profile but not in the setup assessment.
+- Workout early finish is immediate (`CONFIRM_EARLY_FINISH = false` in `workout-session.js`).
+- Legal pages are draft text with placeholders (operator name, governing law, retention) marked `TODO`.
+- The Starting workout screen uses three dots ("Starting workout...") as specified.
+
+---
+
+## 15. Known loose ends
+
+Nothing here blocks the app.
+
+**Bugs and gaps**
+
+- `index.html` (line about the `lp-hero__shade` image) points to `assets/images/landing%20page.png`, but the file is `assets/images/landingpage.png`. This 404s on every landing page load. Fix: change the path to `landingpage.png`, or remove that image if it is the same picture as the one above it.
+- Landing page: the zoom-proof gradient fix.
+- **Community posts are not persisted** across reloads (only reports, follows and profile details are).
+- `shareWorkout` in `session.service.js` returns `{ok: true}` and does not create a community post. The streak "Share to feed" flow should use the same `createPost` endpoint.
+- **Password change for accounts made on Sign up:** `changePassword` compares against the demo user's password, so a signed-up account cannot change its password in the mock.
+- The mock Google sign-in always uses `jordan.lee@gmail.com`; changing that account's email makes the next Google sign-in create a fresh account.
+- Rebuilding plans on the profile page does not change the Workout schedule page in mock mode.
+- Admin edits (users, exercises, entries, supplements) are lost on reload; only reports persist. There is no Delete button on admin exercises, entries or supplements (the service functions exist). Switching supplement rows discards unsaved edits without asking.
+- `MOCK.admin.supplements` and `MOCK.supplementGuide` are separate copies.
+- Cross-document page transitions are skipped by Chrome now and then; navigation still works.
+
+**Cleanup**
+
+- Unused: `js/components/modal.js`, `js/components/tabs.js`, the `.short-options` CSS.
+- Leftover files safe to delete: `js/pages/admin-overview.js`, `admin-users.js`, `admin-exercises.js`, `admin-nutrition-info.js`, `admin-supplements.js`, `admin-reported-posts.js`, and `pages/admin/nutrition-info.html` (the real page is `nutrition.html`).
+- `docs/SCREEN-MAP.md` still lists `pages/admin/nutrition-info.html`; it should say `nutrition.html`, and it has no row yet for `pages/app/profile.html`.
+- Empty placeholder files kept for later: `js/features/edit-availability.js`, `pdf-export.js`, `regenerate-plan.js`, `post-composer.js`, `js/components/tabs.js`.
+- The comments in `community.service.js` still mention "Show more posts" (the button is gone).
+
+---
+
+## 16. Troubleshooting
+
+| Symptom | Likely cause and fix |
+|---|---|
+| A page is blank, only a dark sidebar column or only the header shows | A script failed to load. Open the browser console (F12). "does not provide an export named X" means a service file is missing that function or is cut off: run `node tools/check-imports.mjs js`. "Unexpected end of input" means a cut-off file: `node --check` it. |
+| `Uncaught SyntaxError … does not provide an export named 'reportPost'` | `js/services/community.service.js` is incomplete. `reportPost` is its last function; restore the full file. |
+| Page works from Live Server but not by double-clicking | You opened it with `file://`. Use Live Server (`http://`). |
+| Changes do not show | Hard refresh (Ctrl+Shift+R). ES modules and CSS are cached by the browser. |
+| "Sidebar looks wrong after changing a file" | Make sure `css/layout/app-shell.css`, `js/components/sidebar.js` and `css/pages/admin.css` were all updated together. |
+| Logged out unexpectedly while testing | `kratos_session` was cleared. Log in again, or set the test session shown in section 3. |
+| A 404 for `landing%20page.png` | The loose end in section 15. |
+
+---
+
+*Last updated: 7 Dec 2026.*

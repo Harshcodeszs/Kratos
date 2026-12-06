@@ -51,15 +51,33 @@
 .auth__step[aria-current="step"] .auth__step-num{background:#000}
 
 /* form column */
-.auth__form{display:flex;align-items:center;justify-content:center;padding:24px 0}
+.auth__form{position:relative;display:flex;align-items:center;justify-content:center;padding:56px 0 24px;min-width:0}
+
+/* "Return to landing": top-left of the form column, level with the media panel's top edge. Out of the flow, so the card stays centred. */
+.auth__back{position:absolute;top:0;left:0;display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px 0 10px;
+  border:1px solid transparent;border-radius:var(--radius-pill);font-size:13px;font-weight:500;color:var(--muted);white-space:nowrap;
+  transition:color .15s,background .15s,border-color .15s}
+.auth__back svg{flex:none;transition:transform .15s}
+.auth__back:hover{color:#fff;background:rgba(255,255,255,.05);border-color:var(--border)}
+.auth__back:hover svg{transform:translateX(-3px)}
+.auth__back:focus-visible{outline:2px solid var(--coral);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.auth__back,.auth__back svg{transition:none}.auth__back:hover svg{transform:none}}
 .auth__card{width:100%;max-width:380px}
 
 @media (max-width:900px){
-  .auth{grid-template-columns:1fr;padding:16px;gap:16px}
-  .auth__panel{position:relative;top:auto;height:auto;min-height:220px;padding:24px 24px 28px}
+  .auth{grid-template-columns:1fr;align-content:start;padding:16px;gap:16px}
+  .auth__panel{position:relative;top:auto;height:auto;min-height:168px;padding:20px 24px 24px}
   .auth__sub,.auth__steps{display:none}
-  .auth__intro{margin-top:56px}
-  .auth__form{padding:8px 0 24px}
-  .auth__mark{margin-bottom:0}
-  .auth__panel--brand{min-height:260px}
+  .auth__intro{margin-top:32px}
+  /* stacked layout: the link sits in the flow, above the card, left-aligned */
+  .auth__form{flex-direction:column;justify-content:flex-start;padding:8px 0 16px}
+  .auth__back{position:static;align-self:flex-start;margin:0 0 8px -10px}
+  .auth__card{margin-inline:auto}
+  .auth__mark{margin-bottom:12px}
+  .auth__panel--brand{min-height:200px}
+  .auth__mark img{width:96px}
+}
+@media (max-width:380px){
+  .auth{padding:12px;gap:12px}
+  .auth__panel{padding:16px 20px 20px}
 }
