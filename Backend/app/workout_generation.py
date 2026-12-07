@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+from itertools import combinations
 from time import perf_counter
 from uuid import uuid4
 
@@ -193,6 +194,82 @@ def estimated_minutes(entries: list[dict]) -> int:
     return (8 * 60 + sum(exercise_seconds(entry) for entry in entries) + 59) // 60
 
 
+def optimize_duration(routine: dict, assessment: dict, catalog: list[dict]) -> dict:
+    """Optionally add bounded sets to validated days; never force a duration target."""
+    experience = assessment["experience_level"]
+    goal = assessment["fitness_goal"]
+    per_exercise, daily_limit = {
+        "beginner": (3, 14), "some": (3, 18), "experienced": (4, 22),
+    }[experience]
+    additions = {
+        "lean-bulk": {"beginner": 2, "some": 3, "experienced": 4},
+        "maintenance": {"beginner": 1, "some": 2, "experienced": 2},
+        "cutting": {"beginner": 1, "some": 2, "experienced": 2},
+        "conditioning": {"beginner": 0, "some": 0, "experienced": 0},
+    }[goal][experience]
+    limit = assessment["preferred_duration"]
+    lower = (4 * limit + 4) // 5
+    by_id = {row["exercise_id"]: row for row in catalog}
+    changed = []
+    for day in routine["days"]:
+        entries = day["exercises"]
+        total_sets = sum(entry["sets"] for entry in entries)
+        available = min(additions, daily_limit - total_sets)
+        if (available <= 0 or estimated_minutes(entries) >= lower
+                or total_sets > daily_limit):
+            changed.append(day)
+            continue
+        eligible = [index for index, entry in enumerate(entries)
+                    if entry["sets"] < per_exercise and entry["exercise_id"] in by_id]
+        targets = set(day["target_muscle_groups"])
+        load = {group: sum(entry["sets"] for entry in entries
+                           if group in by_id[entry["exercise_id"]]["muscle_groups"])
+                for group in targets}
+        base_seconds = 480 + sum(exercise_seconds(entry) for entry in entries)
+        choices = []
+        for size in range(1, min(available, len(eligible)) + 1):
+            for indices in combinations(eligible, size):
+                seconds = base_seconds + sum(
+                    exercise_seconds({**entries[index], "sets": entries[index]["sets"] + 1})
+                    - exercise_seconds(entries[index]) for index in indices
+                )
+                if (seconds + 59) // 60 < lower or seconds > limit * 60:
+                    continue
+                focus = sum(
+                    1 / (1 + load[group])
+                    for index in indices
+                    for group in targets & set(by_id[entries[index]["exercise_id"]]["muscle_groups"])
+                )
+                choices.append((size, -focus, seconds, indices))
+            if choices:
+                break
+        if not choices:
+            changed.append(day)
+            continue
+        indices = set(min(choices)[3])
+        changed.append({**day, "exercises": [
+            {**entry, "sets": entry["sets"] + (index in indices)}
+            for index, entry in enumerate(entries)
+        ]})
+    if all(before is after for before, after in zip(routine["days"], changed)):
+        return routine
+    candidate = {
+        "plan_name": routine["plan_name"],
+        "days": [{
+            "title": day["title"], "target_muscle_groups": day["target_muscle_groups"],
+            "exercises": [
+                {field: entry[field] for field in
+                 ("exercise_id", "sets", "repetitions", "rest_seconds")}
+                for entry in day["exercises"]
+            ],
+        } for day in changed],
+    }
+    try:
+        return validate_routine(candidate, assessment, catalog)
+    except UnsafeWorkout:
+        return routine
+
+
 def validate_routine(
     raw: dict, assessment: dict, catalog: list[dict], diagnostic_id: str | None = None,
 ) -> dict:
@@ -317,8 +394,11 @@ def generate(
                            "Estimate each day as 8 minutes for warm-up and cool-down, plus 45 seconds "
                            "per exercise transition, plus work per set (3 seconds per rep, doubled for "
                            "/ side, or the stated timed seconds), plus rest only between sets. "
-                           "Round up to whole minutes; treat preferred duration as the maximum time budget, "
-                           "not a required minimum. For conditioning cover cardio; otherwise cover "
+                           "Round up to whole minutes; aim for 80-100% of the preferred duration "
+                           "for each day's estimate, while treating preferred duration as the "
+                           "maximum time budget, not a required minimum. Prioritize exercise safety, "
+                           "suitability, and appropriate volume over filling the time budget; "
+                           "a shorter safe routine is acceptable. For conditioning cover cardio; otherwise cover "
                            "chest, back, and legs across the routine. "
                            "No dates, medical advice or invented exercises."
         )},
@@ -414,4 +494,4 @@ def generate(
             continue
         logger.info("Workout diagnostic attempt=%s request=%d stage=validated status=%s",
                     attempt, request_number, response.status_code)
-        return result
+        return optimize_duration(result, assessment, catalog)

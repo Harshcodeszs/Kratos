@@ -143,7 +143,7 @@ def test_success_logs_one_attempt_id_and_no_sensitive_content(caplog):
     assert_safe_log(caplog, "stage=groq_http", "status=200", "stage=validated", "attempt=")
 
 
-def test_groq_request_states_existing_bounds_and_allows_completion():
+def test_groq_request_prefers_eighty_to_hundred_percent_without_relaxing_safety():
     def inspect(request):
         payload = json.loads(request.content)
         assert payload["model"] == "openai/gpt-oss-20b"
@@ -180,14 +180,70 @@ def test_groq_request_states_existing_bounds_and_allows_completion():
         ):
             assert constraint in prompt
         assert "focus" in prompt
-        assert "at least half" not in prompt
         assert "maximum time budget" in prompt
+        assert "80-100%" in prompt
+        assert "not a required minimum" in prompt
+        assert "safety" in prompt
         assert "Each item in days must be an object" in prompt
         assert "Each item in exercises must be an object" in prompt
         return groq(json.dumps(ROUTINE))
 
     with httpx.Client(transport=httpx.MockTransport(inspect)) as client:
         assert generate(ASSESSMENT, CATALOG, SECRET, client)["days"][0]["target_minutes"] == 30
+
+
+@pytest.mark.parametrize(("duration", "count", "rest", "estimate"), [
+    (30, 3, 60, 26),
+    (45, 6, 60, 43),
+    (60, 8, 75, 60),
+    (75, 10, 75, 73),
+])
+def test_generation_accepts_safe_preferred_duration_routines(duration, count, rest, estimate):
+    # 8m warm-up/cool-down + count * (45s transition + 4*10*3s work + 3*rest).
+    catalog = [
+        {"exercise_id": f"exercise-{i}", "exercise_name": f"Movement {i}",
+         "required_equipment": [], "muscle_groups": [["chest", "back", "legs"][i % 3]],
+         "movement_flags": [], "difficulty_level": "beginner"}
+        for i in range(10)
+    ]
+    routine = {"plan_name": "Full body workout", "days": [{
+        "title": "Full body", "target_muscle_groups": ["chest", "back", "legs"],
+        "exercises": [
+            {"exercise_id": f"exercise-{i}", "sets": 4, "repetitions": "10",
+             "rest_seconds": rest}
+            for i in range(count)
+        ],
+    }]}
+    requests = []
+
+    def respond(request):
+        requests.append(json.loads(request.content))
+        return groq(json.dumps(routine))
+
+    assessment = {**ASSESSMENT, "preferred_duration": duration}
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        day = generate(assessment, catalog, SECRET, client)["days"][0]
+
+    assert len(requests) == 1
+    assert json.loads(requests[0]["messages"][1]["content"])["duration"] == duration
+    assert day["target_minutes"] == duration
+    assert day["estimated_minutes"] == estimate
+    assert duration * 0.8 <= estimate <= duration
+
+
+def test_generation_keeps_safe_short_routine_without_retrying_to_fill_time():
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return groq(json.dumps(ROUTINE))
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        day = generate({**ASSESSMENT, "preferred_duration": 75}, CATALOG, SECRET, client)["days"][0]
+
+    assert len(requests) == 1
+    assert day["target_minutes"] == 75
+    assert day["estimated_minutes"] == 25
 
 
 @pytest.mark.parametrize("bad_day", ["Full body", ["Full body"], 123])
