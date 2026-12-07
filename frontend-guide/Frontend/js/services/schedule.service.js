@@ -76,16 +76,49 @@ function realSchedule(data) {
     const iso = `${current.getFullYear()}-${String(current.getMonth() + 1).padStart(2, '0')}-${String(current.getDate()).padStart(2, '0')}`;
     const row = occurrences.get(iso);
     const routine = source.get(row?.routine_day_id);
-    return {key, name: NAMES[key], date: current.getDate(), iso, short: routine?.title ?? null,
+    return {key, name: NAMES[key], date: current.getDate(), iso,
+      scheduleId: row?.schedule_id ?? null, routineDayId: row?.routine_day_id ?? null,
+      short: routine?.title ?? null,
       title: routine?.title ?? null, minutes: row?.workout_duration ?? null,
       done: row?.status === 'completed', today: iso === data.today,
-      unscheduled: !row, status: row?.status, shortened: null};
+      unscheduled: !row, status: row?.status,
+      shortened: row?.shortened_from_id ? {originalId: row.shortened_from_id} : null};
   });
   const next = days.find((d) => d.iso >= data.today && d.short && d.status === 'planned');
   const when = next && new Date(Number(next.iso.slice(0, 4)), Number(next.iso.slice(5, 7)) - 1, Number(next.iso.slice(8)));
   return {...data, days, weekLabel: `${monday.getDate()}–${new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6).getDate()} ${monday.toLocaleString('en', {month: 'short'})}`,
-    nextUp: next ? {title: next.title, whenLabel: when.toLocaleDateString('en', {weekday: 'long', month: 'short', day: 'numeric'}),
+    nextUp: next ? {title: next.title, dayKey: next.key, scheduleId: next.scheduleId,
+      shortened: Boolean(next.shortened),
+      whenLabel: when.toLocaleDateString('en', {weekday: 'long', month: 'short', day: 'numeric'}),
       minutes: next.minutes} : null};
+}
+
+export const getScheduledOccurrence = ({scheduleId}) => api(`/schedule/occurrences/${encodeURIComponent(scheduleId)}`);
+export const workoutPlanOccurrenceLink = (scheduleId) =>
+  `workout-plan.html?occurrence=${encodeURIComponent(scheduleId)}`;
+export function shortenedVariants(schedule, routineDayId) {
+  return (schedule?.occurrences ?? [])
+    .filter((row) => row.routine_day_id === routineDayId && row.status === 'planned'
+      && row.shortened_from_id)
+    .map((row) => ({scheduleId: row.schedule_id, date: row.scheduled_date}))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.scheduleId.localeCompare(b.scheduleId));
+}
+export const previewShortening = ({scheduleId, minutes}) => api(
+  `/schedule/occurrences/${encodeURIComponent(scheduleId)}/shorten-preview`,
+  {method: 'POST', body: JSON.stringify({minutes})},
+);
+export async function confirmShortening({scheduleId, minutes, revision}) {
+  await api(`/schedule/occurrences/${encodeURIComponent(scheduleId)}/shortened`,
+    {method: 'PUT', body: JSON.stringify({minutes, revision})});
+  return {schedule: await getSchedule()};
+}
+export const previewRestore = ({scheduleId}) => api(
+  `/schedule/occurrences/${encodeURIComponent(scheduleId)}/restore-preview`, {method: 'POST'},
+);
+export async function confirmRestore({scheduleId, revision}) {
+  await api(`/schedule/occurrences/${encodeURIComponent(scheduleId)}/restore`,
+    {method: 'POST', body: JSON.stringify({revision})});
+  return {schedule: await getSchedule()};
 }
 
 /**
@@ -109,7 +142,14 @@ export async function getSchedule() {
     }
     return clone(server);
   }
-  const data = await api('/schedule');
+  let data;
+  try {
+    data = await api('/schedule');
+  } catch (error) {
+    if (error.status !== 409 || error.code !== 'SCHEDULE_HORIZON_INCOMPLETE') throw error;
+    await api('/schedule/initialize', {method: 'POST'});
+    data = await api('/schedule');
+  }
   realRoutine = data.routine;
   return realSchedule(data);
 }

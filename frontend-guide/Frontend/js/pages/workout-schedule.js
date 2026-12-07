@@ -6,9 +6,11 @@ import {mountSidebar} from '../components/sidebar.js';
 import {toast} from '../components/toast.js';
 import {openDialog} from '../components/dialog.js';
 import {initToggles} from '../components/toggle.js';
-import {openShortenDialog} from '../features/shorten-workout.js';
+import {openShortenDialog, realShorteningChoices, realShorteningSummary, realRestoreSummary} from '../features/shorten-workout.js';
 import {getWorkoutPlan} from '../services/workout.service.js';
-import {getSchedule, previewWeek, updateAvailability, saveReminder, shortenDay, restoreDay, markDone} from '../services/schedule.service.js';
+import {getSchedule, previewWeek, updateAvailability, saveReminder, shortenDay, restoreDay, markDone,
+  previewShortening, confirmShortening, previewRestore, confirmRestore,
+  workoutPlanOccurrenceLink} from '../services/schedule.service.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
 
@@ -58,8 +60,13 @@ function nextCard(s) {
     <h2 class="sch-next__label" id="next-label">Next up</h2>
     <p class="sch-next__title">${esc(n.title)}</p>
     <p class="sch-next__line">${esc(n.whenLabel)}</p>
-    <p class="sch-next__line">${Number(n.minutes)} minutes</p>
-    <p class="sch-next__note">Shortening and workout completion are not available yet.</p>`;
+    <p class="sch-next__line">${n.shortened ? 'Shortened · ' : ''}${Number(n.minutes)}-minute session</p>
+    <p class="sch-next__note">Workout completion is not available yet.</p>
+    <div class="sch-next__actions">
+      <a class="btn btn--white" href="${esc(workoutPlanOccurrenceLink(n.scheduleId))}">View workout</a>
+      <button class="btn btn--outline-light" type="button" id="${n.shortened ? 'restore-btn' : 'shorten-btn'}">
+        ${n.shortened ? 'Restore original' : 'Shorten workout'}</button>
+    </div>`;
   return `
     <h2 class="sch-next__label" id="next-label" tabindex="-1">Next up</h2>
     <p class="sch-next__title">${esc(n.title)}</p>
@@ -247,6 +254,106 @@ function openEdit(trigger) {
 }
 
 // ---- Shorten one day (07c) ----
+async function openRealShorten(trigger) {
+  const n = schedule.nextUp;
+  if (!n?.scheduleId) return;
+  const choices = realShorteningChoices(n.minutes);
+  const dlg = openDialog({trigger});
+  if (!choices.length) {
+    dlg.set('<h2 class="dlg__title" id="dlg-title">Already a short one</h2><p>No shorter time budget is available.</p><button class="btn" type="button" data-close>Close</button>');
+    return;
+  }
+  dlg.set(`
+    <h2 class="dlg__title" id="dlg-title">Short on time?</h2>
+    <p class="dlg__sub">Choose a time budget for this dated workout. Your original routine stays unchanged.</p>
+    <div class="dlg-times" role="radiogroup" aria-labelledby="dlg-title">${choices.map((m, i) => `
+      <label class="dlg-time"><input type="radio" name="mins" value="${m}" ${i === 0 ? 'checked' : ''}><span>${m} min</span></label>`).join('')}</div>
+    <p class="av-error" id="short-error" role="alert" hidden></p>
+    <div class="dlg__actions"><button class="btn" type="button" data-close>Cancel</button>
+      <button class="btn btn--primary" type="button" id="short-preview">Preview changes</button></div>`);
+  dlg.el.querySelector('#short-preview').addEventListener('click', async (event) => {
+    const minutes = Number(dlg.el.querySelector('input[name="mins"]:checked').value);
+    event.currentTarget.disabled = true;
+    try {
+      const preview = await previewShortening({scheduleId: n.scheduleId, minutes});
+      if (dlg.closed) return;
+      const canSave = preview.outcome === 'ready';
+      dlg.set(`<h2 class="dlg__title" id="dlg-title">Review this workout</h2>
+        ${realShorteningSummary(preview)}
+        <p class="av-error" id="short-error" role="alert" hidden></p>
+        <div class="dlg__actions"><button class="btn" type="button" data-close>Close</button>
+          ${canSave ? '<button class="btn btn--primary" type="button" id="short-confirm">Use shortened workout</button>' : ''}</div>`);
+      if (canSave) dlg.el.querySelector('#short-confirm').addEventListener('click', async (e) => {
+        e.currentTarget.disabled = true;
+        dlg.lock(true);
+        try {
+          schedule = (await confirmShortening({
+            scheduleId: n.scheduleId, minutes, revision: preview.revision,
+          })).schedule;
+          dlg.lock(false);
+          dlg.close();
+          render();
+          focusNext();
+          toast('This workout was shortened. Your other workouts are unchanged.');
+        } catch (error) {
+          dlg.lock(false);
+          if (error.status !== 409) e.currentTarget.disabled = false;
+          dlg.el.querySelector('#short-error').textContent = error.status === 409
+            ? 'Your schedule changed. Reload and preview again.'
+            : 'We couldn’t save this workout. Try again.';
+          dlg.el.querySelector('#short-error').hidden = false;
+        }
+      });
+    } catch (error) {
+      if (dlg.closed) return;
+      event.currentTarget.disabled = error.status === 409;
+      dlg.el.querySelector('#short-error').textContent = error.status === 409
+        ? 'Your schedule changed. Reload and preview again.'
+        : 'Preview unavailable. Try again.';
+      dlg.el.querySelector('#short-error').hidden = false;
+    }
+  });
+}
+
+async function openRealRestore(trigger) {
+  const n = schedule.nextUp;
+  if (!n?.scheduleId) return;
+  const dlg = openDialog({trigger});
+  dlg.set('<h2 class="dlg__title" id="dlg-title">Checking original workout…</h2>');
+  try {
+    const preview = await previewRestore({scheduleId: n.scheduleId});
+    if (dlg.closed) return;
+    dlg.set(`<h2 class="dlg__title" id="dlg-title">Restore original workout?</h2>
+      ${realRestoreSummary(preview)}
+      <p class="av-error" id="restore-error" role="alert" hidden></p>
+      <div class="dlg__actions"><button class="btn" type="button" data-close>Cancel</button>
+        <button class="btn btn--primary" type="button" id="restore-confirm">Restore original</button></div>`);
+    dlg.el.querySelector('#restore-confirm').addEventListener('click', async (e) => {
+      e.currentTarget.disabled = true;
+      dlg.lock(true);
+      try {
+        schedule = (await confirmRestore({
+          scheduleId: n.scheduleId, revision: preview.revision,
+        })).schedule;
+        dlg.lock(false);
+        dlg.close();
+        render();
+        focusNext();
+        toast('Original workout restored.');
+      } catch (error) {
+        dlg.lock(false);
+        if (error.status !== 409) e.currentTarget.disabled = false;
+        dlg.el.querySelector('#restore-error').textContent = error.status === 409
+          ? 'Your schedule changed. Reload and preview again.' : 'Restore failed. Try again.';
+        dlg.el.querySelector('#restore-error').hidden = false;
+      }
+    });
+  } catch {
+    if (dlg.closed) return;
+    dlg.set('<h2 class="dlg__title" id="dlg-title">Original unavailable</h2><p role="alert">Reload and try again.</p><button class="btn" type="button" data-close>Close</button>');
+  }
+}
+
 async function openShorten(trigger) {
   const n = schedule.nextUp;
   const d = n && schedule.days.find((x) => x.key === n.dayKey);
@@ -323,9 +430,13 @@ function openDone(trigger) {
 }
 
 $('#sch-next').addEventListener('click', (e) => {
-  if (!USE_MOCK) return;
   const b = e.target.closest('button');
   if (!b || !schedule) return;
+  if (!USE_MOCK) {
+    if (b.id === 'shorten-btn') openRealShorten(b);
+    else if (b.id === 'restore-btn') openRealRestore(b);
+    return;
+  }
   if (b.id === 'shorten-btn') openShorten(b);
   else if (b.id === 'restore-btn') backToOriginal(b);
   else if (b.id === 'done-btn') openDone(b);

@@ -22,6 +22,28 @@ function workingHtml(title, sub, steps) {
 
 const DEFAULT_NOTE = 'Only this day changes. The rest of your week stays the same.';
 
+export const realShorteningChoices = (limit) => [30, 45, 60].filter((minutes) => minutes < limit);
+
+export function realShorteningSummary(preview) {
+  if (preview.outcome === 'already_fits') {
+    return `<p>This workout already fits: about ${Number(preview.originalEstimatedMinutes)} minutes.</p>`;
+  }
+  if (preview.outcome === 'cannot_safely_fit') {
+    return '<p>This workout cannot safely fit that time while keeping its target muscles.</p>';
+  }
+  return `<p>About ${Number(preview.originalEstimatedMinutes)} → about ${Number(preview.estimatedMinutes)} minutes</p>
+    <p>Keep your warm-up and cool-down. Only this dated workout changes.</p>
+    <ul>${preview.proposed.map((row) => `<li>${esc(row.name ?? row.exercise_id)}:
+      ${Number(row.sets)} sets × ${esc(row.repetitions)}, ${Number(row.rest_seconds)} sec rest</li>`).join('')}</ul>
+    ${preview.skipped.length ? `<p>Skipped: ${preview.skipped.map(esc).join(', ')}</p>` : ''}`;
+}
+
+export function realRestoreSummary(preview) {
+  return `<p>About ${Number(preview.currentEstimatedMinutes)} → about ${Number(preview.originalEstimatedMinutes)} minutes.</p>
+    <p>${Number(preview.proposed.length)} original exercises. The shortened version stays in history.</p>
+    <ul>${preview.proposed.map((row) => `<li>${esc(row.name)}: ${Number(row.sets)} sets × ${esc(row.repetitions)}, ${Number(row.rest_seconds)} sec rest</li>`).join('')}</ul>`;
+}
+
 export function openShortenDialog({trigger, day, onShortened, note = DEFAULT_NOTE}) {
   const dlg = openDialog({trigger});
   const options = [30, 45, 60].filter((m) => m < day.minutes);

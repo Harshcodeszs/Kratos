@@ -21,8 +21,11 @@ def setup():
     state = {"calls": [], "plan": {"workout_plan_id": PLAN, "assessment_id": ASSESSMENT},
              "assessment": {"assessment_id": ASSESSMENT, "user_id": USER,
                             "available_days": ["mon", "wed", "fri"], "preferred_duration": 45},
-             "preferences": [], "occurrences": [], "days": [
-                 {"routine_day_id": value, "workout_plan_id": PLAN, "day_order": n}
+             "preferences": [], "occurrences": [], "snapshots": [], "catalog": [],
+             "original": [], "days": [
+                 {"routine_day_id": value, "workout_plan_id": PLAN, "day_order": n,
+                  "target_muscle_groups": ["chest"], "title": "Push",
+                  "target_minutes": 75}
                  for n, value in enumerate(ROUTINE, 1)
              ]}
     class Rest:
@@ -33,22 +36,36 @@ def setup():
             if table == "workout_plan":
                 return [state["plan"]] if state["plan"] else []
             if table == "routine_day":
+                if "title" in params["select"]:
+                    assert "target_muscle_groups" in params["select"]
                 return state["days"]
             if table == "schedule_preference":
                 return state["preferences"]
             if table == "workout_schedule":
                 return state["occurrences"]
+            if table == "plan_exercise":
+                return state["snapshots"]
+            if table == "routine_exercise":
+                return state["original"]
+            if table == "exercise":
+                return state["catalog"]
             raise AssertionError(table)
     class Trusted:
         def today(self, user_id):
             state["calls"].append(("today", user_id))
-            return "2026-12-03"
+            return state.get("today", "2026-12-03")
         def initialize(self, payload):
             state["calls"].append(("initialize", payload))
             return {"workout_plan_id": PLAN}
         def adjust(self, payload):
             state["calls"].append(("adjust", payload))
             return {"workout_plan_id": PLAN, "revision": 2, "changed": True}
+        def shorten(self, payload):
+            state["calls"].append(("shorten", payload))
+            return {"schedule_id": str(uuid4()), "revision": payload["p_expected_revision"] + 1}
+        def restore(self, payload):
+            state["calls"].append(("restore", payload))
+            return {"schedule_id": str(uuid4()), "revision": payload["p_expected_revision"] + 1}
     app.dependency_overrides[profile.current_profile] = lambda: ("user-token", USER, {"timezone": "UTC"})
     app.dependency_overrides[profile.get_rest] = lambda: Rest()
     app.dependency_overrides[schedule.get_trusted_schedule] = lambda: Trusted()
@@ -76,6 +93,72 @@ def test_initialize_plans_remaining_week_then_next_week_without_ai(setup):
         ("2026-12-11", ROUTINE[2]), ("2026-12-12", None),
         ("2026-12-13", None),
     ]
+
+
+def test_missing_horizon_has_recoverable_code_but_duplicate_dates_do_not(setup):
+    client, state = setup
+    state["preferences"] = [{"workout_plan_id": PLAN, "available_days": ["mon", "wed", "fri"],
+                             "session_minutes": 45, "revision": 1}]
+    state["occurrences"] = [
+        {"schedule_id": str(uuid4()), "scheduled_date": f"2026-12-{n:02d}",
+         "routine_day_id": None, "status": "planned", "workout_duration": None}
+        for n in range(3, 7)]
+    missing = client.get("/api/schedule")
+    assert missing.status_code == 409
+    assert missing.json()["detail"]["code"] == "SCHEDULE_HORIZON_INCOMPLETE"
+    assert not any(name == "initialize" for name, _ in state["calls"])
+    state["occurrences"].append({**state["occurrences"][-1], "schedule_id": str(uuid4())})
+    duplicate = client.get("/api/schedule")
+    assert duplicate.status_code == 409
+    assert duplicate.json().get("detail") != {
+        "code": "SCHEDULE_HORIZON_INCOMPLETE",
+        "message": "Schedule has missing dates; initialize to extend the horizon",
+    }
+    state["occurrences"] = [
+        {"schedule_id": str(uuid4()), "scheduled_date": f"2026-12-{n:02d}",
+         "routine_day_id": None, "status": "planned", "workout_duration": None}
+        for n in range(3, 13)]
+    partial = client.get("/api/schedule")
+    assert partial.status_code == 409
+    assert partial.json().get("detail") == "Schedule has missing or duplicate dates; review required"
+
+
+def test_rollover_or_forward_timezone_week_uses_new_trusted_local_day(setup):
+    client, state = setup
+    state["preferences"] = [{"workout_plan_id": PLAN, "available_days": ["mon", "wed", "fri"],
+                             "session_minutes": 45, "revision": 1}]
+    state["today"] = "2026-12-14"  # last read was Dec 13 in an earlier local week
+    state["occurrences"] = [
+        {"schedule_id": str(uuid4()), "scheduled_date": f"2026-12-{n:02d}",
+         "routine_day_id": None, "status": "planned", "workout_duration": None}
+        for n in range(14, 21)]
+    missing = client.get("/api/schedule")
+    assert missing.status_code == 409
+    assert missing.json()["detail"]["code"] == "SCHEDULE_HORIZON_INCOMPLETE"
+    assert client.post("/api/schedule/initialize").status_code == 200
+    payload = next(value for name, value in state["calls"] if name == "initialize")
+    assert payload["p_today"] == "2026-12-14"
+    assert [row["scheduled_date"] for row in payload["p_days"]] == [
+        f"2026-12-{n:02d}" for n in range(14, 28)]
+    assert [row["scheduled_date"] for row in state["occurrences"]] == [
+        f"2026-12-{n:02d}" for n in range(14, 21)]
+
+
+def test_backward_timezone_crossing_week_only_requests_absent_current_week(setup):
+    client, state = setup
+    state["today"] = "2026-12-06"  # e.g. Sunday after a prior UTC Monday read
+    state["preferences"] = [{"workout_plan_id": PLAN, "available_days": ["mon", "wed", "fri"],
+                             "session_minutes": 45, "revision": 1}]
+    state["occurrences"] = [
+        {"schedule_id": str(uuid4()), "scheduled_date": f"2026-12-{n:02d}",
+         "routine_day_id": None, "status": "planned", "workout_duration": None}
+        for n in range(7, 14)]
+    assert client.get("/api/schedule").json()["detail"]["code"] == "SCHEDULE_HORIZON_INCOMPLETE"
+    assert client.post("/api/schedule/initialize").status_code == 200
+    payload = next(value for name, value in state["calls"] if name == "initialize")
+    assert payload["p_today"] == "2026-12-06"
+    assert [row["scheduled_date"] for row in payload["p_days"]] == [
+        f"2026-12-{n:02d}" for n in range(6, 14)]
 
 
 def test_initialize_requires_owned_assessment_and_plan(setup):
@@ -232,6 +315,86 @@ def test_preview_fallback_counts_next_week_without_counting_retained_current_wee
     assert result.json()["changedDates"] == [
         "2026-12-08", "2026-12-09", "2026-12-11",
     ]
+
+
+def _shortening_fixture(state):
+    schedule_id = str(uuid4())
+    state["preferences"] = [{"workout_plan_id": PLAN, "revision": 1,
+                             "available_days": ["mon", "wed", "fri"], "session_minutes": 75}]
+    state["occurrences"] = [
+        {"schedule_id": schedule_id if n == 4 else str(uuid4()),
+         "scheduled_date": f"2026-12-{n:02d}", "routine_day_id": ROUTINE[0] if n == 4 else None,
+         "status": "planned", "workout_duration": 75 if n == 4 else None,
+         "shortened_from_id": None, "shortened_at": None}
+        for n in range(3, 14)
+    ]
+    state["snapshots"] = [
+        {"schedule_id": schedule_id, "exercise_id": str(uuid4()), "exercise_order": n,
+         "sets": 4, "repetitions": "20", "rest_seconds": 120}
+        for n in range(1, 4)
+    ]
+    state["catalog"] = [
+        {"exercise_id": row["exercise_id"], "muscle_groups": ["chest"],
+         "exercise_name": f"Press {n}"}
+        for n, row in enumerate(state["snapshots"], 1)
+    ]
+    state["original"] = [
+        {**{key: row[key] for key in ("exercise_id", "exercise_order", "sets",
+                                     "repetitions", "rest_seconds")},
+         "routine_day_id": ROUTINE[0]} for row in state["snapshots"]
+    ]
+    return schedule_id
+
+
+def test_shortening_preview_is_read_only_and_confirmation_uses_snapshot_revision(setup):
+    client, state = setup
+    schedule_id = _shortening_fixture(state)
+    url = f"/api/schedule/occurrences/{schedule_id}"
+    preview = client.post(f"{url}/shorten-preview", json={"minutes": 30})
+    assert preview.status_code == 200
+    assert preview.json()["outcome"] == "ready"
+    assert preview.json()["revision"] == 1
+    assert not any(name == "shorten" for name, _ in state["calls"])
+    saved = client.put(f"{url}/shortened", json={"minutes": 30, "revision": 1})
+    assert saved.status_code == 200
+    payload = [data for name, data in state["calls"] if name == "shorten"][0]
+    assert payload["p_schedule_id"] == schedule_id
+    assert payload["p_expected_revision"] == 1
+    assert payload["p_source"] == state["snapshots"]
+    assert len(payload["p_proposed"]) == 3
+    assert saved.json()["revision"] == 2
+
+
+def test_shortening_rejects_stale_or_protected_occurrence_without_write(setup):
+    client, state = setup
+    schedule_id = _shortening_fixture(state)
+    url = f"/api/schedule/occurrences/{schedule_id}"
+    assert client.put(f"{url}/shortened", json={"minutes": 30, "revision": 2}).status_code == 409
+    state["occurrences"][1]["status"] = "completed"
+    assert client.post(f"{url}/shorten-preview", json={"minutes": 30}).status_code == 409
+    assert not any(name == "shorten" for name, _ in state["calls"])
+
+
+def test_restore_preview_and_confirm_use_original_routine_without_deleting_history(setup):
+    client, state = setup
+    schedule_id = _shortening_fixture(state)
+    state["occurrences"][1]["shortened_from_id"] = str(uuid4())
+    state["occurrences"][1]["shortened_at"] = "2026-12-03T12:00:00Z"
+    url = f"/api/schedule/occurrences/{schedule_id}"
+    preview = client.post(f"{url}/restore-preview")
+    assert preview.status_code == 200
+    assert preview.json()["outcome"] == "ready"
+    assert len(preview.json()["proposed"]) == 3
+    assert preview.json()["originalEstimatedMinutes"] == 41
+    assert preview.json()["currentEstimatedMinutes"] == 41
+    assert preview.json()["proposed"][0]["name"] == "Press 1"
+    assert preview.json()["current"][0]["name"] == "Press 1"
+    result = client.post(f"{url}/restore", json={"revision": 1})
+    assert result.status_code == 200
+    payload = [data for name, data in state["calls"] if name == "restore"][0]
+    assert payload["p_schedule_id"] == schedule_id
+    assert payload["p_source"] == state["snapshots"]
+    assert len(payload["p_original"]) == 3
 
 
 def test_confirm_checks_revision_and_sends_snapshot_to_atomic_rpc(setup):

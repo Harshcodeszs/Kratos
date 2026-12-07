@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from datetime import date, timedelta
+from uuid import UUID
 import logging
 import re
 
@@ -11,15 +12,18 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from .assessment import owned_rows, upstream_error
 from .profile import current_profile, get_rest, get_settings
 from .scheduling_rules import initial_schedule, adjustment
+from .shortening_rules import CannotShorten, preview_shortening
 from .supabase_client import SupabaseREST, TrustedSchedule
+from .workout_generation import UnsafeWorkout, estimated_minutes
 
 router = APIRouter(prefix="/api")
 logger = logging.getLogger(__name__)
 _OPERATIONS = frozenset({
     "fitness_assessment", "workout_plan", "routine_day",
-    "schedule_preference", "workout_schedule",
+    "schedule_preference", "workout_schedule", "plan_exercise", "routine_exercise", "exercise",
     "rpc/schedule_local_today", "rpc/initialize_workout_schedule",
-    "rpc/adjust_workout_schedule",
+    "rpc/adjust_workout_schedule", "rpc/shorten_workout_occurrence",
+    "rpc/restore_workout_occurrence",
 })
 _SAFE_CODE = re.compile(r"(?:PGRST[0-9]{3}|[A-Z0-9]{5})\Z")
 
@@ -48,7 +52,7 @@ def schedule_context(token, user_id, rest, trusted):
         raise HTTPException(403, detail="Workout plan access denied")
     plan_id = plans[0]["workout_plan_id"]
     days = rest.get("routine_day", token, {
-        "select": "routine_day_id,workout_plan_id,day_order,title,target_minutes",
+        "select": "routine_day_id,workout_plan_id,day_order,title,target_minutes,target_muscle_groups",
         "workout_plan_id": f"eq.{plan_id}", "order": "day_order.asc",
     })
     if not days or any(day.get("workout_plan_id") != plan_id for day in days):
@@ -62,7 +66,7 @@ def schedule_context(token, user_id, rest, trusted):
     today = date.fromisoformat(trusted.today(user_id))
     monday = today - timedelta(days=today.weekday())
     rows = rest.get("workout_schedule", token, {
-        "select": "schedule_id,scheduled_date,routine_day_id,status,workout_duration",
+        "select": "schedule_id,scheduled_date,routine_day_id,status,workout_duration,shortened_from_id,shortened_at",
         "workout_plan_id": f"eq.{plan_id}", "status": "neq.cancelled",
         "scheduled_date": f"gte.{today.isoformat()}",
         "order": "scheduled_date.asc",
@@ -71,7 +75,17 @@ def schedule_context(token, user_id, rest, trusted):
     rows = [row for row in rows if row["scheduled_date"] <= end.isoformat()]
     expected = [(today + timedelta(days=i)).isoformat()
                 for i in range((end - today).days + 1)]
-    if [r["scheduled_date"] for r in rows] != expected:
+    actual = [r["scheduled_date"] for r in rows]
+    if actual != expected:
+        current = [value for value in expected if value < (monday + timedelta(days=7)).isoformat()]
+        following = expected[len(current):]
+        if len(actual) == len(set(actual)) and (
+            actual in ([], current, following)
+        ) and actual != expected:
+            raise HTTPException(409, detail={
+                "code": "SCHEDULE_HORIZON_INCOMPLETE",
+                "message": "Schedule has missing dates; initialize to extend the horizon",
+            })
         raise HTTPException(409, detail="Schedule has missing or duplicate dates; review required")
     return plan_id, sorted(days, key=lambda d: d["day_order"]), prefs[0], today, rows
 
@@ -163,7 +177,10 @@ def confirm_schedule(body: dict = Body(...), account: tuple[str, str, dict] = De
         result = proposed(body, routine, pref, today, rows)
         saved = trusted.adjust({
             "p_user_id": user_id, "p_plan_id": plan, "p_today": today.isoformat(),
-            "p_expected_revision": revision, "p_existing": rows,
+            "p_expected_revision": revision, "p_existing": [
+                {key: item[key] for key in ("schedule_id", "scheduled_date",
+                                            "routine_day_id", "status", "workout_duration")}
+                for item in rows],
             "p_days": body["days"], "p_minutes": body["sessionMinutes"],
             "p_proposed": result["days"], "p_fallback": result["fallback"],
         })
@@ -228,5 +245,181 @@ def initialize_schedule(
         if exc.response.status_code == 403:
             raise HTTPException(403, detail="Schedule access denied") from None
         raise HTTPException(503, detail="Schedule service unavailable") from None
+    except httpx.HTTPError as exc:
+        raise upstream_error(exc) from None
+
+
+def shortening_context(schedule_id: UUID, account, rest, trusted):
+    token, user_id, _ = account
+    plan, routine, pref, today, rows = schedule_context(token, user_id, rest, trusted)
+    row = next((entry for entry in rows if entry["schedule_id"] == str(schedule_id)), None)
+    if row is None:
+        raise HTTPException(404, detail="Scheduled workout not found")
+    if row["routine_day_id"] is None or row["status"] != "planned":
+        raise HTTPException(409, detail="Workout is not available for shortening")
+    day = next((item for item in routine if item["routine_day_id"] == row["routine_day_id"]), None)
+    if not day:
+        raise HTTPException(409, detail="Original workout unavailable")
+    snapshots = rest.get("plan_exercise", token, {
+        "select": "schedule_id,exercise_id,exercise_order,sets,repetitions,rest_seconds",
+        "schedule_id": f"eq.{schedule_id}", "order": "exercise_order.asc",
+    })
+    if not snapshots or any(item["schedule_id"] != str(schedule_id) for item in snapshots):
+        raise HTTPException(409, detail="Exercise snapshot unavailable")
+    catalog = rest.get("exercise", token, {
+        "select": "exercise_id,exercise_name,muscle_groups",
+        "exercise_id": f"in.({','.join(item['exercise_id'] for item in snapshots)})",
+    })
+    lookup = {item["exercise_id"]: item for item in catalog}
+    if len(lookup) != len(snapshots):
+        raise HTTPException(409, detail="Exercise catalog unavailable")
+    entries = [{**item, "muscle_groups": lookup[item["exercise_id"]]["muscle_groups"],
+                "name": lookup[item["exercise_id"]]["exercise_name"]} for item in snapshots]
+    return plan, day, pref, today, row, snapshots, entries
+
+
+def original_snapshot(day, account, rest):
+    token, _, _ = account
+    rows = rest.get("routine_exercise", token, {
+        "select": "routine_day_id,exercise_id,exercise_order,sets,repetitions,rest_seconds",
+        "routine_day_id": f"eq.{day['routine_day_id']}", "order": "exercise_order.asc",
+    })
+    if not rows or any(item["routine_day_id"] != day["routine_day_id"] for item in rows):
+        raise HTTPException(409, detail="Original workout unavailable")
+    return rows
+
+
+def _proposal_rows(entries):
+    return [{key: row[key] for key in ("exercise_id", "exercise_order", "sets",
+                                      "repetitions", "rest_seconds")} for row in entries]
+
+
+@router.get("/schedule/occurrences/{schedule_id}")
+def get_occurrence(schedule_id: UUID, account=Depends(current_profile),
+                   rest: SupabaseREST = Depends(get_rest),
+                   trusted: TrustedSchedule = Depends(get_trusted_schedule)):
+    try:
+        _, day, pref, _, row, _, entries = shortening_context(schedule_id, account, rest, trusted)
+        return {"occurrence": row, "routine": day, "revision": pref["revision"],
+                "exercises": entries, "shortened": bool(row.get("shortened_from_id"))}
+    except httpx.HTTPStatusError as exc:
+        schedule_failure(exc)
+    except httpx.HTTPError as exc:
+        raise upstream_error(exc) from None
+
+
+@router.post("/schedule/occurrences/{schedule_id}/shorten-preview")
+def shorten_preview(schedule_id: UUID, body: dict = Body(...),
+                    account=Depends(current_profile), rest: SupabaseREST = Depends(get_rest),
+                    trusted: TrustedSchedule = Depends(get_trusted_schedule)):
+    try:
+        _, day, pref, _, row, _, entries = shortening_context(schedule_id, account, rest, trusted)
+        if row.get("shortened_from_id"):
+            raise HTTPException(409, detail="Restore this workout before shortening again")
+        if set(body) != {"minutes"}:
+            raise HTTPException(422, detail="Choose a supported time budget")
+        try:
+            result = preview_shortening(entries, day["target_muscle_groups"],
+                                        body["minutes"], row["workout_duration"])
+        except CannotShorten:
+            return {"outcome": "cannot_safely_fit", "revision": pref["revision"],
+                    "scheduleId": str(schedule_id), "reason": "Target muscles cannot fit safely"}
+        except (ValueError, TypeError, KeyError) as exc:
+            raise HTTPException(422, detail=str(exc)) from None
+        names = {item["exercise_id"]: item["name"] for item in entries}
+        return {**result, "skipped": [names[item] for item in result["skipped"]],
+                "revision": pref["revision"], "scheduleId": str(schedule_id)}
+    except httpx.HTTPStatusError as exc:
+        schedule_failure(exc)
+    except httpx.HTTPError as exc:
+        raise upstream_error(exc) from None
+
+
+@router.put("/schedule/occurrences/{schedule_id}/shortened")
+def confirm_shortened(schedule_id: UUID, body: dict = Body(...),
+                      account=Depends(current_profile), rest: SupabaseREST = Depends(get_rest),
+                      trusted: TrustedSchedule = Depends(get_trusted_schedule)):
+    if set(body) != {"minutes", "revision"} or type(body["revision"]) is not int:
+        raise HTTPException(422, detail="Preview revision and time budget required")
+    try:
+        plan, day, pref, today, row, source, entries = shortening_context(
+            schedule_id, account, rest, trusted)
+        if pref["revision"] != body["revision"] or row.get("shortened_from_id"):
+            raise HTTPException(409, detail="Workout changed; preview again")
+        try:
+            result = preview_shortening(entries, day["target_muscle_groups"],
+                                        body["minutes"], row["workout_duration"])
+        except CannotShorten:
+            raise HTTPException(422, detail="Workout cannot safely fit the budget") from None
+        except (ValueError, TypeError, KeyError) as exc:
+            raise HTTPException(422, detail=str(exc)) from None
+        if result["outcome"] != "ready":
+            raise HTTPException(409, detail="Workout already fits the budget")
+        return trusted.shorten({
+            "p_user_id": account[1], "p_plan_id": plan, "p_today": today.isoformat(),
+            "p_schedule_id": str(schedule_id), "p_expected_revision": body["revision"],
+            "p_source": source, "p_proposed": _proposal_rows(result["proposed"]),
+            "p_minutes": result["estimatedMinutes"],
+        })
+    except httpx.HTTPStatusError as exc:
+        schedule_failure(exc)
+    except httpx.HTTPError as exc:
+        raise upstream_error(exc) from None
+
+
+@router.post("/schedule/occurrences/{schedule_id}/restore-preview")
+def restore_preview(schedule_id: UUID, account=Depends(current_profile),
+                    rest: SupabaseREST = Depends(get_rest),
+                    trusted: TrustedSchedule = Depends(get_trusted_schedule)):
+    try:
+        _, day, pref, _, row, source, current = shortening_context(
+            schedule_id, account, rest, trusted)
+        if not row.get("shortened_from_id"):
+            raise HTTPException(409, detail="Workout is not shortened")
+        original = original_snapshot(day, account, rest)
+        catalog = rest.get("exercise", account[0], {
+            "select": "exercise_id,exercise_name",
+            "exercise_id": f"in.({','.join(item['exercise_id'] for item in original)})",
+        })
+        names = {item["exercise_id"]: item["exercise_name"] for item in catalog}
+        if len(names) != len(original):
+            raise HTTPException(409, detail="Original exercise catalog unavailable")
+        try:
+            original_estimate = estimated_minutes(original)
+            current_estimate = estimated_minutes(source)
+        except (UnsafeWorkout, KeyError, TypeError):
+            raise HTTPException(409, detail="Workout estimate unavailable") from None
+        return {"outcome": "ready", "revision": pref["revision"],
+                "scheduleId": str(schedule_id),
+                "proposed": [{**item, "name": names[item["exercise_id"]]} for item in original],
+                "current": current,
+                "originalEstimatedMinutes": original_estimate,
+                "currentEstimatedMinutes": current_estimate}
+    except httpx.HTTPStatusError as exc:
+        schedule_failure(exc)
+    except httpx.HTTPError as exc:
+        raise upstream_error(exc) from None
+
+
+@router.post("/schedule/occurrences/{schedule_id}/restore")
+def confirm_restore(schedule_id: UUID, body: dict = Body(...),
+                    account=Depends(current_profile), rest: SupabaseREST = Depends(get_rest),
+                    trusted: TrustedSchedule = Depends(get_trusted_schedule)):
+    if set(body) != {"revision"} or type(body["revision"]) is not int:
+        raise HTTPException(422, detail="Preview revision required")
+    try:
+        plan, day, pref, today, row, source, _ = shortening_context(
+            schedule_id, account, rest, trusted)
+        if not row.get("shortened_from_id") or pref["revision"] != body["revision"]:
+            raise HTTPException(409, detail="Workout changed; preview again")
+        original = original_snapshot(day, account, rest)
+        return trusted.restore({
+            "p_user_id": account[1], "p_plan_id": plan, "p_today": today.isoformat(),
+            "p_schedule_id": str(schedule_id), "p_expected_revision": body["revision"],
+            "p_source": source, "p_original": original,
+            "p_minutes": day["target_minutes"],
+        })
+    except httpx.HTTPStatusError as exc:
+        schedule_failure(exc)
     except httpx.HTTPError as exc:
         raise upstream_error(exc) from None

@@ -2,6 +2,7 @@
 import {USE_MOCK} from '../core/config.js';
 import {MOCK} from '../mock/mock-data.js';
 import {api} from '../core/api.js';
+import {getSchedule} from './schedule.service.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const clone = (x) => structuredClone(x);
@@ -54,6 +55,18 @@ export async function getWorkoutPlan() {
   }
   // TODO: backend: GET /workout-plan -> the shape above. Each session should already sit on the person's free days (the schedule screen reads the same plan).
   return api('/workout-plan');
+}
+
+/** Load the original first; an unavailable schedule must never hide the saved routine. */
+export async function getWorkoutPlanWithSchedule() {
+  const response = await getWorkoutPlan();
+  if (USE_MOCK) return {plan: response, schedule: null, scheduleUnavailable: false};
+  if (!response.plan) return {plan: null, schedule: null, scheduleUnavailable: false};
+  try {
+    return {plan: response.plan, schedule: await getSchedule(), scheduleUnavailable: false};
+  } catch {
+    return {plan: response.plan, schedule: null, scheduleUnavailable: true};
+  }
 }
 
 let generating = null;

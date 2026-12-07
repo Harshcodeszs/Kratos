@@ -208,3 +208,19 @@ def test_availability_migration_is_atomic_restricted_and_preserves_sources():
     assert "to service_role" in sql
     assert "grant execute on function public.adjust_workout_schedule" in sql
     assert "to authenticated" not in sql
+
+
+def test_shortening_migration_replaces_availability_logic_and_restricts_rpc():
+    from pathlib import Path
+    sql = (Path(__file__).parents[1] / "migrations" / "009_workout_shortening.sql").read_text().lower()
+    assert "create or replace function public.adjust_workout_schedule" in sql
+    assert "create function public.shorten_workout_occurrence" in sql
+    assert "create function public.restore_workout_occurrence" in sql
+    assert "shortened_from_id" in sql and "shortened_at" in sql
+    assert "from public.plan_exercise" in sql
+    assert "for update of p" in sql
+    assert "p_expected_revision" in sql
+    assert "grant execute on function public.shorten_workout_occurrence" in sql
+    assert "grant execute on function public.restore_workout_occurrence" in sql
+    assert "to service_role" in sql
+    assert sql.count("\nbegin;") == 1 and sql.count("\ncommit;") == 1

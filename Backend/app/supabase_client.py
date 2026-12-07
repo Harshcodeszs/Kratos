@@ -116,3 +116,9 @@ class TrustedSchedule:
 
     def adjust(self, payload: dict) -> dict:
         return self._post("adjust_workout_schedule", payload)
+
+    def shorten(self, payload: dict) -> dict:
+        return self._post("shorten_workout_occurrence", payload)
+
+    def restore(self, payload: dict) -> dict:
+        return self._post("restore_workout_occurrence", payload)

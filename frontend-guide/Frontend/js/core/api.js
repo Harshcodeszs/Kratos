@@ -33,8 +33,9 @@ export async function api(path,opts={}){
   if(!r.ok){
     if(r.status===401) clearSession();
     const body=await r.json().catch(()=>({}));
-    const code=body.code??CODE_RULES.find(([status,re])=>status===r.status&&re.test(path))?.[2]??'REQUEST_FAILED';
-    throw Object.assign(new Error(body.message||'Request failed'),{code,status:r.status});
+    const detail=body.detail&&typeof body.detail==='object'?body.detail:null;
+    const code=body.code??detail?.code??CODE_RULES.find(([status,re])=>status===r.status&&re.test(path))?.[2]??'REQUEST_FAILED';
+    throw Object.assign(new Error(body.message??detail?.message??'Request failed'),{code,status:r.status});
   }
   return r.status===204?null:r.json();
 }

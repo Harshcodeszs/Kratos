@@ -7,9 +7,12 @@ import {toast} from '../components/toast.js';
 import {openDialog} from '../components/dialog.js';
 import {openPdfModal} from '../components/pdf-modal.js';
 import {openShortenDialog} from '../features/shorten-workout.js';
-import {getWorkoutPlan, generateWorkoutPlan, getWorkoutAssessment, saveWorkoutLimitations, applyShortenedWorkout, revertShortenedWorkout, regeneratePlan, undoRegenerate} from '../services/workout.service.js';
+import {getWorkoutPlanWithSchedule, generateWorkoutPlan, getWorkoutAssessment, saveWorkoutLimitations, applyShortenedWorkout, revertShortenedWorkout, regeneratePlan, undoRegenerate} from '../services/workout.service.js';
 import {downloadPlanPdf} from '../services/plan.service.js';
-import {hideDeferredWorkoutActions, renderRoutineExerciseRow, routineDurationLabel} from '../features/workout-routine-view.js';
+import {hideDeferredWorkoutActions, renderRoutineExerciseRow, routineDurationLabel,
+  selectedSnapshot, shortenedTabError, variantControlsHtml, skippedWorkoutHtml, nextWorkoutVersion} from '../features/workout-routine-view.js';
+import {getScheduledOccurrence, shortenedVariants,
+  previewRestore, confirmRestore} from '../services/schedule.service.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
 
@@ -17,13 +20,17 @@ mountSidebar('workout', {user: {name: getSession()?.name || 'Alex Morgan'}});
 
 let plan = null;
 let activeId = null;
+let datedSchedule = null;
+let selectedShortId = null;
+let preferredShortId = null;
+let selectedWorkout = null;
+let variantRequest = 0;
 const originalPanel = $('#wp-panel').innerHTML;
 if (!USE_MOCK) {
   hideDeferredWorkoutActions(document);
 }
 
 const day = () => plan.days.find((d) => d.id === activeId);
-const joinAnd = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
 const FULL_DAY = {Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday'};
 const weekday = (d) => FULL_DAY[d.dateLabel.split(' ')[0]] ?? 'this day';
 
@@ -46,7 +53,7 @@ function renderBar(d, mode) {
         aria-selected="${x.id === activeId}" aria-controls="wp-panel" tabindex="${x.id === activeId ? 0 : -1}">${esc(x.tab)}</button>`).join('');
   }
   $('#wp-sync').textContent = '';
-  const note = !USE_MOCK ? 'Original routine · Scheduling comes later'
+  const note = !USE_MOCK ? 'Original routine · Dated changes stay with your schedule'
     : mode === 'normal' ? (plan.syncedWithSchedule ? 'Synced with your schedule' : '') : `Only ${d.dateLabel} changes`;
   if (note) $('#wp-sync').innerHTML = `<span class="wp-sync__dot" aria-hidden="true">●</span> ${esc(note)}`;
 }
@@ -54,15 +61,21 @@ function renderBar(d, mode) {
 // ---- the red banner ----
 function renderBanner(d, mode) {
   const s = d.shortened;
+  const realShort = !USE_MOCK && selectedShortId && selectedWorkout;
   const when = d.status === 'done' ? 'Done' : d.timeLabel;
   let title, line1, line2, actions;
-  if (mode === 'normal') {
-    title = d.title;
-    line1 = [d.focus, d.dateLabel, when].filter(Boolean).join(' · ');
+  if (mode === 'normal' || !USE_MOCK) {
+    title = realShort ? `${d.title} · Shortened` : d.title;
+    line1 = [d.focus, realShort ? selectedWorkout.date : d.dateLabel, realShort ? '' : when].filter(Boolean).join(' · ');
     line2 = `${Number(d.minutes)} minutes · ${d.exercises.length} exercises · ${plan.equipment}`;
     actions = !USE_MOCK ? '' : `<button class="btn btn--outline-light" type="button" id="shorten-btn">Shorten workout</button>
                <a class="btn btn--white" href="workout-session.html?day=${encodeURIComponent(d.id)}">Start workout</a>`;
-    if (!USE_MOCK) line2 = routineDurationLabel(d);
+    if (!USE_MOCK) {
+      line2 = realShort
+        ? `${Number(selectedWorkout.minutes)} minutes · ${selectedWorkout.exercises.length} exercises`
+        : routineDurationLabel(d);
+      if (realShort) actions = '<button class="btn btn--outline-light" type="button" id="wp-restore">Restore original</button>';
+    }
   } else {
     title = `${d.title} · Shortened`;
     line1 = [s.headline, d.dateLabel, d.timeLabel].filter(Boolean).join(' · ');
@@ -86,8 +99,10 @@ const row = renderRoutineExerciseRow;
 
 function renderList(d, mode) {
   const s = d.shortened;
-  const short = mode !== 'normal';
-  const rows = short ? s.exercises.map((e) => row(e, e.was)) : d.exercises.map((e) => row(e));
+  const short = USE_MOCK ? mode !== 'normal' : Boolean(selectedShortId && selectedWorkout);
+  const rows = short
+    ? (USE_MOCK ? s.exercises : selectedWorkout.exercises).map((e) => row(e, e.was))
+    : d.exercises.map((e) => row(e));
   $('#wp-list').innerHTML = `
     <div class="wp-list__head">
       <h2 class="card__title">${short ? 'Your shortened workout' : 'Your exercises'}</h2>
@@ -97,13 +112,8 @@ function renderList(d, mode) {
       <thead><tr><th scope="col"><span class="sr-only">Exercise</span></th><th scope="col">Sets × reps</th><th scope="col">Rest</th><th scope="col">Equipment</th></tr></thead>
       <tbody>${rows.join('')}</tbody>
     </table>
-    ${short && s.skipped.length ? `
-      <div class="wp-skipped">
-        <h3>Skipped for today</h3>
-        <p>${esc(joinAnd(s.skipped))}. ${esc(s.skippedNote)}</p>
-        <p class="wp-skipped__note">Your nutrition targets stay the same.</p>
-      </div>` : ''}
-    ${!USE_MOCK ? '<p class="muted">Scheduling, shorter alternatives and workout completion come later. Stop if an exercise causes pain. This routine is general fitness guidance, not medical advice.</p>' : ''}`;
+    ${skippedWorkoutHtml(short, s, USE_MOCK)}
+    ${!USE_MOCK ? '<p class="muted">Stop if an exercise causes pain. This routine is general fitness guidance, not medical advice.</p>' : ''}`;
 }
 
 /** After a re-render the button that was clicked is gone, so put keyboard focus on the banner heading. */
@@ -113,6 +123,25 @@ function render() {
   const d = day();
   const mode = modeOf(d);
   renderBar(d, mode);
+  if (!USE_MOCK) {
+    const variants = shortenedVariants(datedSchedule, d.id);
+    if (!variants.some((item) => item.scheduleId === selectedShortId)) {
+      selectedShortId = null;
+      selectedWorkout = null;
+    }
+    if (!variants.some((item) => item.scheduleId === preferredShortId)) {
+      preferredShortId = variants[0]?.scheduleId ?? null;
+    }
+    $('#wp-variant-controls').innerHTML = variantControlsHtml(variants, selectedShortId, preferredShortId);
+    const panel = $('#wp-variant-panel');
+    if (variants.length) {
+      panel.setAttribute('role', 'tabpanel');
+      panel.setAttribute('aria-labelledby', selectedShortId ? 'wp-shortened-tab' : 'wp-original-tab');
+    } else {
+      panel.removeAttribute('role');
+      panel.removeAttribute('aria-labelledby');
+    }
+  }
   renderBanner(d, mode);
   renderList(d, mode);
   $('#wp-panel').setAttribute('aria-labelledby', `tab-${d.id}`);
@@ -251,6 +280,10 @@ function openRegenerate(trigger) {
 // ---- events ----
 function selectDay(id, {focus = false} = {}) {
   if (id === activeId) return;
+  variantRequest++;
+  selectedShortId = null;
+  preferredShortId = null;
+  selectedWorkout = null;
   activeId = id;
   render();
   if (focus) $(`#tab-${id}`)?.focus();
@@ -259,9 +292,113 @@ function selectDay(id, {focus = false} = {}) {
 document.addEventListener('click', (e) => {
   const tab = e.target.closest('[data-day]');
   if (tab) return selectDay(tab.dataset.day);
+  if (!USE_MOCK) {
+    const version = e.target.closest('[data-version]');
+    if (version?.dataset.version === 'original') {
+      variantRequest++;
+      selectedShortId = null;
+      selectedWorkout = null;
+      render();
+      $('#wp-original-tab')?.focus();
+      return;
+    }
+    if (version?.dataset.version === 'shortened') {
+      const chosen = $('#wp-variant-date')?.value ?? shortenedVariants(datedSchedule, day().id)[0]?.scheduleId;
+      if (chosen) showShortened(chosen, true);
+      return;
+    }
+    if (e.target.closest('#wp-restore')) return openRealRestore(e.target.closest('#wp-restore'));
+  }
   if (e.target.closest('[data-act="original"]')) return backToOriginal(e.target.closest('[data-act="original"]'));
   if (e.target.closest('#shorten-btn')) return openShorten(e.target.closest('#shorten-btn'));
   if (e.target.closest('#use-btn')) return useShortened(e.target.closest('#use-btn'));
+});
+
+async function showShortened(scheduleId, focus = false) {
+  const currentDay = day();
+  const choices = shortenedVariants(datedSchedule, currentDay.id);
+  if (!choices.some((item) => item.scheduleId === scheduleId)) return;
+  const request = ++variantRequest;
+  $('#wp').setAttribute('aria-busy', 'true');
+  let stage = 'load';
+  try {
+    const response = await getScheduledOccurrence({scheduleId});
+    if (request !== variantRequest) return;
+    stage = 'snapshot';
+    const snapshot = selectedSnapshot(currentDay, choices, scheduleId, response);
+    stage = 'display';
+    selectedShortId = scheduleId;
+    preferredShortId = scheduleId;
+    selectedWorkout = {...snapshot, date: choices.find((item) => item.scheduleId === scheduleId).date};
+    render();
+    if (focus) $('#wp-shortened-tab')?.focus();
+  } catch (error) {
+    if (request !== variantRequest) return;
+    selectedShortId = null;
+    selectedWorkout = null;
+    try {
+      render();
+    } catch {
+      // Keep the last visible plan if the fallback itself cannot render.
+    }
+    $('#wp').setAttribute('aria-busy', 'false');
+    toast(shortenedTabError(error, stage));
+  }
+}
+
+async function openRealRestore(trigger) {
+  const scheduleId = selectedShortId;
+  if (!scheduleId) return;
+  const dlg = openDialog({trigger});
+  dlg.set('<h2 class="dlg__title" id="dlg-title">Checking original workout…</h2>', {focus: 'self'});
+  try {
+    const preview = await previewRestore({scheduleId});
+    if (dlg.closed) return;
+    dlg.set(`<h2 class="dlg__title" id="dlg-title">Restore original workout?</h2>
+      <p>The shortened version for this date will leave your active schedule. Other dates stay unchanged.</p>
+      <p class="av-error" id="wp-restore-error" role="alert" hidden></p>
+      <div class="dlg__actions"><button class="btn" type="button" data-close>Cancel</button>
+      <button class="btn btn--primary" type="button" id="wp-restore-confirm">Restore original</button></div>`);
+    dlg.el.querySelector('#wp-restore-confirm').addEventListener('click', async (event) => {
+      event.currentTarget.disabled = true;
+      dlg.lock(true);
+      try {
+        const result = await confirmRestore({scheduleId, revision: preview.revision});
+        variantRequest++;
+        datedSchedule = result.schedule;
+        selectedShortId = null;
+        preferredShortId = null;
+        selectedWorkout = null;
+        dlg.lock(false);
+        dlg.close();
+        render();
+        $('#wp-original-tab')?.focus();
+        toast('Original workout restored for this date.');
+      } catch (error) {
+        dlg.lock(false);
+        const message = dlg.el.querySelector('#wp-restore-error');
+        message.textContent = error.status === 409
+          ? 'Your schedule changed. Reload and preview again.'
+          : 'Restore could not be confirmed. Reload to check the latest schedule.';
+        message.hidden = false;
+      }
+    });
+  } catch {
+    if (!dlg.closed) dlg.set('<h2 class="dlg__title" id="dlg-title">Original unavailable</h2><p role="alert">Reload and try again.</p><button class="btn" type="button" data-close>Close</button>');
+  }
+}
+
+$('#wp-panel').addEventListener('change', (e) => {
+  if (!USE_MOCK && e.target.id === 'wp-variant-date') showShortened(e.target.value, true);
+});
+
+$('#wp-panel').addEventListener('keydown', (e) => {
+  if (USE_MOCK || !e.target.closest('.wp-variants')
+    || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  e.preventDefault();
+  const target = nextWorkoutVersion(e.target.dataset.version, e.key);
+  if (target === 'original') $('#wp-original-tab')?.click();
+  else $('#wp-shortened-tab')?.click();
 });
 
 // arrow keys move between day tabs
@@ -353,10 +490,26 @@ function showGenerate(assessment) {
 
 // ---- start ----
 try {
-  const response = await getWorkoutPlan();
-  plan = USE_MOCK ? response : response.plan;
+  const response = await getWorkoutPlanWithSchedule();
+  plan = response.plan;
   if (plan) {
     activeId = plan.activeDay ?? plan.days[0].id;
+    if (!USE_MOCK) {
+      datedSchedule = response.schedule;
+      if (datedSchedule) {
+        const linkedId = new URLSearchParams(location.search).get('occurrence');
+        const linked = datedSchedule.occurrences.find((item) =>
+          item.schedule_id === linkedId && item.status === 'planned' && item.routine_day_id);
+        if (linked && plan.days.some((item) => item.id === linked.routine_day_id)) {
+          activeId = linked.routine_day_id;
+          if (linked.shortened_from_id) preferredShortId = linked.schedule_id;
+        } else if (linkedId) {
+          toast('That scheduled workout moved or is unavailable. Showing your original routine.');
+        }
+      } else if (response.scheduleUnavailable) {
+        toast('Schedule unavailable. Your original routine is still available.');
+      }
+    }
     render();
   } else {
     showGenerate((await getWorkoutAssessment()).answers);

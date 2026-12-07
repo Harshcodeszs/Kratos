@@ -96,6 +96,7 @@ def test_first_generation_persists_then_repeat_and_get_skip_ai(setup):
     first = client.post("/api/workout-plan", headers=HEADERS)
     assert first.status_code == 200
     assert first.json()["plan"]["days"][0]["exercises"][0]["name"] == "Wall push-up"
+    assert first.json()["plan"]["days"][0]["exercises"][0]["exerciseId"] == EXERCISE
     assert client.post("/api/workout-plan", headers=HEADERS).json() == first.json()
     assert client.get("/api/workout-plan", headers=HEADERS).json() == first.json()
     assert state["calls"] == 1 and state["writes"] == 1

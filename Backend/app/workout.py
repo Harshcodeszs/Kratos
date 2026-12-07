@@ -74,6 +74,7 @@ def read_saved(rest: SupabaseREST, token: str, assessment_id: str) -> dict | Non
             "minutes": d["target_minutes"], "estimatedMinutes": estimated_minutes(group),
             "targetMuscleGroups": d["target_muscle_groups"],
             "exercises": [{
+                "exerciseId": e["exercise_id"],
                 "name": lookup[e["exercise_id"]]["exercise_name"],
                 "cue": lookup[e["exercise_id"]].get("instructions") or "",
                 "safetyTips": lookup[e["exercise_id"]].get("safety_tips") or "",
