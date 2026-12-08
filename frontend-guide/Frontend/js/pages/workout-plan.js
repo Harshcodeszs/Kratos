@@ -75,6 +75,12 @@ function renderBanner(d, mode) {
         ? `${Number(selectedWorkout.minutes)} minutes · ${selectedWorkout.exercises.length} exercises`
         : routineDurationLabel(d);
       if (realShort) actions = '<button class="btn btn--outline-light" type="button" id="wp-restore">Restore original</button>';
+      const training = datedSchedule?.occurrences.find((row) =>
+        row.routine_day_id === d.id && row.scheduled_date === datedSchedule.today
+        && row.status === 'planned');
+      if (training && (!selectedShortId || selectedShortId === training.schedule_id)) {
+        actions += `<a class="btn btn--white" href="workout-session.html?day=${encodeURIComponent(training.schedule_id)}">Start workout</a>`;
+      }
     }
   } else {
     title = `${d.title} · Shortened`;

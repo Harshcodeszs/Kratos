@@ -94,6 +94,16 @@ function realSchedule(data) {
 }
 
 export const getScheduledOccurrence = ({scheduleId}) => api(`/schedule/occurrences/${encodeURIComponent(scheduleId)}`);
+export async function completeScheduledWorkout({scheduleId, revision}) {
+  const result = await api(`/schedule/occurrences/${encodeURIComponent(scheduleId)}/complete`, {
+    method: 'POST', body: JSON.stringify({revision, durationMinutes: null}),
+  });
+  try {
+    return {schedule: await getSchedule(), saved: true};
+  } catch {
+    return {schedule: null, saved: true, streak: result.streak};
+  }
+}
 export const workoutPlanOccurrenceLink = (scheduleId) =>
   `workout-plan.html?occurrence=${encodeURIComponent(scheduleId)}`;
 const mondayFor = (iso) => {
@@ -177,7 +187,7 @@ export async function getSchedule() {
   try {
     data = await api('/schedule');
   } catch (error) {
-    if (error.status !== 409 || error.code !== 'SCHEDULE_HORIZON_INCOMPLETE') throw error;
+    if (error.status !== 409 || !['SCHEDULE_HORIZON_INCOMPLETE', 'SCHEDULE_NOT_INITIALIZED'].includes(error.code)) throw error;
     await api('/schedule/initialize', {method: 'POST'});
     data = await api('/schedule');
   }

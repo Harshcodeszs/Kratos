@@ -11,7 +11,8 @@ import {getWorkoutPlan} from '../services/workout.service.js';
 import {getSchedule, previewWeek, updateAvailability, saveReminder, shortenDay, restoreDay, markDone,
   previewShortening, confirmShortening, previewRestore, confirmRestore,
   workoutPlanOccurrenceLink, reschedulingSources, reschedulingTargets,
-  previewRescheduling, confirmRescheduling, reschedulingNotice} from '../services/schedule.service.js';
+  previewRescheduling, confirmRescheduling, reschedulingNotice,
+  completeScheduledWorkout} from '../services/schedule.service.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
 
@@ -65,9 +66,13 @@ function nextCard(s) {
     <p class="sch-next__title">${esc(n.title)}</p>
     <p class="sch-next__line">${esc(n.whenLabel)}</p>
     <p class="sch-next__line">${n.shortened ? 'Shortened · ' : ''}${Number(n.minutes)}-minute session</p>
-    <p class="sch-next__note">Workout completion is not available yet.</p>
+    <p class="sch-next__note">${s.today === s.occurrences.find((row) => row.schedule_id === n.scheduleId)?.scheduled_date
+      ? 'Ready when you are.' : 'This workout is scheduled for a future date.'}</p>
     <div class="sch-next__actions">
       <a class="btn btn--white" href="${esc(workoutPlanOccurrenceLink(n.scheduleId))}">View workout</a>
+      ${s.today === s.occurrences.find((row) => row.schedule_id === n.scheduleId)?.scheduled_date
+        ? `<a class="btn btn--white" href="workout-session.html?day=${encodeURIComponent(n.scheduleId)}">Start workout</a>
+           <button class="sch-next__link" type="button" id="real-done-btn">Already trained? Mark as done</button>` : ''}
       <button class="btn btn--outline-light" type="button" id="${n.shortened ? 'restore-btn' : 'shorten-btn'}">
         ${n.shortened ? 'Restore original' : 'Shorten workout'}</button>
     </div>`;
@@ -90,7 +95,10 @@ function nextCard(s) {
 function remindersCard(s) {
   if (!USE_MOCK) return `
     <h2 class="card__title" id="rem-title">Reminders</h2>
-    <p class="muted">Reminders and training streaks are not available yet.</p>`;
+    <p class="muted">Reminders are not available yet.</p>
+    <div class="streak"><p class="streak__label">Training streak</p>
+      <p class="streak__value">${Number(s.streak.current)} in a row</p>
+      <p class="muted">Best: ${Number(s.streak.best)}</p></div>`;
   const row = (key, label, sub, on) => `
     <div class="rem">
       <div><p class="rem__label" id="rem-${key}">${label}</p><p class="rem__sub">${sub}</p></div>
@@ -490,6 +498,43 @@ async function backToOriginal(btn) {
 }
 
 // ---- Mark as done (07e) ----
+function openRealDone(trigger) {
+  const n = schedule.nextUp;
+  if (!n || schedule.occurrences.find((row) => row.schedule_id === n.scheduleId)?.scheduled_date !== schedule.today) return;
+  const dlg = openDialog({trigger});
+  dlg.set(`<h2 class="dlg__title" id="dlg-title">Mark ${esc(n.title)} as done?</h2>
+    <p class="dlg__sub">Confirm only if you trained today. This records a self-reported completion.</p>
+    <p class="av-error" id="md-error" role="alert" hidden></p>
+    <div class="dlg__actions"><button class="btn" type="button" data-close>Cancel</button>
+      <button class="btn btn--primary" type="button" id="md-go">Mark as done</button></div>`);
+  dlg.el.querySelector('#md-go').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    dlg.lock(true);
+    try {
+      const result = await completeScheduledWorkout({
+        scheduleId: n.scheduleId, revision: schedule.revision,
+      });
+      dlg.lock(false);
+      dlg.close();
+      if (result.schedule) {
+        schedule = result.schedule;
+        render();
+        focusNext();
+        toast('Workout saved. Your streak is ' + schedule.streak.current + '.');
+      } else {
+        toast('Workout saved, but the schedule could not refresh. Reload to see it.');
+      }
+    } catch {
+      dlg.lock(false);
+      button.disabled = false;
+      const message = dlg.el.querySelector('#md-error');
+      message.textContent = 'We couldn’t confirm this workout. Reload and try again.';
+      message.hidden = false;
+    }
+  });
+}
+
 function openDone(trigger) {
   const n = schedule.nextUp;
   if (!n) return;
@@ -533,6 +578,7 @@ $('#sch-next').addEventListener('click', (e) => {
   if (!USE_MOCK) {
     if (b.id === 'shorten-btn') openRealShorten(b);
     else if (b.id === 'restore-btn') openRealRestore(b);
+    else if (b.id === 'real-done-btn') openRealDone(b);
     return;
   }
   if (b.id === 'shorten-btn') openShorten(b);

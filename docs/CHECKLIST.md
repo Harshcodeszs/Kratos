@@ -63,15 +63,15 @@
 
 
 ## Phase 6 – Adaptive Scheduling
-- [ ] Weekly workout scheduling
-- [ ] Recovery and rest-day rules
-- [ ] Availability adjustments
-- [ ] Missed workout rescheduling
-- [ ] Schedule change confirmation
-- [ ] Workout completion
-- [ ] Workout streak calculation
-- [ ] Frontend integration
-- [ ] Scheduling testing
+- [x] Weekly workout scheduling
+- [x] Recovery and rest-day rules
+- [x] Availability adjustments
+- [x] Missed workout rescheduling
+- [x] Schedule change confirmation
+- [x] Workout completion
+- [x] Workout streak calculation
+- [x] Frontend integration
+- [x] Scheduling testing (MVP; deferred Cloud checks and backup restoration remain in the feature tracker)
 
 ## Phase 7 – Dashboard and Core MVP
 - [ ] Real nutrition targets

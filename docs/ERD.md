@@ -155,7 +155,7 @@ Unique (schedule_id, exercise_order); positive sets and order; nonnegative rest.
 | duration | INTEGER | NULL; minutes |
 | status | VARCHAR(20) | NOT NULL; completed |
 
-One completion per dated workout; reject rest-day completion. Update schedule status and log atomically. Streak counts completed scheduled workouts; elapsed rest days do not break it; missed workouts do. Do not retroactively erase missed days to restore streaks. In-progress set-by-set state stays device-local; only completion is persisted in Supabase.
+One completion per dated workout; reject rest-day completion. Update schedule status and log atomically. Repeated completion returns the original log without adding credit. Streak counts completed scheduled workouts; rest days are neutral, missed workouts break continuity and cancelled occurrences are excluded. Completing a recovered workout starts a new run without erasing its missed source. A move confirmed before the source becomes missed preserves continuity. In-progress set-by-set state stays device-local, scoped to account and dated occurrence; only completion is persisted in Supabase.
 
 ## 9. SUPPLEMENT
 

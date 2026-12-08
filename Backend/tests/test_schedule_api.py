@@ -21,7 +21,10 @@ def setup():
     state = {"calls": [], "plan": {"workout_plan_id": PLAN, "assessment_id": ASSESSMENT},
              "assessment": {"assessment_id": ASSESSMENT, "user_id": USER,
                             "available_days": ["mon", "wed", "fri"], "preferred_duration": 45},
-             "preferences": [], "occurrences": [], "missed": [], "snapshots": [], "catalog": [],
+             "preferences": [], "occurrences": [], "past_occurrences": [],
+             "logs": [], "missed": [], "history": [],
+             "history_params": [],
+             "snapshots": [], "catalog": [],
              "original": [], "days": [
                  {"routine_day_id": value, "workout_plan_id": PLAN, "day_order": n,
                   "target_muscle_groups": ["chest"], "title": "Push",
@@ -42,9 +45,18 @@ def setup():
             if table == "schedule_preference":
                 return state["preferences"]
             if table == "workout_schedule":
+                if "schedule_type" in params.get("select", ""):
+                    state["history_params"].append(params)
+                    return state["history"]
+                if "schedule_id" in params and "workout_plan_id" in params["select"]:
+                    return [row for row in state["past_occurrences"]
+                            if row["schedule_id"] == params["schedule_id"].removeprefix("eq.")]
                 if "scheduled_date.lt." in params.get("and", ""):
                     return state["missed"]
                 return state["occurrences"]
+            if table == "workout_log":
+                return [row for row in state["logs"]
+                        if row["schedule_id"] == params["schedule_id"].removeprefix("eq.")]
             if table == "plan_exercise":
                 return state["snapshots"]
             if table == "routine_exercise":
@@ -71,6 +83,11 @@ def setup():
         def reschedule(self, payload):
             state["calls"].append(("reschedule", payload))
             return {"schedule_id": str(uuid4()), "revision": payload["p_expected_revision"] + 1}
+        def complete(self, payload):
+            state["calls"].append(("complete", payload))
+            return {"schedule_id": payload["p_schedule_id"], "duration_minutes": payload["p_duration_minutes"],
+                    "completed_at": "2026-12-03T10:00:00Z", "created": True,
+                    "revision": payload["p_expected_revision"] + 1}
     app.dependency_overrides[profile.current_profile] = lambda: ("user-token", USER, {"timezone": "UTC"})
     app.dependency_overrides[profile.get_rest] = lambda: Rest()
     app.dependency_overrides[schedule.get_trusted_schedule] = lambda: Trusted()
@@ -98,6 +115,35 @@ def test_initialize_plans_remaining_week_then_next_week_without_ai(setup):
         ("2026-12-11", ROUTINE[2]), ("2026-12-12", None),
         ("2026-12-13", None),
     ]
+
+
+def test_missing_preference_is_recoverable_without_mutating_existing_history(setup):
+    client, state = setup
+    completed = {"schedule_id": str(uuid4()), "scheduled_date": "2026-12-02",
+                 "routine_day_id": ROUTINE[0], "status": "completed",
+                 "workout_plan_id": PLAN}
+    log = {"schedule_id": completed["schedule_id"], "completed_at": "2026-12-02T10:00:00Z",
+           "duration": 30}
+    state["past_occurrences"] = [completed.copy()]
+    state["logs"] = [log.copy()]
+    response = client.get("/api/schedule")
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "SCHEDULE_NOT_INITIALIZED"
+    assert not any(name == "initialize" for name, _ in state["calls"])
+    assert client.post("/api/schedule/initialize").status_code == 200
+    payload = next(value for name, value in state["calls"] if name == "initialize")
+    assert payload["p_plan_id"] == PLAN
+    assert state["past_occurrences"] == [completed]
+    assert state["logs"] == [log]
+
+
+def test_invalid_preference_is_not_automatically_recoverable(setup):
+    client, state = setup
+    state["preferences"] = [{"workout_plan_id": str(uuid4()), "revision": 1}]
+    response = client.get("/api/schedule")
+    assert response.status_code == 409
+    assert response.json()["detail"] != {"code": "SCHEDULE_NOT_INITIALIZED"}
+    assert not any(name == "initialize" for name, _ in state["calls"])
 
 
 def test_missing_horizon_has_recoverable_code_but_duplicate_dates_do_not(setup):
@@ -227,6 +273,16 @@ def test_reschedule_wrapper_uses_only_trusted_rpc():
     with httpx.Client(transport=httpx.MockTransport(respond)) as http:
         trusted = schedule.TrustedSchedule("https://example.supabase.co", "service-test", http)
         assert trusted.reschedule({"p_source_id": "example"}) == {"revision": 2}
+
+
+def test_completion_wrapper_uses_only_trusted_rpc():
+    def respond(request):
+        assert request.url.path == "/rest/v1/rpc/complete_workout_occurrence"
+        assert request.headers["Authorization"] == "Bearer service-test"
+        return httpx.Response(200, json={"created": True})
+    with httpx.Client(transport=httpx.MockTransport(respond)) as http:
+        trusted = schedule.TrustedSchedule("https://example.supabase.co", "service-test", http)
+        assert trusted.complete({"p_schedule_id": "example"}) == {"created": True}
 
 
 @pytest.mark.parametrize(("path", "expected_operation", "status", "code", "logged_code"), [
@@ -510,3 +566,132 @@ def test_rescheduling_rejects_occupied_target_and_unknown_source(setup):
     assert client.post(f"/api/schedule/occurrences/{uuid4()}/reschedule-preview",
                        json={"targetDate": target["scheduled_date"]}).status_code == 404
     assert not any(name == "reschedule" for name, _ in state["calls"])
+
+
+def _completion_fixture(state):
+    state["preferences"] = [{"workout_plan_id": PLAN, "available_days": ["mon", "wed", "fri"],
+                             "session_minutes": 45, "revision": 3}]
+    state["occurrences"] = [
+        {"schedule_id": str(uuid4()), "scheduled_date": f"2026-12-{n:02d}",
+         "routine_day_id": ROUTINE[0] if n == 3 else None, "status": "planned",
+         "workout_duration": 45 if n == 3 else None, "shortened_from_id": None,
+         "shortened_at": None}
+        for n in range(3, 14)
+    ]
+    state["snapshots"] = [{"schedule_id": state["occurrences"][0]["schedule_id"],
+                           "exercise_id": str(uuid4()), "exercise_order": 1,
+                           "sets": 3, "repetitions": "10", "rest_seconds": 60}]
+    state["catalog"] = [{"exercise_id": state["snapshots"][0]["exercise_id"],
+                         "exercise_name": "Press", "muscle_groups": ["chest"],
+                         "instructions": "Slowly press", "equipment": "Dumbbells",
+                         "safety_tips": "Stay controlled"}]
+    state["history"] = [{"scheduled_date": "2026-12-02", "schedule_type": "rest",
+                         "status": "planned"}]
+    return state["occurrences"][0]
+
+
+def test_completion_uses_owned_occurrence_and_service_rpc_and_returns_streak(setup):
+    client, state = setup
+    today = _completion_fixture(state)
+    occurrence = client.get(f"/api/schedule/occurrences/{today['schedule_id']}")
+    assert occurrence.status_code == 200
+    assert occurrence.json()["exercises"][0]["cue"] == "Slowly press"
+    assert occurrence.json()["exercises"][0]["equipment"] == "Dumbbells"
+    response = client.post(f"/api/schedule/occurrences/{today['schedule_id']}/complete",
+                           json={"revision": 3, "durationMinutes": 40})
+    assert response.status_code == 200, response.json()
+    payload = next(value for name, value in state["calls"] if name == "complete")
+    assert payload == {"p_user_id": USER, "p_plan_id": PLAN, "p_today": "2026-12-03",
+                       "p_schedule_id": today["schedule_id"], "p_expected_revision": 3,
+                       "p_duration_minutes": 40}
+    assert response.json()["streak"] == {"current": 0, "best": 0}
+
+
+def test_completed_occurrence_read_requires_matching_log_and_never_completes_again(setup):
+    client, state = setup
+    completed = _completion_fixture(state)
+    completed["status"] = "completed"
+    state["logs"] = [{"schedule_id": completed["schedule_id"],
+                      "duration": 5, "completed_at": "2026-12-03T10:00:00Z"}]
+    state["history"] = [{"scheduled_date": "2026-12-03",
+                         "schedule_type": "workout", "status": "completed"}]
+    url = f"/api/schedule/occurrences/{completed['schedule_id']}"
+    result = client.get(url)
+    assert result.status_code == 200, result.json()
+    assert result.json()["completion"] == {
+        "duration_minutes": 5, "completed_at": "2026-12-03T10:00:00Z",
+        "streak": {"current": 1, "best": 1}}
+    assert result.json()["exercises"][0]["name"] == "Press"
+    assert not any(name == "complete" for name, _ in state["calls"])
+    assert client.post(f"{url}/shorten-preview", json={"minutes": 30}).status_code == 409
+    assert client.post(f"{url}/reschedule-preview",
+                       json={"targetDate": "2026-12-04"}).status_code == 409
+    state["logs"] = []
+    assert client.get(url).status_code == 409
+
+
+def test_completed_occurrence_read_after_date_requires_owned_plan(setup):
+    client, state = setup
+    completed = _completion_fixture(state)
+    state["today"] = "2026-12-04"
+    state["occurrences"] = state["occurrences"][1:]
+    state["past_occurrences"] = [{**completed, "workout_plan_id": PLAN,
+                                  "status": "completed"}]
+    state["logs"] = [{"schedule_id": completed["schedule_id"],
+                      "duration": None, "completed_at": "2026-12-03T10:00:00Z"}]
+    state["history"] = [{"scheduled_date": "2026-12-03",
+                         "schedule_type": "workout", "status": "completed"}]
+    url = f"/api/schedule/occurrences/{completed['schedule_id']}"
+    result = client.get(url)
+    assert result.status_code == 200, result.json()
+    assert result.json()["completion"]["duration_minutes"] is None
+    state["past_occurrences"][0]["workout_plan_id"] = str(uuid4())
+    assert client.get(url).status_code == 404
+
+
+def test_completion_refuses_future_rest_and_malformed_duration_without_writing(setup):
+    client, state = setup
+    today = _completion_fixture(state)
+    rest_id = state["occurrences"][1]["schedule_id"]
+    route = f"/api/schedule/occurrences/{today['schedule_id']}/complete"
+    assert client.post(route, json={"revision": 3, "durationMinutes": 601}).status_code == 422
+    assert client.post(route, json={"revision": 3, "durationMinutes": True}).status_code == 422
+    assert client.post(f"/api/schedule/occurrences/{rest_id}/complete",
+                       json={"revision": 3, "durationMinutes": None}).status_code == 409
+    assert client.post(f"/api/schedule/occurrences/{uuid4()}/complete",
+                       json={"revision": 3, "durationMinutes": None}).status_code == 404
+    assert not any(name == "complete" for name, _ in state["calls"])
+
+
+def test_completed_occurrence_retry_accepts_stale_revision_and_uses_same_rpc(setup):
+    client, state = setup
+    today = _completion_fixture(state)
+    today["status"] = "completed"
+    state["preferences"][0]["revision"] = 4
+    state["history"] = [
+        {"scheduled_date": "2026-12-01", "schedule_type": "workout", "status": "missed"},
+        {"scheduled_date": "2026-12-02", "schedule_type": "rest", "status": "planned"},
+        {"scheduled_date": "2026-12-03", "schedule_type": "workout", "status": "completed"},
+    ]
+    result = client.post(f"/api/schedule/occurrences/{today['schedule_id']}/complete",
+                         json={"revision": 3, "durationMinutes": None})
+    assert result.status_code == 200
+    assert result.json()["streak"] == {"current": 1, "best": 1}
+    assert next(value for name, value in state["calls"] if name == "complete")["p_expected_revision"] == 3
+
+
+def test_schedule_streak_excludes_cancelled_and_keeps_missed_history(setup):
+    client, state = setup
+    _completion_fixture(state)
+    state["history"] = [
+        {"scheduled_date": "2026-12-01", "schedule_type": "workout", "status": "completed"},
+        {"scheduled_date": "2026-12-02", "schedule_type": "workout", "status": "missed"},
+        {"scheduled_date": "2026-12-02", "schedule_type": "workout", "status": "cancelled"},
+        {"scheduled_date": "2026-12-03", "schedule_type": "workout", "status": "completed"},
+    ]
+    result = client.get("/api/schedule")
+    assert result.status_code == 200
+    assert result.json()["streak"] == {"current": 1, "best": 1}
+    history_call = state["history_params"][0]
+    assert history_call["status"] == "neq.cancelled"
+    assert history_call["workout_plan_id"] == f"eq.{PLAN}"

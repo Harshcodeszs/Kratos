@@ -243,3 +243,16 @@ def test_rescheduling_migration_is_service_only_and_preserves_prior_schema():
     assert "to authenticated" not in sql
     assert "create table" not in sql and "alter table" not in sql
     assert "delete from public.workout_log" not in sql
+
+
+def test_completion_migration_uses_existing_log_and_service_only_transaction():
+    sql = (MIGRATIONS / "011_workout_completion.sql").read_text().lower()
+    assert sql.count("\nbegin;") == sql.count("\ncommit;") == 1
+    assert "create function public.complete_workout_occurrence" in sql
+    assert "to_regprocedure('public.reschedule_workout_occurrence" in sql
+    assert "for update of p" in sql
+    assert "timezone(v_zone,now())::date" in sql
+    assert "insert into public.workout_log" in sql
+    assert "status='completed'" in sql and "revision=revision+1" in sql
+    assert "to service_role" in sql and "to authenticated" not in sql
+    assert "create table" not in sql and "alter table" not in sql

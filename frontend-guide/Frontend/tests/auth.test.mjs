@@ -85,6 +85,18 @@ test('schedule visit without a session resumes there after successful returning-
   assert.equal(second.redirect, ROUTES.profile);
 });
 
+test('real workout session keeps its dated occurrence for signed-in users but requires login otherwise', () => {
+  location.pathname = '/pages/app/workout-session.html';
+  location.href = 'http://localhost:5500/pages/app/workout-session.html?day=dated-occurrence';
+  setSession({access_token: 'access', refresh_token: 'refresh', user: {id: 'user-id'}});
+  requireAuth();
+  assert.equal(location.href, 'http://localhost:5500/pages/app/workout-session.html?day=dated-occurrence');
+
+  clearSession();
+  requireAuth();
+  assert.equal(location.href, '../auth/login.html');
+});
+
 test('ordinary login cannot follow an arbitrary return URL or bypass assessment', async () => {
   let answers = {age: 24};
   globalThis.fetch = async url => {

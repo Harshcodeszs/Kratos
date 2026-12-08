@@ -8,9 +8,8 @@ schedule without modifying the original AI-generated routine.
 
 ## Progress
 
-Status: In Progress
-Completed Deliverables: 4/5
-Progress: 80%
+Status: Completed for MVP (owner-approved)
+Completed Deliverables: 5/5
 
 ## Deliverables
 
@@ -75,11 +74,11 @@ Status: Completed (owner-approved)
 - Preserve original dates and rescheduling history.
 - Prevent modification of completed workouts.
 
-Verification: disposable local transactions covered move-versus-move and both move-versus-availability orders (stale losers returned PT409), with unchanged retained-data fingerprints. The local migration 010 permission review found service-role-only execution for its move and adjustment wrapper, with no direct execution grant on the legacy function for anon, authenticated or service_role. The owner confirmed Cloud migration 010, permission checks and successful browser smoke tests. Earlier owner-reported local browser checks covered future, today and next-week moves, the outside-availability warning, and moving then restoring a shortened workout. Missed-recovery browser testing and advanced Cloud edge cases are deferred; Cloud results were not independently audited by the AI.
+Verification: disposable local transactions covered move-versus-move and both move-versus-availability orders (stale losers returned PT409), with unchanged retained-data fingerprints. The local migration 010 permission review found service-role-only execution for its move and adjustment wrapper, with no direct execution grant on the legacy function for anon, authenticated or service_role. The owner confirmed Cloud migration 010, permission checks and browser smoke tests. Earlier owner-reported local browser checks covered future, today and next-week moves, the outside-availability warning, and moving then restoring a shortened workout. The owner later confirmed missed-workout recovery in the browser. Advanced Cloud edge cases remain deferred; Cloud results were not independently audited by the AI.
 
 ### Deliverable 5 — Workout Completion and Streaks
 
-Status: Planned
+Status: Completed for MVP (owner-approved).
 
 - Display scheduled workout sessions.
 - Track sets and rest timers locally.
@@ -89,6 +88,8 @@ Status: Planned
 - Prevent duplicate completion records.
 - Calculate workout streaks.
 - Preserve workout history.
+
+Verification: focused backend and frontend tests and disposable local completion fixtures covered one-log idempotency, revision/date/role denials, log-insertion rollback and a committed move racing a stale completion. The owner confirmed Cloud migration 011, permissions, manual browser completion, refresh and streak tests, and Cloud SQL showing the saved completion and actual duration. Cancelled occurrences are excluded from streak reads; missed history remains a break even after recovery. Advanced Cloud concurrency checks remain deferred.
 
 ## Technical Approach
 
@@ -119,11 +120,12 @@ No additional AI requests are required for adaptive scheduling.
 - Full concurrency and rejection tests were verified
   locally but not independently repeated in the cloud; populated-user
   schedule policy paths also need further cloud verification.
+- Backup restoration has not been tested.
 - Deliverable 2 cloud migration, manual workflow and integrity results
   are owner-reported, not an independent AI cloud audit.
 - Final frontend refinement is deferred to Phase 7.5.
 
 ## Completion Criteria
 
-Phase 6 is complete when all five deliverables are
-implemented, tested, verified, and documented.
+Phase 6 is complete for MVP by owner approval of all five deliverables.
+The Cloud checks and backup restoration listed above remain deferred.

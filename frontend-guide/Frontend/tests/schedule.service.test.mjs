@@ -1,5 +1,56 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+
+test('real schedule and plan link dated today to the existing session', async () => {
+  const schedule = await readFile(new URL('../js/pages/workout-schedule.js', import.meta.url), 'utf8');
+  const plan = await readFile(new URL('../js/pages/workout-plan.js', import.meta.url), 'utf8');
+  assert.match(schedule, /workout-session\.html\?day=/);
+  assert.match(schedule, /completeScheduledWorkout/);
+  assert.match(schedule, /schedule\.streak\.current/);
+  assert.match(plan, /workout-session\.html\?day=/);
+  const session = await readFile(new URL('../js/pages/workout-session.js', import.meta.url), 'utf8');
+  assert.match(session, /exerciseId: e\.exerciseId/);
+  assert.match(session, /USE_MOCK && canShorten/);
+  assert.match(session, /USE_MOCK \? '<button class="btn btn--primary ws-big" type="button" id="ws-share"/);
+});
+
+test('quick completion sends dated ID and revision, then reads server streak', async () => {
+  const store = new Map([['kratos_auth', JSON.stringify({
+    access_token: 'valid', refresh_token: 'refresh', expires_at: Date.now() / 1000 + 3600,
+  })]]);
+  globalThis.localStorage = {getItem: (key) => store.get(key) ?? null, removeItem: (key) => store.delete(key)};
+  globalThis.sessionStorage = {getItem: (key) => store.get(key) ?? null, removeItem: (key) => store.delete(key)};
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push([url, options]);
+    return {ok: true, status: 200, json: async () => url.endsWith('/complete')
+      ? {created: true}
+      : {today: '2026-12-08', revision: 4, routine: [], missedCandidates: [],
+        availability: {days: ['tue'], sessionMinutes: 45}, streak: {current: 2, best: 3},
+        occurrences: [{schedule_id: 'today-id', scheduled_date: '2026-12-08',
+          routine_day_id: null, status: 'completed', workout_duration: 45}]},
+    };
+  };
+  const service = await import('../js/services/schedule.service.js');
+  const result = await service.completeScheduledWorkout({scheduleId: 'today-id', revision: 3});
+  assert.deepEqual(JSON.parse(requests[0][1].body), {revision: 3, durationMinutes: null});
+  assert.equal(result.schedule.streak.current, 2);
+});
+
+test('quick completion distinguishes saved result from a failed schedule refresh', async () => {
+  const session = JSON.stringify({access_token: 'valid', refresh_token: 'refresh',
+    expires_at: Date.now() / 1000 + 3600});
+  globalThis.localStorage = {getItem: () => session, removeItem: () => {}};
+  globalThis.sessionStorage = {getItem: () => session, removeItem: () => {}};
+  globalThis.fetch = async (url) => url.endsWith('/complete')
+    ? {ok: true, status: 200, json: async () => ({created: true, streak: {current: 1, best: 1}})}
+    : {ok: false, status: 503, json: async () => ({detail: 'Unavailable'})};
+  const service = await import('../js/services/schedule.service.js');
+  const result = await service.completeScheduledWorkout({scheduleId: 'dated', revision: 1});
+  assert.equal(result.saved, true);
+  assert.equal(result.schedule, null);
+});
 
 test('real schedule maps saved routine only and confirms with preview revision', async () => {
   const store = new Map([['kratos_auth', JSON.stringify({
@@ -217,6 +268,40 @@ test('missing schedule horizon initializes once then reads once more', async () 
   assert.deepEqual(calls, [
     ['/schedule', 'GET'], ['/schedule/initialize', 'POST'], ['/schedule', 'GET'],
   ]);
+});
+
+test('missing schedule preferences initialize once and retry GET only once', async () => {
+  const store = new Map([['kratos_auth', JSON.stringify({
+    access_token: 'valid', refresh_token: 'refresh', expires_at: Date.now() / 1000 + 3600,
+  })]]);
+  globalThis.localStorage = {getItem: (key) => store.get(key) ?? null,
+    removeItem: (key) => store.delete(key)};
+  globalThis.sessionStorage = {getItem: (key) => store.get(key) ?? null,
+    removeItem: (key) => store.delete(key)};
+  const {getSchedule} = await import('../js/services/schedule.service.js');
+  for (const succeeds of [true, false]) {
+    const calls = [];
+    globalThis.fetch = async (url, opts) => {
+      calls.push([url.split('/api')[1], opts.method ?? 'GET']);
+      if (url.endsWith('/initialize')) {
+        return {ok: true, status: 200, json: async () => ({ok: true})};
+      }
+      if (calls.length === 1 || !succeeds) {
+        return {ok: false, status: 409, json: async () => ({
+          detail: {code: 'SCHEDULE_NOT_INITIALIZED', message: 'Initialize your schedule first'},
+        })};
+      }
+      return {ok: true, status: 200, json: async () => ({
+        today: '2026-12-14', revision: 1, routine: [], occurrences: [],
+      })};
+    };
+    if (succeeds) assert.equal((await getSchedule()).today, '2026-12-14');
+    else await assert.rejects(() => getSchedule(), (error) =>
+      error.status === 409 && error.code === 'SCHEDULE_NOT_INITIALIZED');
+    assert.deepEqual(calls, [
+      ['/schedule', 'GET'], ['/schedule/initialize', 'POST'], ['/schedule', 'GET'],
+    ]);
+  }
 });
 
 test('unrelated 409 cannot initialize and a second missing-horizon 409 cannot loop', async () => {

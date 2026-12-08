@@ -1,9 +1,11 @@
 # Kratos API
 
 Authentication, assessment, nutrition, undated workout routines, and
-Phase 6 schedule initialization and availability-adjustment endpoints live here.
-Migrations 001–008 were verified in a separate local Supabase instance. The owner
-manually applied 007 and 008 in cloud Supabase and confirmed Deliverables 1–2.
+Phase 6 scheduling and workout-completion endpoints live here.
+Phase 6 migrations 007–011 were verified locally; the owner confirmed their
+Cloud application and accepted all five deliverables for MVP. The owner also
+confirmed migration 011 permissions, browser completion/refresh/streak and
+missed-recovery checks, and Cloud SQL showing the saved completion and actual duration.
 No database migration is applied by the API.
 
 ## Local setup
@@ -66,6 +68,11 @@ Supabase project using the SQL editor:
      cloud application**, expected service-only function permissions and unchanged
      migration baseline counts. Adds the trusted atomic availability-adjustment
      RPC; requires 007. Do not rerun or apply automatically.
+  7. `009_workout_shortening.sql`, `010_workout_rescheduling.sql`, and
+     `011_workout_completion.sql` — verified locally and confirmed applied in Cloud
+     by the owner. Complete the migration sequence in order for other environments;
+     do not rerun applied migrations. Migration 011 uses a service-only completion
+     RPC, with permissions confirmed by the owner.
 
 ### Deliverable 1 — Completed
 
@@ -87,7 +94,10 @@ committed concurrent winner/loser test passed on a disposable local fixture,
 which was removed without changing retained data. Cloud results are
 owner-reported, not an independent AI cloud audit. Full concurrent winner/loser,
 negative-path and populated-user schedule policy checks were not independently
-repeated in cloud. Phase 6 remains In Progress; Deliverables 3–5 are not started.
+repeated in cloud. This was the Deliverable 2 verification boundary; the owner
+subsequently approved all five Phase 6 deliverables for MVP. Advanced Cloud
+concurrency and negative-path/populated-user policy checks remain deferred, and
+backup restoration has not been tested.
 
 ### Known limitation — Deliverable 1
 

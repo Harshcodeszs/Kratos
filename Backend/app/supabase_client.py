@@ -125,3 +125,6 @@ class TrustedSchedule:
 
     def reschedule(self, payload: dict) -> dict:
         return self._post("reschedule_workout_occurrence", payload)
+
+    def complete(self, payload: dict) -> dict:
+        return self._post("complete_workout_occurrence", payload)

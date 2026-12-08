@@ -63,7 +63,7 @@ Workflow: Plan → Review → Understand → Approve → Build → Test.
 
 ## Phase 6 — Adaptive Scheduling and Workout Completion
 
-**Status:** In Progress. Deliverables 1 and 2 are Completed; Deliverable 3 is accepted for MVP, with migration 009 confirmed in Cloud by the owner (manual Cloud shortening checks deferred). Deliverable 4 is Completed following owner-confirmed Cloud migration 010, permission checks and browser smoke tests. Deliverable 5 has not started.
+**Status:** Completed for MVP (owner-approved). Deliverables 1–5 are Completed. The owner confirmed Cloud migrations 007–011, including migration 011 permissions and Cloud SQL showing the saved completion and actual duration. Manual browser checks passed for completion, refresh, streaks and missed-workout recovery. Cloud outcomes are owner-reported, not an independent AI audit.
 
 - Create dated workout schedules with recovery days.
 - Support deterministic rescheduling and shorter alternatives that keep original target muscles and fitness goals without modifying the original routine.
@@ -73,8 +73,8 @@ Workflow: Plan → Review → Understand → Approve → Build → Test.
 - Persist completed workouts and calculate streaks on the backend.
 - Preserve historical logs and prevent duplicate completions.
 - Test schedule transitions, atomic updates and RLS with populated records.
-- Remaining verification: accepted privileged-deletion initialization edge case; full concurrent winner/loser and negative-path/populated-user schedule policy checks passed locally but were not independently repeated in cloud. Cloud verification for Deliverable 2 is owner-reported, not an AI-run audit.
-- Deliverable 4 supports same-week one-time moves (including today and next week), same-week missed recovery, and an explicit exception for dates outside saved availability; unchanged availability submissions preserve manual moves. The owner confirmed Cloud migration 010, permission checks and successful browser smoke tests. Missed-recovery browser testing and advanced Cloud edge cases are deferred.
+- Remaining verification: advanced Cloud concurrency and negative-path/populated-user schedule policy checks were tested locally but not independently repeated in Cloud; backup restoration has not been tested. The privileged-deletion initialization edge case remains an accepted limitation.
+- Deliverable 4 supports same-week one-time moves (including today and next week), same-week missed recovery, and an explicit exception for dates outside saved availability; unchanged availability submissions preserve manual moves. The owner confirmed Cloud migration 010, permission checks and browser smoke tests, and later confirmed missed-workout recovery in the browser.
 
 ## Phase 7 — Dashboard and Core MVP Verification
 

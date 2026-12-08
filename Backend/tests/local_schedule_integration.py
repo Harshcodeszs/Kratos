@@ -309,12 +309,20 @@ def load_fixture(plan_id):
     return data
 
 
-def drop_fixture(record):
+def drop_fixture(record, *, completed_fixture=False):
     """Remove exactly the created IDs, including retained child history."""
     plan = sql_literal(record["plan"])
     user = sql_literal(record["user"])
     assessment = sql_literal(record["assessment"])
     routines = ",".join(sql_literal(value) + "::uuid" for value in record["routine"])
+    if completed_fixture:
+        pg(f"""
+          begin;
+          set local session_replication_role='replica';
+          delete from public.plan_exercise where schedule_id in
+            (select schedule_id from public.workout_schedule where workout_plan_id={plan}::uuid);
+          commit;
+        """)
     pg(f"""
       begin;
       delete from public.workout_log where schedule_id in
@@ -1110,6 +1118,155 @@ def missed_recovery_lab():
         assert manual_snapshot() == manual_before, "Manual accounts changed"
 
 
+def completion_lab():
+    """Only newly created local records; verify persistence and exact-ID cleanup."""
+    before, manual_before = fingerprint(), manual_snapshot()
+    zone, _ = pick_zone(lambda value: value.isoweekday() <= 6)
+    assert zone
+    today = local_today(zone)
+    fixture = create_fixture("d5-completion", ["chest"],
+                             [WEEKDAYS[today.weekday()]], 75, zone,
+                             sets=4, repetitions="20", exercise_count=4)
+    try:
+        record = load_fixture(fixture["plan"])
+        source = next(row for row in record["rows"] if row["scheduled_date"] == record["today"])
+        rest = next(row for row in record["rows"] if row["routine_day_id"] is None)
+        future = next(row for row in record["rows"] if row["routine_day_id"]
+                      and row["scheduled_date"] > record["today"])
+
+        def call(row=source, *, user=None, revision=1, minutes="40", day=None):
+            return ("public.complete_workout_occurrence("
+                    f"{sql_literal(user or record['user'])}::uuid,"
+                    f"{sql_literal(record['plan'])}::uuid,"
+                    f"{sql_literal(day or record['today'])}::date,"
+                    f"{sql_literal(row['schedule_id'])}::uuid,"
+                    f"{revision}::bigint,{minutes}::smallint)")
+
+        expect_error(call(user=str(uuid4())), "PT403")
+        expect_error(call(), "PT403",
+                     before="set local request.jwt.claim.role='authenticated';")
+        expect_error(call(rest), "PT409")
+        expect_error(call(future), "PT409")
+        expect_error(call(day=(today + timedelta(days=1)).isoformat()), "PT409")
+        expect_error(call(revision=2), "PT409")
+        expect_error(call(minutes="601"), "PT422")
+        expect_error(call(), "PT409", before=f"""
+          update public.workout_schedule set status='completed'
+            where schedule_id={sql_literal(source['schedule_id'])}::uuid;
+        """)
+        expect_error(call(), "P0001", before=f"""
+          set local role postgres;
+          create function pg_temp.reject_completion_fixture() returns trigger
+          language plpgsql as $fn$ begin raise exception 'Forced log failure'; end $fn$;
+          create trigger reject_completion_fixture before insert on public.workout_log
+            for each row execute function pg_temp.reject_completion_fixture();
+          set local role service_role;
+        """)
+        assert json.loads(pg(f"""
+          select jsonb_build_object(
+            'status',(select status from public.workout_schedule
+              where schedule_id={sql_literal(source['schedule_id'])}::uuid),
+            'logs',(select count(*) from public.workout_log
+              where schedule_id={sql_literal(source['schedule_id'])}::uuid));
+        """).stdout.strip()) == {"status": "planned", "logs": 0}
+        result = tx(call(), after=f"""
+          select {call(revision=1, minutes="60")};
+          select jsonb_build_object(
+            'status',(select status from public.workout_schedule
+              where schedule_id={sql_literal(source['schedule_id'])}::uuid),
+            'revision',(select revision from public.schedule_preference
+              where workout_plan_id={sql_literal(record['plan'])}::uuid),
+            'logs',(select count(*) from public.workout_log
+              where schedule_id={sql_literal(source['schedule_id'])}::uuid),
+            'duration',(select duration from public.workout_log
+              where schedule_id={sql_literal(source['schedule_id'])}::uuid));
+        """)
+        first, repeated, saved = (json.loads(line) for line in
+                                  result.stdout.strip().splitlines()[-3:])
+        assert first["created"] is True
+        assert repeated["created"] is False
+        expect_error(call(rest), "PT409")
+        assert saved == {"status": "completed", "revision": 2, "logs": 1,
+                         "duration": 40}, saved
+        print("PASS completion idempotency, invalid dates, denied roles, rollback on log failure",
+              flush=True)
+    finally:
+        drop_fixture(fixture)
+        assert fingerprint() == before, "Completion fixture changed retained data"
+        assert manual_snapshot() == manual_before, "Manual accounts changed"
+
+
+def completion_races():
+    """Competing completion waits for a committed move; no log or partial status survives."""
+    before, manual_before = fingerprint(), manual_snapshot()
+    zone, _ = pick_zone(lambda value: value.isoweekday() <= 5)
+    assert zone
+    today = local_today(zone)
+    fixture = create_fixture("d5-move-race", ["chest"],
+                             [WEEKDAYS[today.weekday()]], 75, zone,
+                             sets=4, repetitions="20", exercise_count=4)
+    winner = None
+    try:
+        record = load_fixture(fixture["plan"])
+        source = next(row for row in record["rows"] if row["scheduled_date"] == record["today"])
+        target = next(row for row in record["rows"]
+                      if row["scheduled_date"] == (today + timedelta(days=1)).isoformat())
+        snapshot = load_snapshot(source["schedule_id"])
+        move = ("public.reschedule_workout_occurrence("
+                f"{sql_literal(record['user'])}::uuid,"
+                f"{sql_literal(record['plan'])}::uuid,"
+                f"{sql_literal(record['today'])}::date,"
+                f"{sql_literal(source['schedule_id'])}::uuid,"
+                f"{sql_literal(source['scheduled_date'])}::date,"
+                f"{sql_literal(target['schedule_id'])}::uuid,"
+                f"{sql_literal(target['scheduled_date'])}::date,1::bigint,"
+                f"{sql_literal(json.dumps(snapshot))}::jsonb,true::boolean)")
+        complete = ("public.complete_workout_occurrence("
+                    f"{sql_literal(record['user'])}::uuid,"
+                    f"{sql_literal(record['plan'])}::uuid,"
+                    f"{sql_literal(record['today'])}::date,"
+                    f"{sql_literal(source['schedule_id'])}::uuid,1::bigint,null::smallint)")
+        command = ["docker", "exec", "-i", CONTAINER, "psql", "-U", "postgres",
+                   "-d", "postgres", "-X", "-Atq", "-v", "ON_ERROR_STOP=1",
+                   "-v", "VERBOSITY=verbose"]
+        winner = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True, bufsize=1)
+        winner.stdin.write(f"""begin;
+          set local role service_role;
+          set local request.jwt.claim.role='service_role';
+          select {move};
+          select 'MOVE_LOCKED';
+          select pg_sleep(2);
+          commit;
+        """)
+        winner.stdin.close()
+        while True:
+            line = winner.stdout.readline()
+            assert line, "Move stopped before locking plan"
+            if line.strip() == "MOVE_LOCKED":
+                break
+        started = time.monotonic()
+        stale = tx(complete, ok=False)
+        assert time.monotonic() - started >= 1, "Completion did not wait for move"
+        assert "PT409" in stale.stderr, stale.stderr
+        assert winner.wait(timeout=30) == 0, winner.stderr.read()
+        assert json.loads(pg(f"""
+          select jsonb_build_object(
+            'source',(select status from public.workout_schedule where
+              schedule_id={sql_literal(source['schedule_id'])}::uuid),
+            'logs',(select count(*) from public.workout_log l
+              join public.workout_schedule s using(schedule_id)
+              where s.workout_plan_id={sql_literal(record['plan'])}::uuid));
+        """).stdout.strip()) == {"source": "cancelled", "logs": 0}
+        print("PASS committed move blocks stale concurrent completion without a log", flush=True)
+    finally:
+        if winner is not None and winner.poll() is None:
+            winner.wait(timeout=30)
+        drop_fixture(fixture)
+        assert fingerprint() == before, "Completion race changed retained data"
+        assert manual_snapshot() == manual_before, "Manual accounts changed"
+
+
 def rescheduling_races():
     """Committed winning move must serialize competing moves and availability."""
     before, manual_before = fingerprint(), manual_snapshot()
@@ -1587,5 +1744,9 @@ if __name__ == "__main__":
         missed_recovery_lab()
     elif sys.argv[1:] == ["--rescheduling-races"]:
         rescheduling_races()
+    elif sys.argv[1:] == ["--completion"]:
+        completion_lab()
+    elif sys.argv[1:] == ["--completion-races"]:
+        completion_races()
     else:
         main()

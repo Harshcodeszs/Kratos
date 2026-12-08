@@ -10,6 +10,7 @@ import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException
 
 from .assessment import owned_rows, upstream_error
+from .completion_rules import streak
 from .profile import current_profile, get_rest, get_settings
 from .scheduling_rules import initial_schedule, adjustment, reschedule_preview
 from .shortening_rules import CannotShorten, preview_shortening
@@ -20,11 +21,13 @@ router = APIRouter(prefix="/api")
 logger = logging.getLogger(__name__)
 _OPERATIONS = frozenset({
     "fitness_assessment", "workout_plan", "routine_day",
-    "schedule_preference", "workout_schedule", "plan_exercise", "routine_exercise", "exercise",
+    "schedule_preference", "workout_schedule", "workout_log",
+    "plan_exercise", "routine_exercise", "exercise",
     "rpc/schedule_local_today", "rpc/initialize_workout_schedule",
     "rpc/adjust_workout_schedule", "rpc/shorten_workout_occurrence",
     "rpc/restore_workout_occurrence",
     "rpc/reschedule_workout_occurrence",
+    "rpc/complete_workout_occurrence",
 })
 _SAFE_CODE = re.compile(r"(?:PGRST[0-9]{3}|[A-Z0-9]{5})\Z")
 
@@ -62,6 +65,11 @@ def schedule_context(token, user_id, rest, trusted):
         "select": "workout_plan_id,available_days,session_minutes,revision",
         "workout_plan_id": f"eq.{plan_id}", "limit": 2,
     })
+    if not prefs:
+        raise HTTPException(409, detail={
+            "code": "SCHEDULE_NOT_INITIALIZED",
+            "message": "Initialize your schedule first",
+        })
     if len(prefs) != 1 or prefs[0].get("workout_plan_id") != plan_id:
         raise HTTPException(409, detail="Initialize your schedule first")
     today = date.fromisoformat(trusted.today(user_id))
@@ -141,6 +149,18 @@ def missed_candidates(token, plan, today, rest):
             and monday.isoformat() <= row["scheduled_date"] < today.isoformat()]
 
 
+def schedule_streak(token, plan, today, rest):
+    rows = rest.get("workout_schedule", token, {
+        "select": "scheduled_date,schedule_type,status",
+        "workout_plan_id": f"eq.{plan}", "status": "neq.cancelled",
+        "scheduled_date": f"lte.{today.isoformat()}", "order": "scheduled_date.asc",
+    })
+    try:
+        return streak(rows, today)
+    except (ValueError, KeyError, TypeError):
+        raise HTTPException(409, detail="Schedule history needs review") from None
+
+
 @router.get("/schedule")
 def get_schedule(account: tuple[str, str, dict] = Depends(current_profile),
                  rest: SupabaseREST = Depends(get_rest),
@@ -151,7 +171,8 @@ def get_schedule(account: tuple[str, str, dict] = Depends(current_profile),
         return {"workoutPlanId": plan, "today": today.isoformat(), "revision": pref["revision"],
                 "availability": {"days": pref["available_days"], "sessionMinutes": pref["session_minutes"]},
                 "routine": routine, "occurrences": rows,
-                "missedCandidates": missed_candidates(token, plan, today, rest)}
+                "missedCandidates": missed_candidates(token, plan, today, rest),
+                "streak": schedule_streak(token, plan, today, rest)}
     except httpx.HTTPStatusError as exc:
         schedule_failure(exc)
     except httpx.HTTPError as exc:
@@ -266,13 +287,22 @@ def initialize_schedule(
         raise upstream_error(exc) from None
 
 
-def shortening_context(schedule_id: UUID, account, rest, trusted):
+def shortening_context(schedule_id: UUID, account, rest, trusted, *, allow_completed=False):
     token, user_id, _ = account
     plan, routine, pref, today, rows = schedule_context(token, user_id, rest, trusted)
     row = next((entry for entry in rows if entry["schedule_id"] == str(schedule_id)), None)
+    if row is None and allow_completed:
+        past = rest.get("workout_schedule", token, {
+            "select": "schedule_id,workout_plan_id,scheduled_date,routine_day_id,status,workout_duration,shortened_from_id,shortened_at",
+            "workout_plan_id": f"eq.{plan}", "schedule_id": f"eq.{schedule_id}", "limit": 1,
+        })
+        row = next((item for item in past if item["schedule_id"] == str(schedule_id)
+                    and item["workout_plan_id"] == plan and item["status"] == "completed"), None)
     if row is None:
         raise HTTPException(404, detail="Scheduled workout not found")
-    if row["routine_day_id"] is None or row["status"] != "planned":
+    if row["routine_day_id"] is None or (
+        row["status"] != "planned" and not (allow_completed and row["status"] == "completed")
+    ):
         raise HTTPException(409, detail="Workout is not available for shortening")
     day = next((item for item in routine if item["routine_day_id"] == row["routine_day_id"]), None)
     if not day:
@@ -284,14 +314,18 @@ def shortening_context(schedule_id: UUID, account, rest, trusted):
     if not snapshots or any(item["schedule_id"] != str(schedule_id) for item in snapshots):
         raise HTTPException(409, detail="Exercise snapshot unavailable")
     catalog = rest.get("exercise", token, {
-        "select": "exercise_id,exercise_name,muscle_groups",
+        "select": "exercise_id,exercise_name,muscle_groups,instructions,equipment,safety_tips",
         "exercise_id": f"in.({','.join(item['exercise_id'] for item in snapshots)})",
     })
     lookup = {item["exercise_id"]: item for item in catalog}
     if len(lookup) != len(snapshots):
         raise HTTPException(409, detail="Exercise catalog unavailable")
     entries = [{**item, "muscle_groups": lookup[item["exercise_id"]]["muscle_groups"],
-                "name": lookup[item["exercise_id"]]["exercise_name"]} for item in snapshots]
+                "name": lookup[item["exercise_id"]]["exercise_name"],
+                "cue": lookup[item["exercise_id"]].get("instructions") or "",
+                "equipment": lookup[item["exercise_id"]].get("equipment") or "Bodyweight",
+                "safetyTips": lookup[item["exercise_id"]].get("safety_tips") or ""}
+               for item in snapshots]
     return plan, day, pref, today, row, snapshots, entries
 
 
@@ -398,12 +432,70 @@ def confirm_move(schedule_id: UUID, body: dict = Body(...),
 
 @router.get("/schedule/occurrences/{schedule_id}")
 def get_occurrence(schedule_id: UUID, account=Depends(current_profile),
-                   rest: SupabaseREST = Depends(get_rest),
-                   trusted: TrustedSchedule = Depends(get_trusted_schedule)):
+                    rest: SupabaseREST = Depends(get_rest),
+                    trusted: TrustedSchedule = Depends(get_trusted_schedule)):
     try:
-        _, day, pref, _, row, _, entries = shortening_context(schedule_id, account, rest, trusted)
-        return {"occurrence": row, "routine": day, "revision": pref["revision"],
-                "exercises": entries, "shortened": bool(row.get("shortened_from_id"))}
+        plan, day, pref, _, row, _, entries = shortening_context(
+            schedule_id, account, rest, trusted, allow_completed=True)
+        result = {"occurrence": row, "routine": day, "revision": pref["revision"],
+                  "exercises": entries, "shortened": bool(row.get("shortened_from_id"))}
+        if row["status"] == "completed":
+            logs = rest.get("workout_log", account[0], {
+                "select": "schedule_id,duration,completed_at",
+                "schedule_id": f"eq.{schedule_id}", "limit": 2,
+            })
+            if len(logs) != 1 or logs[0]["schedule_id"] != str(schedule_id):
+                raise HTTPException(409, detail="Completion history unavailable")
+            result["completion"] = {
+                "duration_minutes": logs[0]["duration"],
+                "completed_at": logs[0]["completed_at"],
+                "streak": schedule_streak(account[0], plan,
+                                          date.fromisoformat(row["scheduled_date"]), rest),
+            }
+        return result
+    except httpx.HTTPStatusError as exc:
+        schedule_failure(exc)
+    except httpx.HTTPError as exc:
+        raise upstream_error(exc) from None
+
+
+@router.post("/schedule/occurrences/{schedule_id}/complete")
+def complete_occurrence(schedule_id: UUID, body: dict = Body(...),
+                        account=Depends(current_profile),
+                        rest: SupabaseREST = Depends(get_rest),
+                        trusted: TrustedSchedule = Depends(get_trusted_schedule)):
+    if set(body) != {"revision", "durationMinutes"} or type(body["revision"]) is not int \
+            or body["revision"] < 1 or (body["durationMinutes"] is not None
+            and (type(body["durationMinutes"]) is not int
+                 or not 1 <= body["durationMinutes"] <= 600)):
+        raise HTTPException(422, detail="Preview revision and valid duration required")
+    token, user_id, _ = account
+    try:
+        plan, _, pref, today, rows = schedule_context(token, user_id, rest, trusted)
+        matching = next((row for row in rows if row["schedule_id"] == str(schedule_id)), None)
+        if matching is None:
+            past = rest.get("workout_schedule", token, {
+                "select": "schedule_id,workout_plan_id,scheduled_date,routine_day_id,status",
+                "workout_plan_id": f"eq.{plan}", "schedule_id": f"eq.{schedule_id}", "limit": 1,
+            })
+            matching = next((row for row in past if row["schedule_id"] == str(schedule_id)
+                             and row["workout_plan_id"] == plan), None)
+        if matching is None:
+            raise HTTPException(404, detail="Scheduled workout not found")
+        if matching["routine_day_id"] is None or (
+            matching["status"] != "completed" and (
+                matching["status"] != "planned"
+                or matching["scheduled_date"] != today.isoformat())
+        ):
+            raise HTTPException(409, detail="Workout unavailable for completion")
+        if matching["status"] == "planned" and body["revision"] != pref["revision"]:
+            raise HTTPException(409, detail="Schedule changed; reload and retry")
+        result = trusted.complete({
+            "p_user_id": user_id, "p_plan_id": plan, "p_today": today.isoformat(),
+            "p_schedule_id": str(schedule_id), "p_expected_revision": body["revision"],
+            "p_duration_minutes": body["durationMinutes"],
+        })
+        return {**result, "streak": schedule_streak(token, plan, today, rest)}
     except httpx.HTTPStatusError as exc:
         schedule_failure(exc)
     except httpx.HTTPError as exc:

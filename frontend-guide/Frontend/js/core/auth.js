@@ -77,7 +77,8 @@ export function requireAuth() {
       && !location.pathname.endsWith('/assessment.html')
       && !location.pathname.endsWith('/nutrition-plan.html')
        && !location.pathname.endsWith('/workout-plan.html')
-       && !location.pathname.endsWith('/workout-schedule.html')) location.href = '../app/profile-settings.html';
+       && !location.pathname.endsWith('/workout-schedule.html')
+       && !location.pathname.endsWith('/workout-session.html')) location.href = '../app/profile-settings.html';
 }
 export function postLoginDestination(defaultRoute) {
   if (USE_MOCK) return defaultRoute;

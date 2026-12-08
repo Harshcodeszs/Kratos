@@ -1,5 +1,6 @@
 // Workout session (06d), Leave dialog (06o) and Workout complete (06n). UI only: data comes from services/session.service.js (mock for now).
 import {$, esc} from '../core/utils.js';
+import {USE_MOCK} from '../core/config.js';
 import {requireAuth} from '../core/auth.js';
 import {toast} from '../components/toast.js';
 import {openDialog} from '../components/dialog.js';
@@ -52,7 +53,9 @@ function percent() {
 
 // ---- saving ----
 function persist() {
-  return saveProgress({dayId: day.id, state: {elapsed: elapsed(), exercises: ex}}).catch(() => {}); // a failed save must never stop the workout
+  return saveProgress({dayId: day.id, state: {
+    elapsed: elapsed(), restEndsAt: phase === 'rest' ? restEndsAt : null, exercises: ex,
+  }}).catch(() => {}); // a failed save must never stop the workout
 }
 
 // ---- the session screen (06d) ----
@@ -132,9 +135,9 @@ function listCard() {
         </li>`;
       }).join('')}</ol>
       <div class="ws-side__foot">
-        ${canShorten ? '<button class="ws-link" type="button" id="ws-shorten">Short on time? Shorten the rest →</button>' : ''}
+        ${USE_MOCK && canShorten ? '<button class="ws-link" type="button" id="ws-shorten">Short on time? Shorten the rest →</button>' : ''}
         <button class="btn ws-finish" type="button" id="ws-finish">Finish workout</button>
-        <p>Finishing marks today done and updates your streak.</p>
+        <p>${USE_MOCK ? 'Finishing marks today done and updates your streak.' : 'Finishing records a self-reported workout, even if some sets are unfinished.'}</p>
       </div>
     </section>`;
 }
@@ -162,6 +165,14 @@ function updateRest() {
   if (c) c.textContent = clock(elapsed());
   if (phase !== 'rest' || !$('#ws-arc')) return;
   const left = restLeft();
+  if (!left) {
+    phase = 'set';
+    restEndsAt = 0;
+    restTotal = 0;
+    persist();
+    render();
+    return;
+  }
   $('#ws-rest-time').textContent = `${Math.floor(left / 60)}:${pad(left % 60)}`;
   $('#ws-rest-label').textContent = left === 0 ? 'Ready' : 'Rest';
   $('#ws-arc').setAttribute('stroke-dashoffset', String(RING * (1 - (restTotal ? left / restTotal : 0))));
@@ -205,7 +216,7 @@ function openExit(trigger) {
   dlg.el.classList.add('dlg--leave');
   dlg.set(`
     <h2 class="dlg__title" id="dlg-title">Leave this workout?</h2>
-    <p class="dlg__sub">Your progress is saved. You can pick up where you left off.</p>
+      <p class="dlg__sub">${USE_MOCK ? 'Your progress is saved. You can pick up where you left off.' : 'Your progress stays on this device. You can pick up where you left off.'}</p>
     <div class="dlg__actions"><button class="btn" type="button" id="leave-go">Leave workout</button><button class="btn btn--primary" type="button" data-close>Keep going</button></div>`);
   dlg.el.querySelector('#leave-go').addEventListener('click', async (e) => {
     e.currentTarget.disabled = true;
@@ -285,17 +296,18 @@ function renderComplete(s) {
       <h1 id="win-title" tabindex="-1">Workout complete</h1>
       <p class="ws-win__sub">Nice work. ${esc(day.title)} is done.</p>
       <dl class="ws-stats">
-        <div><dt>Time</dt><dd>${Number(s.minutes)} min</dd></div>
-        <div><dt>Exercises</dt><dd>${Number(s.done)} of ${Number(s.total)}</dd></div>
+        ${s.minutes == null ? '' : `<div><dt>Time</dt><dd>${Number(s.minutes)} min</dd></div>`}
+        ${s.done == null || s.total == null ? '' : `<div><dt>Exercises</dt><dd>${Number(s.done)} of ${Number(s.total)}</dd></div>`}
         <div><dt>Streak</dt><dd class="ws-stats__hot">${Number(s.streak)} in a row</dd></div>
       </dl>
       <p class="ws-win__note">Eat your protein and get some rest.${s.next ? `<br>Next up: ${esc(s.next.title)} on ${esc(s.next.weekday)}.` : ''}</p>
-      <button class="btn btn--primary ws-big" type="button" id="ws-share">Share to feed</button>
+       ${USE_MOCK ? '<button class="btn btn--primary ws-big" type="button" id="ws-share">Share to feed</button>' : ''}
       <a class="btn ws-big ws-back" href="${DASH_URL}">Back to dashboard</a>
     </section>`;
+  $('#ws').setAttribute('aria-busy', 'false');
   live('Workout complete.');
   $('#win-title').focus();
-  $('#ws-share').addEventListener('click', async (e) => {
+  $('#ws-share')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
     btn.textContent = 'Sharing…';
@@ -339,17 +351,32 @@ window.addEventListener('pagehide', () => { if (day && !finishing) persist(); })
 
 // ---- start ----
 try {
-  const {day: d, saved} = await getWorkoutSession({dayId: new URLSearchParams(location.search).get('day')});
+  const {day: d, saved, completed} = await getWorkoutSession({
+    dayId: new URLSearchParams(location.search).get('day'),
+  });
   day = d;
-  ex = (saved?.exercises ?? d.exercises).map((e) => ({
-    name: e.name, cue: e.cue, equipment: e.equipment, reps: e.reps, sets: e.sets, restSec: e.restSec,
-    setsDone: e.setsDone ?? 0, status: e.status ?? 'todo',
-  }));
-  startedAt = Date.now() - (saved?.elapsed ?? 0) * 1000;
-  cur = nextTodo(0);
-  render();
-  tick = setInterval(updateRest, 1000);
-  if (saved) toast('Welcome back. You are right where you left off.');
+  if (completed) {
+    finishing = true;
+    renderComplete(completed);
+  } else {
+    ex = (saved?.exercises ?? d.exercises).map((e) => ({
+      exerciseId: e.exerciseId, name: e.name, cue: e.cue, equipment: e.equipment, reps: e.reps, sets: e.sets, restSec: e.restSec,
+      setsDone: e.setsDone ?? 0, status: e.status ?? 'todo',
+    }));
+    startedAt = Date.now() - (saved?.elapsed ?? 0) * 1000;
+    cur = nextTodo(0);
+    if (saved?.restEndsAt && cur !== -1 && ex[cur].setsDone > 0
+        && ex[cur].setsDone < ex[cur].sets && saved.restEndsAt > Date.now()) {
+      phase = 'rest';
+      restEndsAt = saved.restEndsAt;
+      restTotal = ex[cur].restSec;
+    } else if (saved?.restEndsAt) {
+      persist();
+    }
+    render();
+    tick = setInterval(updateRest, 1000);
+    if (saved) toast('Welcome back. You are right where you left off.');
+  }
 } catch {
   renderError();
 }

@@ -115,7 +115,7 @@ Users can create, edit, and delete personal posts, upload pictures, share system
 **Workout streak rules:**
 - Completed scheduled workouts increase the streak.
 - Scheduled rest days do not break the streak.
-- Missed workouts break the streak unless validly rescheduled.
+- Missed workouts break the streak, even if later recovered; completing the recovered occurrence starts a new run rather than restoring the previous one. A workout moved before it becomes missed preserves continuity. Cancelled occurrences do not count; scheduled rest days are neutral.
 - Streaks are calculated by the backend from self-reported workout completions, not independently verified physical activity.
 
 In-progress set-by-set workout state remains on the device; completed scheduled workouts are persisted in `WORKOUT_LOG` in Supabase. Supplements use direct admin create/read/update/delete without draft or publication status. Admin nutrition-content management is outside the approved scope.
