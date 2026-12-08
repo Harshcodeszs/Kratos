@@ -9,8 +9,8 @@ schedule without modifying the original AI-generated routine.
 ## Progress
 
 Status: In Progress
-Completed Deliverables: 2/5
-Progress: 40%
+Completed Deliverables: 4/5
+Progress: 80%
 
 ## Deliverables
 
@@ -55,7 +55,7 @@ Verification:
 
 ### Deliverable 3 — Workout Shortening
 
-Status: Planned
+Status: Completed
 
 - Allow users to shorten scheduled workouts.
 - Adjust sets, rest periods, and exercise selection.
@@ -66,7 +66,7 @@ Status: Planned
 
 ### Deliverable 4 — Workout Rescheduling
 
-Status: Planned
+Status: Completed (owner-approved)
 
 - Move workouts to another eligible date.
 - Preview and confirm rescheduling.
@@ -74,6 +74,8 @@ Status: Planned
 - Support same-week recovery of missed workouts.
 - Preserve original dates and rescheduling history.
 - Prevent modification of completed workouts.
+
+Verification: disposable local transactions covered move-versus-move and both move-versus-availability orders (stale losers returned PT409), with unchanged retained-data fingerprints. The local migration 010 permission review found service-role-only execution for its move and adjustment wrapper, with no direct execution grant on the legacy function for anon, authenticated or service_role. The owner confirmed Cloud migration 010, permission checks and successful browser smoke tests. Earlier owner-reported local browser checks covered future, today and next-week moves, the outside-availability warning, and moving then restoring a shortened workout. Missed-recovery browser testing and advanced Cloud edge cases are deferred; Cloud results were not independently audited by the AI.
 
 ### Deliverable 5 — Workout Completion and Streaks
 

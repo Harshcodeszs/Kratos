@@ -81,6 +81,58 @@ test('real shortening targets one occurrence and refreshes after confirmation an
   assert.equal(JSON.parse(requests[5][1].body).revision, 2);
 });
 
+test('rescheduling exposes today and missed choices and confirms an outside-availability date', async () => {
+  const store = new Map([['kratos_auth', JSON.stringify({
+    access_token: 'valid', refresh_token: 'refresh', expires_at: Date.now() / 1000 + 3600,
+  })]]);
+  globalThis.localStorage = {getItem: (k) => store.get(k) ?? null, removeItem: (k) => store.delete(k)};
+  globalThis.sessionStorage = {getItem: (k) => store.get(k) ?? null, removeItem: (k) => store.delete(k)};
+  const requests = [];
+  globalThis.fetch = async (url, opts) => {
+    requests.push([url, opts]);
+    if (url.endsWith('/reschedule-preview')) return {ok: true, status: 200, json: async () => ({
+      kind: 'move', revision: 3, sourceDate: '2026-12-03', targetDate: '2026-12-05',
+      outsideAvailability: true, title: 'Push Day', minutes: 30, shortened: true,
+    })};
+    if (url.endsWith('/reschedule')) return {ok: true, status: 200, json: async () => ({
+      schedule_id: 'moved', revision: 4,
+    })};
+    return {ok: true, status: 200, json: async () => ({
+      today: '2026-12-03', revision: requests.length > 2 ? 4 : 3,
+      availability: {days: ['thu'], sessionMinutes: 75},
+      routine: [{routine_day_id: 'push', title: 'Push Day', day_order: 1}],
+      missedCandidates: [{schedule_id: 'missed', scheduled_date: '2026-12-02',
+        routine_day_id: 'push', status: 'missed', workout_duration: 75}],
+      occurrences: [
+        {schedule_id: 'today', scheduled_date: '2026-12-03', routine_day_id: 'push',
+          status: 'planned', workout_duration: 30, shortened_from_id: 'original'},
+        {schedule_id: 'rest', scheduled_date: '2026-12-05', routine_day_id: null,
+          status: 'planned', workout_duration: null},
+        {schedule_id: 'next', scheduled_date: '2026-12-10', routine_day_id: 'push',
+          status: 'planned', workout_duration: 75},
+        {schedule_id: 'next-rest', scheduled_date: '2026-12-11', routine_day_id: null,
+          status: 'planned', workout_duration: null},
+      ],
+    })};
+  };
+  const service = await import('../js/services/schedule.service.js');
+  const schedule = await service.getSchedule();
+  const sources = service.reschedulingSources(schedule);
+  assert.deepEqual(sources.map((row) => row.schedule_id), ['missed', 'today', 'next']);
+  assert.deepEqual(service.reschedulingTargets(schedule, sources[1]).map((row) => row.schedule_id), ['rest']);
+  assert.deepEqual(service.reschedulingTargets(schedule, sources[2]).map((row) => row.schedule_id), ['next-rest']);
+  const preview = await service.previewRescheduling({scheduleId: 'today', targetDate: '2026-12-05'});
+  assert.equal(preview.outsideAvailability, true);
+  assert.match(service.reschedulingNotice(preview), /outside your saved training days/i);
+  assert.equal(service.reschedulingNotice({...preview, outsideAvailability: false}), '');
+  const updated = await service.confirmRescheduling({scheduleId: 'today', targetDate: '2026-12-05',
+    revision: preview.revision, acknowledgeOutsideAvailability: true});
+  assert.equal(updated.schedule.revision, 4);
+  assert.deepEqual(JSON.parse(requests[2][1].body), {
+    targetDate: '2026-12-05', revision: 3, acknowledgeOutsideAvailability: true,
+  });
+});
+
 test('shortened variants are keyed by occurrence, date, and routine day', async () => {
   const {shortenedVariants} = await import('../js/services/schedule.service.js');
   const schedule = {occurrences: [

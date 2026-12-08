@@ -96,6 +96,37 @@ function realSchedule(data) {
 export const getScheduledOccurrence = ({scheduleId}) => api(`/schedule/occurrences/${encodeURIComponent(scheduleId)}`);
 export const workoutPlanOccurrenceLink = (scheduleId) =>
   `workout-plan.html?occurrence=${encodeURIComponent(scheduleId)}`;
+const mondayFor = (iso) => {
+  const day = new Date(`${iso}T12:00:00Z`);
+  day.setUTCDate(day.getUTCDate() - (day.getUTCDay() + 6) % 7);
+  return day.toISOString().slice(0, 10);
+};
+export function reschedulingSources(schedule) {
+  return [...(schedule?.missedCandidates ?? []), ...(schedule?.occurrences ?? [])]
+    .filter((row) => row.routine_day_id && (row.status === 'planned'
+      || (row.status === 'missed' && row.scheduled_date < schedule.today))
+      && (row.scheduled_date >= schedule.today || mondayFor(row.scheduled_date) === mondayFor(schedule.today)))
+    .sort((a, b) => a.scheduled_date.localeCompare(b.scheduled_date));
+}
+export function reschedulingTargets(schedule, source) {
+  if (!source) return [];
+  return (schedule?.occurrences ?? []).filter((row) => row.status === 'planned'
+    && !row.routine_day_id && row.scheduled_date >= schedule.today
+    && mondayFor(row.scheduled_date) === mondayFor(source.scheduled_date));
+}
+export const reschedulingNotice = (preview) => preview.outsideAvailability
+  ? 'This date is outside your saved training days. This one-time move will not change your availability.'
+  : '';
+export const previewRescheduling = ({scheduleId, targetDate}) => api(
+  `/schedule/occurrences/${encodeURIComponent(scheduleId)}/reschedule-preview`,
+  {method: 'POST', body: JSON.stringify({targetDate})},
+);
+export async function confirmRescheduling({scheduleId, targetDate, revision, acknowledgeOutsideAvailability}) {
+  await api(`/schedule/occurrences/${encodeURIComponent(scheduleId)}/reschedule`, {
+    method: 'POST', body: JSON.stringify({targetDate, revision, acknowledgeOutsideAvailability}),
+  });
+  return {schedule: await getSchedule()};
+}
 export function shortenedVariants(schedule, routineDayId) {
   return (schedule?.occurrences ?? [])
     .filter((row) => row.routine_day_id === routineDayId && row.status === 'planned'

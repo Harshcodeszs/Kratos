@@ -21,7 +21,7 @@ def setup():
     state = {"calls": [], "plan": {"workout_plan_id": PLAN, "assessment_id": ASSESSMENT},
              "assessment": {"assessment_id": ASSESSMENT, "user_id": USER,
                             "available_days": ["mon", "wed", "fri"], "preferred_duration": 45},
-             "preferences": [], "occurrences": [], "snapshots": [], "catalog": [],
+             "preferences": [], "occurrences": [], "missed": [], "snapshots": [], "catalog": [],
              "original": [], "days": [
                  {"routine_day_id": value, "workout_plan_id": PLAN, "day_order": n,
                   "target_muscle_groups": ["chest"], "title": "Push",
@@ -42,6 +42,8 @@ def setup():
             if table == "schedule_preference":
                 return state["preferences"]
             if table == "workout_schedule":
+                if "scheduled_date.lt." in params.get("and", ""):
+                    return state["missed"]
                 return state["occurrences"]
             if table == "plan_exercise":
                 return state["snapshots"]
@@ -65,6 +67,9 @@ def setup():
             return {"schedule_id": str(uuid4()), "revision": payload["p_expected_revision"] + 1}
         def restore(self, payload):
             state["calls"].append(("restore", payload))
+            return {"schedule_id": str(uuid4()), "revision": payload["p_expected_revision"] + 1}
+        def reschedule(self, payload):
+            state["calls"].append(("reschedule", payload))
             return {"schedule_id": str(uuid4()), "revision": payload["p_expected_revision"] + 1}
     app.dependency_overrides[profile.current_profile] = lambda: ("user-token", USER, {"timezone": "UTC"})
     app.dependency_overrides[profile.get_rest] = lambda: Rest()
@@ -209,6 +214,19 @@ def test_trusted_today_and_initialize_use_only_service_role_rpc():
                                    "p_today": date(2026, 12, 3).isoformat(),
                                    "p_days": []})["workout_plan_id"] == PLAN
     assert len(calls) == 2
+
+
+def test_reschedule_wrapper_uses_only_trusted_rpc():
+    def respond(request):
+        assert request.url.path == "/rest/v1/rpc/reschedule_workout_occurrence"
+        assert request.headers["Authorization"] == "Bearer service-test"
+        assert request.headers["apikey"] == "service-test"
+        assert request.method == "POST"
+        assert __import__("json").loads(request.content) == {"p_source_id": "example"}
+        return httpx.Response(200, json={"revision": 2})
+    with httpx.Client(transport=httpx.MockTransport(respond)) as http:
+        trusted = schedule.TrustedSchedule("https://example.supabase.co", "service-test", http)
+        assert trusted.reschedule({"p_source_id": "example"}) == {"revision": 2}
 
 
 @pytest.mark.parametrize(("path", "expected_operation", "status", "code", "logged_code"), [
@@ -416,3 +434,79 @@ def test_confirm_checks_revision_and_sends_snapshot_to_atomic_rpc(setup):
     assert len(payload["p_existing"]) == 11
     assert payload["p_today"] == "2026-12-03"
     assert payload["p_days"] == ["mon", "tue", "wed"]
+
+
+def _move_fixture(state):
+    state["preferences"] = [{"workout_plan_id": PLAN, "available_days": ["mon", "wed", "fri"],
+                             "session_minutes": 75, "revision": 4}]
+    state["occurrences"] = [
+        {"schedule_id": str(uuid4()), "scheduled_date": f"2026-12-{n:02d}",
+         "routine_day_id": ROUTINE[0] if n == 4 else None, "status": "planned",
+         "workout_duration": 30 if n == 4 else None,
+         "shortened_from_id": str(uuid4()) if n == 4 else None,
+         "shortened_at": "2026-12-03T12:00:00Z" if n == 4 else None}
+        for n in range(3, 14)
+    ]
+    state["snapshots"] = [{"schedule_id": state["occurrences"][1]["schedule_id"],
+                           "exercise_id": str(uuid4()), "exercise_order": 1, "sets": 2,
+                           "repetitions": "10", "rest_seconds": 30}]
+    return state["occurrences"][1], state["occurrences"][2]
+
+
+def test_rescheduling_preview_and_confirmation_preserve_shortened_snapshot(setup):
+    client, state = setup
+    source, target = _move_fixture(state)
+    url = f"/api/schedule/occurrences/{source['schedule_id']}"
+    preview = client.post(f"{url}/reschedule-preview",
+                          json={"targetDate": target["scheduled_date"]})
+    assert preview.status_code == 200
+    assert preview.json()["outsideAvailability"] is True
+    assert preview.json()["kind"] == "move"
+    assert preview.json()["revision"] == 4
+    assert not any(name == "reschedule" for name, _ in state["calls"])
+    body = {"targetDate": target["scheduled_date"], "revision": 4,
+            "acknowledgeOutsideAvailability": True}
+    assert client.post(f"{url}/reschedule", json={**body, "revision": 3}).status_code == 409
+    assert client.post(f"{url}/reschedule", json={**body, "acknowledgeOutsideAvailability": False}).status_code == 422
+    response = client.post(f"{url}/reschedule", json=body)
+    assert response.status_code == 200
+    payload = next(data for name, data in state["calls"] if name == "reschedule")
+    assert payload["p_source_id"] == source["schedule_id"]
+    assert payload["p_target_id"] == target["schedule_id"]
+    assert payload["p_source_snapshot"] == state["snapshots"]
+    assert payload["p_ack_outside_availability"] is True
+    assert response.json()["revision"] == 5
+
+
+def test_same_week_missed_candidate_is_read_only_until_recovered(setup):
+    client, state = setup
+    _move_fixture(state)
+    state["today"] = "2026-12-03"
+    missed_id = str(uuid4())
+    state["missed"] = [{
+        "schedule_id": missed_id, "scheduled_date": "2026-12-02",
+        "routine_day_id": ROUTINE[0], "status": "planned", "workout_duration": 75,
+        "shortened_from_id": None, "shortened_at": None,
+    }]
+    state["snapshots"] = [{"schedule_id": missed_id, "exercise_id": str(uuid4()),
+                           "exercise_order": 1, "sets": 3, "repetitions": "10", "rest_seconds": 60}]
+    listing = client.get("/api/schedule")
+    assert listing.status_code == 200
+    assert listing.json()["missedCandidates"][0]["schedule_id"] == missed_id
+    assert not any(name == "reschedule" for name, _ in state["calls"])
+    target = state["occurrences"][2]
+    result = client.post(f"/api/schedule/occurrences/{missed_id}/reschedule-preview",
+                         json={"targetDate": target["scheduled_date"]})
+    assert result.status_code == 200
+    assert result.json()["kind"] == "recover"
+
+
+def test_rescheduling_rejects_occupied_target_and_unknown_source(setup):
+    client, state = setup
+    source, target = _move_fixture(state)
+    target["routine_day_id"] = ROUTINE[1]
+    assert client.post(f"/api/schedule/occurrences/{source['schedule_id']}/reschedule-preview",
+                       json={"targetDate": target["scheduled_date"]}).status_code == 409
+    assert client.post(f"/api/schedule/occurrences/{uuid4()}/reschedule-preview",
+                       json={"targetDate": target["scheduled_date"]}).status_code == 404
+    assert not any(name == "reschedule" for name, _ in state["calls"])

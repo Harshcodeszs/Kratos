@@ -224,3 +224,22 @@ def test_shortening_migration_replaces_availability_logic_and_restricts_rpc():
     assert "grant execute on function public.restore_workout_occurrence" in sql
     assert "to service_role" in sql
     assert sql.count("\nbegin;") == 1 and sql.count("\ncommit;") == 1
+
+
+def test_rescheduling_migration_is_service_only_and_preserves_prior_schema():
+    sql = (MIGRATIONS / "010_workout_rescheduling.sql").read_text().lower()
+    assert sql.count("\nbegin;") == sql.count("\ncommit;") == 1
+    assert "create function public.reschedule_workout_occurrence" in sql
+    assert "create or replace function public.adjust_workout_schedule" in sql
+    assert "to_regprocedure('public.shorten_workout_occurrence" in sql
+    assert "for update of p" in sql
+    assert "timezone(v_zone, now())::date" in sql
+    assert "p_expected_revision" in sql and "p_source_snapshot" in sql
+    assert "insert into public.plan_exercise" in sql
+    assert "shortened_from_id" in sql and "rescheduled_from_id" in sql
+    assert "grant execute on function public.reschedule_workout_occurrence" in sql
+    assert "to service_role" in sql
+    assert "grant execute on function public.adjust_workout_schedule" in sql
+    assert "to authenticated" not in sql
+    assert "create table" not in sql and "alter table" not in sql
+    assert "delete from public.workout_log" not in sql

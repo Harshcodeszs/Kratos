@@ -887,6 +887,328 @@ def committed_race():
         print("PASS disposable account removed; retained data fingerprints unchanged", flush=True)
 
 
+def rescheduling_lab():
+    """One disposable plan; all move checks roll back and retained data stays intact."""
+    before = fingerprint()
+    manual_before = manual_snapshot()
+    zone, _ = pick_zone(lambda value: value.isoweekday() <= 6)
+    today = local_today(zone)
+    weekday = WEEKDAYS[today.weekday()]
+    record = create_fixture("d4-reschedule", ["chest"], [weekday], 75, zone,
+                            sets=4, repetitions="20", exercise_count=4)
+    try:
+        fixture = load_fixture(record["plan"])
+        source = next(row for row in fixture["rows"]
+                      if row["scheduled_date"] == fixture["today"])
+        target_date = today + timedelta(days=1)
+        target = next(row for row in fixture["rows"]
+                      if row["scheduled_date"] == target_date.isoformat())
+        assert source["routine_day_id"] and target["routine_day_id"] is None
+        snapshot = load_snapshot(source["schedule_id"])
+        def call(*, user=None, revision=None, ack=True, source_snapshot=None):
+            return ("public.reschedule_workout_occurrence("
+                    f"{sql_literal(user or fixture['user'])}::uuid,"
+                    f"{sql_literal(fixture['plan'])}::uuid,"
+                    f"{sql_literal(fixture['today'])}::date,"
+                    f"{sql_literal(source['schedule_id'])}::uuid,"
+                    f"{sql_literal(source['scheduled_date'])}::date,"
+                    f"{sql_literal(target['schedule_id'])}::uuid,"
+                    f"{sql_literal(target['scheduled_date'])}::date,"
+                    f"{revision if revision is not None else fixture['preference']['revision']}::bigint,"
+                    f"{sql_literal(json.dumps(source_snapshot if source_snapshot is not None else snapshot))}::jsonb,"
+                    f"{str(ack).lower()}::boolean)")
+        expect_error(call(user=str(uuid4())), "PT403")
+        expect_error(call(), "PT403",
+                     before="set local request.jwt.claim.role='authenticated';")
+        expect_error(call(revision=2), "PT409")
+        expect_error(call(ack=False), "PT422")
+        expect_error(call(source_snapshot=[]), "PT409")
+        expect_error(call(), "PT409", before=f"""
+          update public.workout_schedule set status='completed'
+            where schedule_id={sql_literal(source['schedule_id'])}::uuid;
+        """)
+        expect_error(call(), "PT409", before=f"""
+          update public.workout_schedule set status='missed'
+            where schedule_id={sql_literal(target['schedule_id'])}::uuid;
+        """)
+        result = tx(call(), after=f"""
+          select jsonb_build_object(
+            'source',(select status from public.workout_schedule
+                      where schedule_id={sql_literal(source['schedule_id'])}::uuid),
+            'target',(select status from public.workout_schedule
+                      where schedule_id={sql_literal(target['schedule_id'])}::uuid),
+            'active',(select count(*) from public.workout_schedule
+                      where workout_plan_id={sql_literal(fixture['plan'])}::uuid
+                        and status<>'cancelled'
+                        and scheduled_date between {sql_literal(fixture['today'])}::date
+                          and {sql_literal(target['scheduled_date'])}::date),
+            'revision',(select revision from public.schedule_preference
+                        where workout_plan_id={sql_literal(fixture['plan'])}::uuid),
+            'new_workout',(select jsonb_build_object(
+              'original_date',s.original_date,
+              'from',s.rescheduled_from_id,
+              'count',(select count(*) from public.plan_exercise e
+                       where e.schedule_id=s.schedule_id))
+              from public.workout_schedule s where s.workout_plan_id={sql_literal(fixture['plan'])}::uuid
+                and s.scheduled_date={sql_literal(target['scheduled_date'])}::date
+                and s.status='planned'));
+        """)
+        values = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+        moved, state = values[-2:]
+        assert moved["revision"] == 2
+        assert state == {
+            "source": "cancelled", "target": "cancelled", "active": 2,
+            "revision": 2, "new_workout": {
+                "original_date": source["scheduled_date"],
+                "from": source["schedule_id"], "count": len(snapshot),
+            },
+        }, state
+        unchanged = tx(call(), after=f"""
+          select public.adjust_workout_schedule(
+            {sql_literal(fixture['user'])}::uuid,
+            {sql_literal(fixture['plan'])}::uuid,
+            {sql_literal(fixture['today'])}::date,2::bigint,
+            (select jsonb_agg(jsonb_build_object(
+              'schedule_id',s.schedule_id,'scheduled_date',s.scheduled_date,
+              'routine_day_id',s.routine_day_id,'status',s.status,
+              'workout_duration',s.workout_duration) order by s.scheduled_date)
+              from public.workout_schedule s where
+              s.workout_plan_id={sql_literal(fixture['plan'])}::uuid
+              and s.status<>'cancelled'
+              and s.scheduled_date between {sql_literal(fixture['today'])}::date and
+                ({sql_literal(fixture['today'])}::date
+                  -(extract(isodow from {sql_literal(fixture['today'])}::date)::int-1)+13)),
+            {sql_literal(json.dumps([weekday]))}::jsonb,75::smallint,
+            (select jsonb_agg(jsonb_build_object(
+              'scheduled_date',s.scheduled_date,'routine_day_id',s.routine_day_id)
+              order by s.scheduled_date) from public.workout_schedule s
+              where s.workout_plan_id={sql_literal(fixture['plan'])}::uuid
+                and s.status<>'cancelled'
+                and s.scheduled_date between {sql_literal(fixture['today'])}::date and
+                  ({sql_literal(fixture['today'])}::date
+                    -(extract(isodow from {sql_literal(fixture['today'])}::date)::int-1)+13)),
+            false);
+        """)
+        results = [json.loads(line) for line in unchanged.stdout.splitlines() if line.startswith("{")]
+        assert results[-1]["changed"] is False and results[-1]["revision"] == 2
+        baseline, preview, proposal = shortening_proposal(fixture, source)
+        short_call = f"""public.shorten_workout_occurrence(
+          {sql_literal(fixture['user'])}::uuid,{sql_literal(fixture['plan'])}::uuid,
+          {sql_literal(fixture['today'])}::date,
+          {sql_literal(source['schedule_id'])}::uuid,1::bigint,
+          {sql_literal(json.dumps(baseline))}::jsonb,
+          {sql_literal(json.dumps(proposal))}::jsonb,
+          {preview['estimatedMinutes']}::int)"""
+        shortened = tx(short_call, after=f"""
+          select public.reschedule_workout_occurrence(
+            {sql_literal(fixture['user'])}::uuid,
+            {sql_literal(fixture['plan'])}::uuid,
+            {sql_literal(fixture['today'])}::date,
+            (select schedule_id from public.workout_schedule
+             where workout_plan_id={sql_literal(fixture['plan'])}::uuid
+               and scheduled_date={sql_literal(fixture['today'])}::date
+               and status='planned')::uuid,
+            {sql_literal(fixture['today'])}::date,
+            {sql_literal(target['schedule_id'])}::uuid,
+            {sql_literal(target['scheduled_date'])}::date,
+            2::bigint,
+            (select jsonb_agg(jsonb_build_object(
+              'schedule_id',e.schedule_id,'exercise_id',e.exercise_id,
+              'exercise_order',e.exercise_order,'sets',e.sets,
+              'repetitions',e.repetitions,'rest_seconds',e.rest_seconds)
+              order by e.exercise_order) from public.plan_exercise e
+             where e.schedule_id=(select schedule_id from public.workout_schedule
+               where workout_plan_id={sql_literal(fixture['plan'])}::uuid
+                 and scheduled_date={sql_literal(fixture['today'])}::date
+                 and status='planned')),true::boolean);
+          select jsonb_build_object(
+            'duration',s.workout_duration,'shortened_from',s.shortened_from_id,
+            'exercises',(select count(*) from public.plan_exercise e where e.schedule_id=s.schedule_id),
+            'revision',(select revision from public.schedule_preference
+                        where workout_plan_id={sql_literal(fixture['plan'])}::uuid))
+          from public.workout_schedule s
+          where s.workout_plan_id={sql_literal(fixture['plan'])}::uuid
+            and s.scheduled_date={sql_literal(target['scheduled_date'])}::date
+            and s.status='planned' and s.routine_day_id is not null;
+        """)
+        shortened_state = json.loads(shortened.stdout.strip().splitlines()[-1])
+        assert shortened_state == {
+            "duration": preview["estimatedMinutes"],
+            "shortened_from": source["schedule_id"],
+            "exercises": len(proposal), "revision": 3,
+        }, shortened_state
+        print("PASS one-day move, history, snapshot, revision and guarded denials", flush=True)
+        print("PASS unchanged preferences preserve the manual move and revision", flush=True)
+        print("PASS shortened snapshot/provenance survive one-time rescheduling", flush=True)
+    finally:
+        drop_fixture(record)
+        assert fingerprint() == before, "Retained data changed"
+        assert manual_snapshot() == manual_before, "Manual accounts changed"
+
+
+def missed_recovery_lab():
+    """Seed only a disposable past occurrence; recovery must retain missed history."""
+    before = fingerprint()
+    manual_before = manual_snapshot()
+    zone, _ = pick_zone(lambda value: 2 <= value.isoweekday() <= 6)
+    assert zone, "No local timezone has an earlier weekday and a future rest day"
+    today = local_today(zone)
+    previous = today - timedelta(days=1)
+    record = create_fixture("d4-missed", ["chest"],
+                            [WEEKDAYS[previous.weekday()]], 75, zone,
+                            sets=4, repetitions="20", exercise_count=4)
+    try:
+        fixture = load_fixture(record["plan"])
+        target = next(row for row in fixture["rows"] if row["scheduled_date"] == fixture["today"])
+        next_workout = next(row for row in fixture["rows"] if row["routine_day_id"])
+        original = load_snapshot(next_workout["schedule_id"])
+        assert target["routine_day_id"] is None and original
+        past_id = str(uuid4())
+        plan = sql_literal(fixture["plan"])
+        past = sql_literal(past_id)
+        pg(f"""
+          begin;
+          insert into public.workout_schedule (
+            schedule_id,workout_plan_id,routine_day_id,schedule_type,
+            workout_duration,scheduled_date,original_date,status)
+          values ({past}::uuid,{plan}::uuid,
+            {sql_literal(next_workout['routine_day_id'])}::uuid,'workout',75,
+            {sql_literal(previous)}::date,{sql_literal(previous)}::date,'planned');
+          insert into public.plan_exercise (
+            schedule_id,exercise_id,exercise_order,sets,repetitions,rest_seconds)
+          select {past}::uuid,exercise_id,exercise_order,sets,repetitions,rest_seconds
+            from public.plan_exercise
+            where schedule_id={sql_literal(next_workout['schedule_id'])}::uuid;
+          commit;
+        """)
+        call = (f"public.reschedule_workout_occurrence("
+                f"{sql_literal(fixture['user'])}::uuid,{plan}::uuid,"
+                f"{sql_literal(today)}::date,{past}::uuid,"
+                f"{sql_literal(previous)}::date,"
+                f"{sql_literal(target['schedule_id'])}::uuid,"
+                f"{sql_literal(today)}::date,1::bigint,"
+                f"{sql_literal(json.dumps([{**item, 'schedule_id': past_id} for item in original]))}::jsonb,"
+                "true::boolean)")
+        output = tx(call, after=f"""
+          select jsonb_build_object(
+            'old',(select status from public.workout_schedule
+                   where schedule_id={past}::uuid),
+            'today',(select count(*) from public.workout_schedule
+                     where workout_plan_id={plan}::uuid and scheduled_date={sql_literal(today)}::date
+                       and status='planned' and routine_day_id is not null),
+            'from',(select rescheduled_from_id from public.workout_schedule
+                    where workout_plan_id={plan}::uuid and scheduled_date={sql_literal(today)}::date
+                      and status='planned' and routine_day_id is not null),
+            'revision',(select revision from public.schedule_preference where workout_plan_id={plan}::uuid));
+        """)
+        state = json.loads(output.stdout.strip().splitlines()[-1])
+        assert state == {"old": "missed", "today": 1, "from": past_id, "revision": 2}
+        print("PASS missed recovery retains source date/history and does not update on GET", flush=True)
+    finally:
+        drop_fixture(record)
+        assert fingerprint() == before, "Retained data changed"
+        assert manual_snapshot() == manual_before, "Manual accounts changed"
+
+
+def rescheduling_races():
+    """Committed winning move must serialize competing moves and availability."""
+    before, manual_before = fingerprint(), manual_snapshot()
+    zone, _ = pick_zone(lambda value: value.isoweekday() <= 5)
+    assert zone, "No timezone has two later rest days in the week"
+    today = local_today(zone)
+    for label in ("move", "availability", "availability-first"):
+        fixture = create_fixture("d4-race-" + label, ["chest"],
+                                 [WEEKDAYS[today.weekday()]], 75, zone,
+                                 sets=4, repetitions="20", exercise_count=4)
+        winner = None
+        try:
+            record = load_fixture(fixture["plan"])
+            source = next(row for row in record["rows"] if row["scheduled_date"] == record["today"])
+            rest = [row for row in record["rows"]
+                    if row["scheduled_date"] in ((today + timedelta(days=1)).isoformat(),
+                                                 (today + timedelta(days=2)).isoformat())]
+            assert len(rest) == 2 and all(row["routine_day_id"] is None for row in rest)
+            snapshot = load_snapshot(source["schedule_id"])
+
+            def move(target):
+                return ("public.reschedule_workout_occurrence("
+                        f"{sql_literal(record['user'])}::uuid,"
+                        f"{sql_literal(record['plan'])}::uuid,"
+                        f"{sql_literal(record['today'])}::date,"
+                        f"{sql_literal(source['schedule_id'])}::uuid,"
+                        f"{sql_literal(source['scheduled_date'])}::date,"
+                        f"{sql_literal(target['schedule_id'])}::uuid,"
+                        f"{sql_literal(target['scheduled_date'])}::date,1::bigint,"
+                        f"{sql_literal(json.dumps(snapshot))}::jsonb,true::boolean)")
+
+            new_day = WEEKDAYS[(today.weekday() + 1) % 7]
+            adjustment_call = request(record, [new_day], 30)
+            loser = (adjustment_call if label == "availability"
+                     else move(rest[1] if label == "move" else rest[0]))
+            first = adjustment_call if label == "availability-first" else move(rest[0])
+            command = ["docker", "exec", "-i", CONTAINER, "psql", "-U", "postgres",
+                       "-d", "postgres", "-X", "-Atq", "-v", "ON_ERROR_STOP=1",
+                       "-v", "VERBOSITY=verbose"]
+            winner = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE, text=True, bufsize=1)
+            winner.stdin.write(f"""begin;
+              set local role service_role;
+              set local request.jwt.claim.role='service_role';
+              select {first};
+              select 'MOVE_LOCKED';
+              select pg_sleep(2);
+              commit;
+            """)
+            winner.stdin.close()
+            while True:
+                line = winner.stdout.readline()
+                assert line, "Move winner stopped before locking the plan"
+                if line.strip() == "MOVE_LOCKED":
+                    break
+            started = time.monotonic()
+            stale = tx(loser, ok=False)
+            assert time.monotonic() - started >= 1, "Competing transaction did not wait"
+            assert "PT409" in stale.stderr, stale.stderr
+            assert winner.wait(timeout=30) == 0, winner.stderr.read()
+            saved = json.loads(pg(f"""
+              select jsonb_build_object(
+                'revision',(select revision from public.schedule_preference
+                  where workout_plan_id={sql_literal(record['plan'])}::uuid),
+                'availability',(select available_days from public.schedule_preference
+                  where workout_plan_id={sql_literal(record['plan'])}::uuid),
+                'active_target',(select count(*) from public.workout_schedule
+                  where workout_plan_id={sql_literal(record['plan'])}::uuid
+                    and scheduled_date={sql_literal(rest[0]['scheduled_date'])}::date
+                    and status='planned' and schedule_type='workout'),
+                'other_rest',(select count(*) from public.workout_schedule
+                  where workout_plan_id={sql_literal(record['plan'])}::uuid
+                    and scheduled_date={sql_literal(rest[1]['scheduled_date'])}::date
+                    and status='planned' and schedule_type='rest'),
+                'snapshot',(select count(*) from public.plan_exercise e
+                  join public.workout_schedule s using(schedule_id)
+                  where s.workout_plan_id={sql_literal(record['plan'])}::uuid
+                    and s.scheduled_date={sql_literal(rest[0]['scheduled_date'])}::date
+                    and s.status='planned'));
+            """).stdout.strip())
+            assert saved == {
+                "revision": 2,
+                "availability": [new_day] if label == "availability-first"
+                    else [WEEKDAYS[today.weekday()]],
+                "active_target": 0 if label == "availability-first" else 1,
+                "other_rest": 1,
+                "snapshot": 0 if label == "availability-first" else len(snapshot),
+            }, saved
+            print(f"PASS committed {'availability' if label == 'availability-first' else 'move'}"
+                  f" beats stale {'move' if label == 'availability-first' else label} confirmation",
+                  flush=True)
+        finally:
+            if winner is not None and winner.poll() is None:
+                winner.wait(timeout=30)
+            drop_fixture(fixture)
+            assert fingerprint() == before, "Race fixture changed retained records"
+            assert manual_snapshot() == manual_before, "Manual accounts changed"
+
+
 def main():
     start = fingerprint()
     manual_before = manual_snapshot()
@@ -1260,5 +1582,10 @@ if __name__ == "__main__":
         horizon_recovery()
     elif sys.argv[1:] == ["--committed-race"]:
         committed_race()
+    elif sys.argv[1:] == ["--rescheduling"]:
+        rescheduling_lab()
+        missed_recovery_lab()
+    elif sys.argv[1:] == ["--rescheduling-races"]:
+        rescheduling_races()
     else:
         main()

@@ -10,7 +10,8 @@ import {openShortenDialog, realShorteningChoices, realShorteningSummary, realRes
 import {getWorkoutPlan} from '../services/workout.service.js';
 import {getSchedule, previewWeek, updateAvailability, saveReminder, shortenDay, restoreDay, markDone,
   previewShortening, confirmShortening, previewRestore, confirmRestore,
-  workoutPlanOccurrenceLink} from '../services/schedule.service.js';
+  workoutPlanOccurrenceLink, reschedulingSources, reschedulingTargets,
+  previewRescheduling, confirmRescheduling, reschedulingNotice} from '../services/schedule.service.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
 
@@ -21,6 +22,9 @@ const DAY_PILLS = [['mon', 'Mon', 'Monday'], ['tue', 'Tue', 'Tuesday'], ['wed', 
 
 let schedule = null;
 const fullName = (key) => DAY_PILLS.find((p) => p[0] === key)?.[2] ?? 'This day';
+const dateLabel = (iso) => new Intl.DateTimeFormat('en', {
+  weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC',
+}).format(new Date(`${iso}T12:00:00Z`));
 
 // ---- This week ----
 function tile(d) {
@@ -107,6 +111,7 @@ function render() {
   $('#sch-next').innerHTML = nextCard(schedule);
   $('#sch-rem').innerHTML = remindersCard(schedule);
   if (USE_MOCK) initToggles($('#sch-rem'), onReminder);
+  $('#move-btn').hidden = USE_MOCK;
   $('#sch').setAttribute('aria-busy', 'false');
 }
 
@@ -134,6 +139,99 @@ async function onReminder(btn, on) {
     btn.setAttribute('aria-checked', String(!on));
     toast('We couldn’t save that. Try again in a moment.');
   }
+}
+
+// ---- Move one dated workout (07d) ----
+function openMove(trigger) {
+  const sources = reschedulingSources(schedule);
+  const names = new Map(schedule.routine.map((row) => [row.routine_day_id, row.title]));
+  const dlg = openDialog({trigger});
+  if (!sources.length) {
+    dlg.set('<h2 class="dlg__title" id="dlg-title">No workouts to move</h2><p class="dlg__sub">There are no eligible workouts in this schedule.</p><button class="btn" type="button" data-close>Close</button>');
+    return;
+  }
+  dlg.set(`
+    <h2 class="dlg__title" id="dlg-title">Move a workout</h2>
+    <p class="dlg__sub">Choose one dated workout and an open rest day in the same week. Your regular training days will not change.</p>
+    <label class="dlg__label" for="move-source">Workout</label>
+    <select class="move-field" id="move-source">${sources.map((row) => `
+      <option value="${esc(row.schedule_id)}">${esc(names.get(row.routine_day_id) ?? 'Workout')} · ${esc(dateLabel(row.scheduled_date))}${row.scheduled_date < schedule.today ? ' · Missed' : ''}${row.shortened_from_id ? ' · Shortened' : ''}</option>`).join('')}</select>
+    <label class="dlg__label" for="move-target">New date</label>
+    <select class="move-field" id="move-target"></select>
+    <p class="av-count" id="move-hint" role="status" aria-live="polite"></p>
+    <p class="av-error" id="move-error" role="alert" hidden></p>
+    <div class="dlg__actions"><button class="btn" type="button" data-close>Cancel</button>
+      <button class="btn btn--primary" type="button" id="move-preview">Preview move</button></div>`);
+  const selectSource = dlg.el.querySelector('#move-source');
+  const selectTarget = dlg.el.querySelector('#move-target');
+  const hint = dlg.el.querySelector('#move-hint');
+  const previewButton = dlg.el.querySelector('#move-preview');
+  function refreshTargets() {
+    const selected = sources.find((row) => row.schedule_id === selectSource.value);
+    const targets = reschedulingTargets(schedule, selected);
+    selectTarget.innerHTML = targets.map((row) => `
+      <option value="${esc(row.scheduled_date)}">${esc(dateLabel(row.scheduled_date))}</option>`).join('');
+    hint.textContent = targets.length ? ''
+      : 'No free rest day remains in this workout’s week.';
+    previewButton.disabled = !targets.length;
+  }
+  selectSource.addEventListener('change', refreshTargets);
+  refreshTargets();
+  previewButton.addEventListener('click', async () => {
+    const scheduleId = selectSource.value;
+    const targetDate = selectTarget.value;
+    previewButton.disabled = true;
+    const errorNode = dlg.el.querySelector('#move-error');
+    errorNode.hidden = true;
+    try {
+      const preview = await previewRescheduling({scheduleId, targetDate});
+      if (dlg.closed) return;
+      const warning = reschedulingNotice(preview);
+      dlg.set(`<h2 class="dlg__title" id="dlg-title">Review workout move</h2>
+        <p class="dlg__sub">${esc(preview.kind === 'recover' ? 'Recover this missed workout' : 'Move this workout')} without changing your recurring schedule.</p>
+        <div class="md-sum"><strong>${esc(preview.title)}${preview.shortened ? ' · Shortened' : ''}</strong>
+          <span>${esc(dateLabel(preview.sourceDate))} → ${esc(dateLabel(preview.targetDate))} · ${Number(preview.minutes)} min</span></div>
+        ${warning ? `<label class="move-ack"><input type="checkbox" id="move-ack"><span>${esc(warning)} I confirm this one-time exception.</span></label>` : ''}
+        <p class="av-error" id="move-error" role="alert" hidden></p>
+        <div class="dlg__actions"><button class="btn" type="button" data-close>Cancel</button>
+          <button class="btn btn--primary" type="button" id="move-confirm" ${warning ? 'disabled' : ''}>Confirm move</button></div>`);
+      const confirm = dlg.el.querySelector('#move-confirm');
+      if (warning) dlg.el.querySelector('#move-ack').addEventListener('change', (event) => {
+        confirm.disabled = !event.target.checked;
+      });
+      confirm.addEventListener('click', async () => {
+        confirm.disabled = true;
+        dlg.lock(true);
+        try {
+          schedule = (await confirmRescheduling({
+            scheduleId, targetDate, revision: preview.revision,
+            acknowledgeOutsideAvailability: warning
+              ? dlg.el.querySelector('#move-ack').checked : false,
+          })).schedule;
+          dlg.lock(false);
+          dlg.close();
+          render();
+          $('#move-btn').focus();
+          toast('Workout moved. Your regular training days are unchanged.');
+        } catch (error) {
+          dlg.lock(false);
+          if (error.status !== 409) confirm.disabled = false;
+          const message = dlg.el.querySelector('#move-error');
+          message.textContent = error.status === 409
+            ? 'Your schedule changed. Reload and preview this move again.'
+            : 'We couldn’t move this workout. Nothing changed. Try again.';
+          message.hidden = false;
+        }
+      });
+    } catch (error) {
+      if (dlg.closed) return;
+      if (error.status !== 409) previewButton.disabled = false;
+      errorNode.textContent = error.status === 409
+        ? 'Your schedule changed. Reload and preview again.'
+        : 'Preview unavailable. Nothing changed. Try again.';
+      errorNode.hidden = false;
+    }
+  });
 }
 
 // ---- Edit availability (07b) ----
@@ -443,6 +541,7 @@ $('#sch-next').addEventListener('click', (e) => {
 });
 
 $('#edit-btn').addEventListener('click', (e) => { if (schedule) openEdit(e.currentTarget); });
+$('#move-btn').addEventListener('click', (e) => { if (schedule && !USE_MOCK) openMove(e.currentTarget); });
 
 // ---- start ----
 try {

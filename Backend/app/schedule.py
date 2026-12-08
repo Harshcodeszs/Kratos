@@ -11,7 +11,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 
 from .assessment import owned_rows, upstream_error
 from .profile import current_profile, get_rest, get_settings
-from .scheduling_rules import initial_schedule, adjustment
+from .scheduling_rules import initial_schedule, adjustment, reschedule_preview
 from .shortening_rules import CannotShorten, preview_shortening
 from .supabase_client import SupabaseREST, TrustedSchedule
 from .workout_generation import UnsafeWorkout, estimated_minutes
@@ -24,6 +24,7 @@ _OPERATIONS = frozenset({
     "rpc/schedule_local_today", "rpc/initialize_workout_schedule",
     "rpc/adjust_workout_schedule", "rpc/shorten_workout_occurrence",
     "rpc/restore_workout_occurrence",
+    "rpc/reschedule_workout_occurrence",
 })
 _SAFE_CODE = re.compile(r"(?:PGRST[0-9]{3}|[A-Z0-9]{5})\Z")
 
@@ -125,6 +126,21 @@ def proposed(body, routine, pref, today, rows):
         raise HTTPException(422, detail="Availability must accommodate every routine day") from None
 
 
+def missed_candidates(token, plan, today, rest):
+    monday = today - timedelta(days=today.weekday())
+    if today == monday:
+        return []
+    rows = rest.get("workout_schedule", token, {
+        "select": "schedule_id,scheduled_date,routine_day_id,status,workout_duration,shortened_from_id,shortened_at",
+        "workout_plan_id": f"eq.{plan}",
+        "and": f"(scheduled_date.gte.{monday.isoformat()},scheduled_date.lt.{today.isoformat()})",
+        "status": "neq.cancelled", "order": "scheduled_date.asc", "limit": 7,
+    })
+    return [row for row in rows if row["routine_day_id"] is not None
+            and row["status"] in ("planned", "missed")
+            and monday.isoformat() <= row["scheduled_date"] < today.isoformat()]
+
+
 @router.get("/schedule")
 def get_schedule(account: tuple[str, str, dict] = Depends(current_profile),
                  rest: SupabaseREST = Depends(get_rest),
@@ -134,7 +150,8 @@ def get_schedule(account: tuple[str, str, dict] = Depends(current_profile),
         plan, routine, pref, today, rows = schedule_context(token, user_id, rest, trusted)
         return {"workoutPlanId": plan, "today": today.isoformat(), "revision": pref["revision"],
                 "availability": {"days": pref["available_days"], "sessionMinutes": pref["session_minutes"]},
-                "routine": routine, "occurrences": rows}
+                "routine": routine, "occurrences": rows,
+                "missedCandidates": missed_candidates(token, plan, today, rest)}
     except httpx.HTTPStatusError as exc:
         schedule_failure(exc)
     except httpx.HTTPError as exc:
@@ -291,7 +308,92 @@ def original_snapshot(day, account, rest):
 
 def _proposal_rows(entries):
     return [{key: row[key] for key in ("exercise_id", "exercise_order", "sets",
-                                      "repetitions", "rest_seconds")} for row in entries]
+                                       "repetitions", "rest_seconds")} for row in entries]
+
+
+def move_context(schedule_id, body, account, rest, trusted):
+    if not isinstance(body, dict) or not isinstance(body.get("targetDate"), str):
+        raise HTTPException(422, detail="Choose a target date")
+    target_string = body["targetDate"]
+    try:
+        target_date = date.fromisoformat(target_string)
+    except ValueError:
+        raise HTTPException(422, detail="Choose a valid target date") from None
+    if target_string != target_date.isoformat():
+        raise HTTPException(422, detail="Choose a valid target date")
+    token, user_id, _ = account
+    plan, routine, pref, today, rows = schedule_context(token, user_id, rest, trusted)
+    sources = rows + missed_candidates(token, plan, today, rest)
+    source = next((row for row in sources if row["schedule_id"] == str(schedule_id)), None)
+    if source is None:
+        raise HTTPException(404, detail="Scheduled workout not found")
+    target = next((row for row in rows if row["scheduled_date"] == target_string), None)
+    if target is None:
+        raise HTTPException(409, detail="Target rest day unavailable")
+    if source["routine_day_id"] not in {day["routine_day_id"] for day in routine}:
+        raise HTTPException(409, detail="Original workout unavailable")
+    try:
+        choice = reschedule_preview(today, {
+            **source, "schedule_type": "workout" if source["routine_day_id"] else "rest",
+        }, {**target, "schedule_type": "workout" if target["routine_day_id"] else "rest"},
+            pref["available_days"])
+    except (ValueError, TypeError, KeyError):
+        raise HTTPException(409, detail="Workout cannot move to that rest day") from None
+    snapshots = rest.get("plan_exercise", token, {
+        "select": "schedule_id,exercise_id,exercise_order,sets,repetitions,rest_seconds",
+        "schedule_id": f"eq.{schedule_id}", "order": "exercise_order.asc",
+    })
+    if not snapshots or any(row["schedule_id"] != str(schedule_id) for row in snapshots):
+        raise HTTPException(409, detail="Exercise snapshot unavailable")
+    day = next(day for day in routine if day["routine_day_id"] == source["routine_day_id"])
+    return plan, pref, today, source, target, snapshots, {
+        **choice, "revision": pref["revision"], "scheduleId": str(schedule_id),
+        "targetScheduleId": target["schedule_id"], "title": day["title"],
+        "minutes": source["workout_duration"],
+        "shortened": bool(source.get("shortened_from_id")),
+    }
+
+
+@router.post("/schedule/occurrences/{schedule_id}/reschedule-preview")
+def move_preview(schedule_id: UUID, body: dict = Body(...),
+                 account=Depends(current_profile), rest: SupabaseREST = Depends(get_rest),
+                 trusted: TrustedSchedule = Depends(get_trusted_schedule)):
+    if set(body) != {"targetDate"}:
+        raise HTTPException(422, detail="Choose a target date")
+    try:
+        return move_context(schedule_id, body, account, rest, trusted)[-1]
+    except httpx.HTTPStatusError as exc:
+        schedule_failure(exc)
+    except httpx.HTTPError as exc:
+        raise upstream_error(exc) from None
+
+
+@router.post("/schedule/occurrences/{schedule_id}/reschedule")
+def confirm_move(schedule_id: UUID, body: dict = Body(...),
+                 account=Depends(current_profile), rest: SupabaseREST = Depends(get_rest),
+                 trusted: TrustedSchedule = Depends(get_trusted_schedule)):
+    if set(body) != {"targetDate", "revision", "acknowledgeOutsideAvailability"} \
+            or type(body["revision"]) is not int or body["revision"] < 1 \
+            or type(body["acknowledgeOutsideAvailability"]) is not bool:
+        raise HTTPException(422, detail="Preview revision and confirmation required")
+    try:
+        plan, pref, today, source, target, snapshot, preview = move_context(
+            schedule_id, body, account, rest, trusted)
+        if body["revision"] != pref["revision"]:
+            raise HTTPException(409, detail="Schedule changed; preview again")
+        if preview["outsideAvailability"] and not body["acknowledgeOutsideAvailability"]:
+            raise HTTPException(422, detail="Confirm the date outside availability")
+        return trusted.reschedule({
+            "p_user_id": account[1], "p_plan_id": plan, "p_today": today.isoformat(),
+            "p_source_id": str(schedule_id), "p_source_date": source["scheduled_date"],
+            "p_target_id": target["schedule_id"], "p_target_date": target["scheduled_date"],
+            "p_expected_revision": pref["revision"], "p_source_snapshot": snapshot,
+            "p_ack_outside_availability": body["acknowledgeOutsideAvailability"],
+        })
+    except httpx.HTTPStatusError as exc:
+        schedule_failure(exc)
+    except httpx.HTTPError as exc:
+        raise upstream_error(exc) from None
 
 
 @router.get("/schedule/occurrences/{schedule_id}")

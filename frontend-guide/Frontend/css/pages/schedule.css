@@ -2,6 +2,8 @@
 .sch-header{align-items:flex-start;gap:20px;margin-bottom:22px}
 .sch-header h1{font-size:28px;font-weight:700;line-height:1.2}
 .sch-header .muted{margin-top:6px;font-size:14px}
+.sch-header__actions{display:flex;gap:10px;flex-wrap:wrap}
+.sch-header__actions [hidden]{display:none}
 .sch-btn{flex:none;display:inline-flex;align-items:center;justify-content:center;height:44px;padding:0 24px;font-size:14px;font-weight:500;color:#fff;transition:background .15s,border-color .15s}
 .sch-btn:hover{background:rgba(255,255,255,.05);border-color:#5A5A5D}
 .sch-btn:focus-visible,.sch-error .btn:focus-visible{outline:2px solid var(--coral);outline-offset:2px}
@@ -71,6 +73,10 @@
 .av-error{margin-top:14px;font-size:13px;color:#EE8087}
 .av-error[hidden]{display:none}
 .dlg .dlg__actions{margin-top:20px}
+.move-field{width:100%;min-height:44px;margin-top:8px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--input);color:#fff;font:inherit}
+.move-field:focus-visible,.move-ack input:focus-visible{outline:2px solid var(--coral);outline-offset:2px}
+.move-ack{display:flex;align-items:flex-start;gap:10px;margin-top:16px;font-size:13px;line-height:1.5}
+.move-ack input{margin-top:3px}
 
 /* ---- Next up: quiet "Mark as done" link (07e) and the summary box in its dialog ---- */
 .sch-next__link{align-self:center;height:44px;padding:0 6px;background:none;border:0;font:inherit;font-size:14px;font-weight:500;color:rgba(255,255,255,.9);text-decoration:underline;text-underline-offset:3px;cursor:pointer}

@@ -41,10 +41,15 @@ def initial_schedule(
 
 
 def adjustment(today: date, old_days: list[str], old_minutes: int,
-               days: list[str], minutes: int, routine: list[dict],
-               existing: list[dict]) -> dict:
+                days: list[str], minutes: int, routine: list[dict],
+                existing: list[dict]) -> dict:
     """Propose two weeks; protect today, and keep this week if slots are scarce."""
     initial_schedule(today, days, routine)  # validate the full proposed week
+    if set(old_days) == set(days) and old_minutes == minutes:
+        return {"fallback": False, "days": [
+            {"scheduled_date": row["scheduled_date"], "routine_day_id": row["routine_day_id"]}
+            for row in existing
+        ]}
     monday = today - timedelta(days=today.weekday())
     sunday = monday + timedelta(days=6)
     active = {row["scheduled_date"]: row for row in existing}
@@ -68,3 +73,32 @@ def adjustment(today: date, old_days: list[str], old_minutes: int,
             source = placed.get(day)
         result.append({"scheduled_date": day.isoformat(), "routine_day_id": source})
     return {"fallback": fallback, "days": result + next_week}
+
+
+def reschedule_preview(today: date, source: dict, target: dict,
+                       available_days: list[str]) -> dict:
+    """Check one occurrence move; past workouts recover only within the current week."""
+    try:
+        source_date = date.fromisoformat(source["scheduled_date"])
+        target_date = date.fromisoformat(target["scheduled_date"])
+        if source["scheduled_date"] != source_date.isoformat() \
+                or target["scheduled_date"] != target_date.isoformat():
+            raise ValueError("Invalid date")
+    except (KeyError, TypeError) as exc:
+        raise ValueError("Invalid date") from exc
+    monday = today - timedelta(days=today.weekday())
+    horizon = monday + timedelta(days=13)
+    source_monday = source_date - timedelta(days=source_date.weekday())
+    if source["schedule_type"] != "workout" or target["schedule_type"] != "rest" \
+            or target["status"] != "planned" or source_date == target_date \
+            or source_date < monday or source_date > horizon \
+            or target_date < today or target_date > horizon \
+            or target_date - timedelta(days=target_date.weekday()) != source_monday:
+        raise ValueError("Workout cannot move to that date")
+    recovering = source_date < today
+    if (recovering and source["status"] not in ("planned", "missed")) \
+            or (not recovering and source["status"] != "planned"):
+        raise ValueError("Workout is not available to move")
+    return {"kind": "recover" if recovering else "move",
+            "outsideAvailability": WEEKDAYS[target_date.weekday()] not in available_days,
+            "sourceDate": source_date.isoformat(), "targetDate": target_date.isoformat()}

@@ -19,7 +19,10 @@
         <h1>Workout schedule</h1>
         <p class="muted">Built from your plan and your availability.</p>
       </div>
-      <button class="btn sch-btn" type="button" id="edit-btn">Edit availability</button>
+      <div class="sch-header__actions">
+        <button class="btn sch-btn" type="button" id="move-btn" hidden>Move workout</button>
+        <button class="btn sch-btn" type="button" id="edit-btn">Edit availability</button>
+      </div>
     </header>
 
     <!-- Cards are filled in by js/pages/workout-schedule.js from services/schedule.service.js (mock data for now) -->
