@@ -42,10 +42,14 @@ const confirmStep = (id, source, textKey, kind, section, when) => ({
 export const STEPS = [
   {
     id: 'age', code: '03.01', key: 'age', type: 'number',
-    section: 'About you', title: 'How old are you?', hint: 'Your age helps estimate your daily energy needs.',
-    label: 'Age · years', unit: ' years', placeholder: '25', min: 16, max: 90,
-    note: 'Used only to personalise your fitness and nutrition plan.',
-    errors: {empty: 'Enter your age.', range: 'Enter an age between 16 and 90.'},
+   section: 'About you', title: 'How old are you?',
+hint: 'Your age helps estimate your daily energy needs.',
+label: 'Age · years', unit: ' years', placeholder: '25', min: 18, max: 65,
+note: 'Kratos currently supports adults aged 18–65.',
+errors: {
+  empty: 'Enter your age.',
+  range: 'Enter an age between 18 and 65.'
+},
   },
   {
     id: 'sex', code: '03.02', key: 'sex', type: 'single',

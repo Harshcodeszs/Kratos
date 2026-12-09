@@ -3,7 +3,8 @@ import {USE_MOCK} from '../core/config.js';
 import {MOCK} from '../mock/mock-data.js';
 import {api} from '../core/api.js';
 import {getSession} from '../core/auth.js';
-import {compatibleAnswers} from './assessment.service.js';
+import {compatibleAnswers, saveAssessment} from './assessment.service.js';
+import {getSchedule} from './schedule.service.js';
 import {updateEmail, updatePassword} from './auth.service.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -397,11 +398,12 @@ export async function deleteAccount({confirm}) {
  * Units: age in years, height in cm, weight in kg, session in minutes. Values are the keys in OPTIONS above.
  */
 export async function getAssessmentAnswers() {
-  if (USE_MOCK) { await wait(250); return clone({answers: server().assessment}); }
-  // TODO: backend: GET /me/assessment -> the shape above (the same answers the setup assessment saved)
-  return api('/me/assessment');
+  if (USE_MOCK) {
+    await wait(250);
+    return clone({answers: server().assessment});
+  }
+  return api('/assessment');
 }
-
 /**
  * "Rebuild plans": save the new answers, then recalculate nutrition targets, build a new workout plan and move the schedule to match.
  * onStage(stage, 'active' | 'done'): stages are 'nutrition', 'workout', 'schedule'. Resolves {plan} (the new summary, same shape as getProfile().plan).
@@ -421,5 +423,50 @@ export async function rebuildPlans({answers}, {onStage} = {}) {
   }
   // TODO: backend/AI: POST /me/assessment/rebuild {answers} -> {plan}. Slow job: recalculate nutrition targets, build the workout plan, update the schedule.
   // Keep the old plans until the new ones are ready, so a failure leaves everything as it was.
-  return api('/me/assessment/rebuild', {method: 'POST', body: JSON.stringify({answers})});
+ const current = await api('/assessment');
+
+const saved = await saveAssessment({
+  ...current.answers,
+  ...answers,
+  heightCm: answers.height,
+  weightKg: answers.weight,
+  sessionMinutes: answers.session,
+  preferredTime: current.answers.preferredTime
+});
+
+onStage?.('nutrition', 'active');
+
+const nutrition = await api('/nutrition-plan');
+if (!nutrition.plan) {
+  await api('/nutrition-plan', {method: 'POST'});
+}
+
+onStage?.('nutrition', 'done');
+onStage?.('workout', 'active');
+
+const workout = await api('/workout-plan');
+if (!workout.plan) {
+  await api('/workout-plan', {method: 'POST'});
+}
+
+const [currentNutrition, currentWorkout] = await Promise.all([
+  api('/nutrition-plan'),
+  api('/workout-plan')
+]);
+
+if (
+  currentNutrition.status !== 'active' ||
+  currentWorkout.status !== 'active'
+) {
+  throw fail('PLAN_REGENERATION_REQUIRED');
+}
+
+onStage?.('workout', 'done');
+onStage?.('schedule', 'active');
+
+await getSchedule();
+
+onStage?.('schedule', 'done');
+
+return {plan: summarize(saved.answers)};
 }

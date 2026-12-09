@@ -89,8 +89,18 @@ export async function getDashboard() {
   }
 
   // Plan reads must succeed: an API failure is not evidence that a plan is absent.
-  const [nutrition, workout] = await Promise.all([getNutritionPlan(), getWorkoutPlan()]);
-  const plan = workout.plan;
+ const [nutritionResult, workout] = await Promise.all([
+  getNutritionPlan(),
+  getWorkoutPlan()
+]);
+
+const nutrition = nutritionResult.status === 'active'
+  ? nutritionResult.plan
+  : null;
+
+const plan = workout.status === 'active'
+  ? workout.plan
+  : null;
   let schedule = null;
   let scheduleUnavailable = false;
   let scheduleNeedsSetup = false;

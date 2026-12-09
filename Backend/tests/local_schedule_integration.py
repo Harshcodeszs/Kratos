@@ -1365,6 +1365,16 @@ def rescheduling_races():
             assert fingerprint() == before, "Race fixture changed retained records"
             assert manual_snapshot() == manual_before, "Manual accounts changed"
 
+def local_rest_path(request: httpx.Request):
+    request.url = request.url.copy_with(
+        path=request.url.path.removeprefix("/rest/v1")
+    )
+
+def debug_rest_response(response: httpx.Response):
+    if response.is_error:
+        response.read()
+        print("REST ERROR:", response.status_code, response.text)
+
 
 def main():
     start = fingerprint()

@@ -163,12 +163,12 @@ function openConfirm(answers, trigger) {
     const mark = (stage, state) => { const li = dlg.el.querySelector(`[data-step="${stage}"]`); if (li) li.dataset.state = state; };
     try {
       await rebuildPlans({answers}, {onStage: mark});
-      location.href = `${BACK}?rebuilt=1`; // the profile page shows the new plan summary and a toast
+    location.href = 'dashboard.html';
     } catch {
       dlg.lock(false);
       dlg.set(`
         <h2 class="dlg__title" id="dlg-title">We couldn’t rebuild your plans</h2>
-        <p class="dlg__sub" role="alert">Your current plans haven’t changed. Try again in a moment.</p>
+        <p class="dlg__sub" role="alert">Your assessment may already be saved. Some plans may be incomplete. Try again to finish rebuilding your plans.</p>
         <div class="dlg__actions"><button class="btn" type="button" data-close>Close</button><button class="btn btn--primary" type="button" id="rb-retry">Try again</button></div>`);
       dlg.el.querySelector('#rb-retry').addEventListener('click', () => { dlg.close(); openConfirm(answers, trigger); });
     }

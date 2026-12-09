@@ -2,7 +2,10 @@
 import {$, esc} from '../core/utils.js';
 import {requireAuth, getSession} from '../core/auth.js';
 import {mountSidebar} from '../components/sidebar.js';
-import {getSupplementGuide} from '../services/supplement.service.js';
+import {
+  getSupplementGuide,
+  refreshSupplementRecommendations,
+} from '../services/supplement.service.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
 
@@ -21,11 +24,52 @@ function card(s, i) {
     </article>`;
 }
 
+
+function eligibilityForm(g) {
+  if (!g.eligible) return '';
+
+  return `
+    <section class="card sup-check">
+      <h2>Personalize your guidance</h2>
+      <p class="muted">
+        Confirm only what applies to you.
+        Supplements are optional.
+      </p>
+
+      <form id="supplement-confirmation">
+        <p>
+          <label>
+            <input type="checkbox" id="protein-gap">
+            I have identified a protein gap in my diet.
+          </label>
+        </p>
+
+        <p>
+          <label>
+            <input type="checkbox" id="creatine-relevant">
+            I regularly perform strength or repeated
+            high-intensity training.
+          </label>
+        </p>
+
+        <button class="btn btn--primary" type="submit">
+          Refresh Recommendations
+        </button>
+
+        <p id="sup-feedback" role="status"></p>
+      </form>
+    </section>`;
+}
+
 function render(g) {
   $('#sup').innerHTML = `
-    <p class="sup-banner" role="note">${esc(g.banner)}</p>
-    <p class="sup-goal"><span class="sup-goal__badge">For your goal: ${esc(g.goal)}</span><span class="muted">Picked from your assessment.</span></p>
-    <div class="sup-grid">${g.items.map(card).join('')}</div>
+   <p class="sup-goal">
+  <span class="sup-goal__badge">Your goal: ${esc(g.goal)}</span>
+</p>
+
+${eligibilityForm(g)}
+
+<div class="sup-grid">${g.items.map(card).join('')}</div>
     <section class="card sup-check" aria-labelledby="check-title">
       <h2 class="sup-check__title" id="check-title">Before adding anything new</h2>
       <ol class="sup-check__list">${g.checklist.map((t, i) => `
@@ -33,6 +77,35 @@ function render(g) {
       </ol>
     </section>`;
   $('#sup').setAttribute('aria-busy', 'false');
+
+  $('#supplement-confirmation')?.addEventListener(
+    'submit',
+    async (event) => {
+      event.preventDefault();
+
+      const button = event.currentTarget.querySelector('button');
+      const feedback = $('#sup-feedback');
+
+      button.disabled = true;
+      feedback.textContent = 'Updating guidance...';
+
+      try {
+        const updated = await refreshSupplementRecommendations({
+          proteinGapVerified: $('#protein-gap').checked,
+          creatineRelevantVerified: $('#creatine-relevant').checked,
+        });
+
+        render(updated);
+
+        const status = $('#sup-feedback');
+        if (status) status.textContent = 'Guidance updated.';
+      } catch (error) {
+        feedback.textContent = error.message || 'Unable to update guidance.';
+      } finally {
+        button.disabled = false;
+      }
+    }
+  );
 }
 
 function renderError() {

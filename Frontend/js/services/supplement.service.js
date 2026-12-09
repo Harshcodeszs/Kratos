@@ -46,3 +46,16 @@ export async function getSupplement({id}) {
   // TODO: backend/AI: GET /supplements/:id -> the shape above (404 for an unknown id). Content should be reviewed text, not free-form AI output.
   return api(`/supplements/${encodeURIComponent(id)}`);
 }
+
+export async function refreshSupplementRecommendations({
+  proteinGapVerified,
+  creatineRelevantVerified,
+}) {
+  return api('/supplements/refresh', {
+    method: 'POST',
+    body: JSON.stringify({
+      protein_gap_verified: proteinGapVerified,
+      creatine_relevant_verified: creatineRelevantVerified,
+    }),
+  });
+}

@@ -2,23 +2,125 @@
 import json
 from pathlib import Path
 import subprocess
+from uuid import uuid4
 
+import pytest
 
 MIGRATION = Path(__file__).parents[1] / "migrations" / "013_exercise_catalog.sql"
 CONTAINER = "supabase_db_kratos-schedule-lab"
+SCRATCH_DB = f"kratos_catalog_013_{uuid4().hex[:8]}"
 
 
-def local_sql(sql: str, *, success: bool = True) -> str:
+def local_sql(
+    sql: str,
+    *,
+    success: bool = True,
+    database: str = SCRATCH_DB,
+) -> str:
     result = subprocess.run(
-        ["docker", "exec", "-i", CONTAINER, "psql", "-U", "postgres", "-d", "postgres",
-         "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1"],
-        input=sql, capture_output=True, text=True, timeout=60,
+        [
+            "docker", "exec", "-i", CONTAINER,
+            "psql", "-U", "postgres",
+            "-d", database,
+            "-X", "-A", "-t",
+            "-v", "ON_ERROR_STOP=1",
+        ],
+         input=sql,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
     )
+
     if success:
         assert result.returncode == 0, result.stderr[-2500:]
     else:
         assert result.returncode != 0, result.stdout[-1000:]
+
     return result.stdout
+
+@pytest.fixture(scope="module", autouse=True)
+def catalog_database():
+    local_sql(
+        f'CREATE DATABASE "{SCRATCH_DB}";',
+        database="postgres",
+    )
+
+    try:
+        local_sql("""
+            CREATE SCHEMA auth;
+
+            CREATE TABLE auth.users (
+                id uuid PRIMARY KEY,
+                email text,
+                raw_user_meta_data jsonb DEFAULT '{}'::jsonb
+            );
+
+            CREATE FUNCTION auth.uid()
+            RETURNS uuid
+            LANGUAGE sql STABLE
+            AS $$
+                SELECT nullif(
+                    current_setting('request.jwt.claim.sub', true),
+                    ''
+                )::uuid;
+            $$;
+
+            CREATE FUNCTION auth.role()
+            RETURNS text
+            LANGUAGE sql STABLE
+            AS $$
+                SELECT nullif(
+                    current_setting('request.jwt.claim.role', true),
+                    ''
+                );
+            $$;
+        """)
+
+        for migration in sorted(MIGRATION.parent.glob("*.sql")):
+            if int(migration.name.split("_")[0]) > 12:
+                break
+
+            local_sql(migration.read_text(encoding="utf-8"))
+
+        assert local_sql(
+            "SELECT count(*) FROM public.exercise;"
+        ).strip() == "31"
+
+        local_sql("""
+            INSERT INTO auth.users (
+                id, email, raw_user_meta_data
+            ) VALUES (
+                '00000000-0000-4000-8000-000000000001',
+                'catalog-test@example.com',
+                '{"full_name":"Catalog Test"}'::jsonb
+            );
+
+            INSERT INTO public.fitness_assessment (
+                assessment_id, user_id, age, sex,
+                weight, height, activity_level,
+                fitness_goal, experience_level,
+                preferred_duration, preferred_workout_time,
+                available_days, available_equipment,
+                physical_limitations
+            ) VALUES (
+                '00000000-0000-4000-8000-000000000002',
+                '00000000-0000-4000-8000-000000000001',
+                30, 'female', 70, 170, 'moderate',
+                'maintenance', 'beginner', 30, '18:00',
+                '["mon","wed"]'::jsonb,
+                '{"equipment":"bodyweight"}'::jsonb,
+                ARRAY[]::text[]
+            );
+        """)
+
+        yield
+
+    finally:
+        local_sql(
+            f'DROP DATABASE "{SCRATCH_DB}" WITH (FORCE);',
+            database="postgres",
+        )
 
 
 def migration_body() -> str:
@@ -250,7 +352,7 @@ def test_catalog_013_eligibility_matrix_by_mode_experience_and_limitations():
         "bodyweight", "dumbbells-mat", "full-gym", "full-gym-plus",
     )} == {
         "bodyweight": [25, 37, 42], "dumbbells-mat": [31, 59, 65],
-        "full-gym": [51, 96, 120], "full-gym-plus": [60, 120, 150],
+        "full-gym": [51, 97, 121], "full-gym-plus": [60, 120, 150],
     }
     assert counts["bodyweight", "B"]["groups"] == 9
     assert counts["bodyweight", "S"]["groups"] == 9

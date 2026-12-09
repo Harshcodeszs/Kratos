@@ -76,11 +76,15 @@ export function requireAuth() {
   if (!location.pathname.endsWith('/dashboard.html')
     && !location.pathname.endsWith('/profile.html')
     && !location.pathname.endsWith('/profile-settings.html')
+    && !location.pathname.endsWith('/update-assessment.html')
       && !location.pathname.endsWith('/assessment.html')
       && !location.pathname.endsWith('/nutrition-plan.html')
+      && !location.pathname.endsWith('/supplement-guide.html')
+    && !location.pathname.endsWith('/supplement-detail.html')
        && !location.pathname.endsWith('/workout-plan.html')
        && !location.pathname.endsWith('/workout-schedule.html')
-       && !location.pathname.endsWith('/workout-session.html')) location.href = '../app/profile-settings.html';
+      && !location.pathname.endsWith('/workout-session.html')
+&& !location.pathname.endsWith('/community.html')) location.href = '../app/profile-settings.html';
 }
 export function postLoginDestination(defaultRoute) {
   if (USE_MOCK) return defaultRoute;

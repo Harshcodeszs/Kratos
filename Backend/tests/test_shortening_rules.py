@@ -4,12 +4,20 @@ from app.shortening_rules import CannotShorten, preview_shortening
 
 
 BASE = [
-    {"exercise_id": "chest", "exercise_order": 1, "sets": 4, "repetitions": "20",
-     "rest_seconds": 120, "muscle_groups": ["chest"]},
-    {"exercise_id": "back", "exercise_order": 2, "sets": 4, "repetitions": "20",
-     "rest_seconds": 120, "muscle_groups": ["back"]},
-    {"exercise_id": "arms", "exercise_order": 3, "sets": 4, "repetitions": "20",
-     "rest_seconds": 120, "muscle_groups": ["arms"]},
+    {"exercise_id": "chest", "exercise_order": 1, "sets": 4,
+     "repetitions": "20", "rest_seconds": 120,
+     "muscle_groups": ["chest"], "exercise_type": "compound",
+     "recommended_rest_seconds": 60},
+
+    {"exercise_id": "back", "exercise_order": 2, "sets": 4,
+     "repetitions": "20", "rest_seconds": 120,
+     "muscle_groups": ["back"], "exercise_type": "compound",
+     "recommended_rest_seconds": 60},
+
+    {"exercise_id": "arms", "exercise_order": 3, "sets": 4,
+     "repetitions": "20", "rest_seconds": 120,
+     "muscle_groups": ["arms"], "exercise_type": "isolation",
+     "recommended_rest_seconds": 60},
 ]
 
 

@@ -789,11 +789,11 @@ begin
   end if;
   if tg_op = 'INSERT' and new.schedule_type = 'workout'
      and exists (
-       select 1 from public.workout_schedule old
-       join public.workout_plan op on op.workout_plan_id = old.workout_plan_id
+       select 1 from public.workout_schedule prior
+       join public.workout_plan op on op.workout_plan_id = prior.workout_plan_id
        join public.plan_generation og on og.generation_id = op.generation_id
-       where og.assessment_id = v_assessment and old.status = 'completed'
-         and old.scheduled_date = new.scheduled_date
+       where og.assessment_id = v_assessment and prior.status = 'completed'
+         and prior.scheduled_date = new.scheduled_date
      ) then
     raise sqlstate 'PT409' using message = 'Workout already completed on this day';
   end if;
@@ -1015,11 +1015,37 @@ begin
   if p_today is distinct from timezone(v_zone, now())::date then
     raise sqlstate 'PT409' using message = 'Local day changed; retry initialization';
   end if;
-  select * into v_pref from public.schedule_preference where workout_plan_id = p_plan_id;
+    select * into v_pref
+  from public.schedule_preference
+  where workout_plan_id = p_plan_id;
+
   if not found then
-    insert into public.schedule_preference (workout_plan_id, available_days, session_minutes)
-      values (p_plan_id, v_assessment.available_days, v_assessment.preferred_duration)
-      returning * into v_pref;
+    select pref.* into v_pref
+    from public.schedule_preference pref
+    join public.plan_generation g
+      on g.workout_plan_id = pref.workout_plan_id
+    where g.assessment_id = v_assessment.assessment_id
+      and g.workout_plan_id <> p_plan_id
+    order by g.version desc
+    limit 1;
+
+    insert into public.schedule_preference (
+      workout_plan_id, available_days, session_minutes
+    )
+    values (
+    p_plan_id,
+     case
+    when jsonb_array_length(v_pref.available_days) >= (
+    select count(*)
+    from public.routine_day
+    where workout_plan_id = p_plan_id
+  )
+  then v_pref.available_days
+  else v_assessment.available_days
+ end,
+      v_assessment.preferred_duration
+    )
+    returning * into v_pref;
   end if;
   select array_agg(d.routine_day_id order by d.day_order) into v_ids
   from public.routine_day d where d.workout_plan_id = p_plan_id;

@@ -30,26 +30,33 @@ function targetNote(goalKey, calories, tdee) {
  *  guidance: {lead, body, note}, disclaimer,
  *  meals: [{name, desc, kcal}], mealsNote, pdf: {workoutSummary}}
  */
-export async function getNutritionPlan() {
-  if (USE_MOCK) {
-    const n = MOCK.nutrition;
-    const t = MOCK.targets; // the same targets the dashboard shows
-    const rows = [['protein', 'Protein', t.protein], ['carbs', 'Carbohydrates', t.carbs], ['fats', 'Fats', t.fat]];
-    const kcals = rows.map(([key, , grams]) => grams * KCAL_PER_GRAM[key]);
-    const percents = sharePercents(kcals);
-    return structuredClone({
-      goal: n.goal, bmr: t.bmr, tdee: t.tdee, calories: t.calories,
-      targetNote: targetNote(n.goal.key, t.calories, t.tdee),
-      macros: rows.map(([key, label, grams], i) => ({key, label, grams, kcal: kcals[i], percent: percents[i]})),
-      guidance: n.guidance, disclaimer: n.disclaimer, meals: n.meals, mealsNote: n.mealsNote, pdf: n.pdf,
-    });
-  }
-  return present(await api('/nutrition-plan'));
-}
-
 export async function generateNutritionPlan() {
   if (USE_MOCK) return getNutritionPlan();
-  return present(await api('/nutrition-plan', {method: 'POST'}));
+
+  const result = await api('/nutrition-plan', {
+    method: 'POST'
+  });
+
+  return {
+    plan: present(result),
+    status: result.status ?? null,
+  };
+}
+
+export async function getNutritionPlan() {
+  if (USE_MOCK) {
+    return {
+      plan: structuredClone(MOCK.nutritionPlan),
+      status: 'active',
+    };
+  }
+
+  const result = await api('/nutrition-plan');
+
+  return {
+    plan: present(result),
+    status: result.status ?? null,
+  };
 }
 
 function present(result) {

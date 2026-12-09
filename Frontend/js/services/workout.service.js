@@ -60,13 +60,34 @@ export async function getWorkoutPlan() {
 /** Load the original first; an unavailable schedule must never hide the saved routine. */
 export async function getWorkoutPlanWithSchedule() {
   const response = await getWorkoutPlan();
-  if (USE_MOCK) return {plan: response, schedule: null, scheduleUnavailable: false};
-  if (!response.plan) return {plan: null, schedule: null, scheduleUnavailable: false};
-  try {
-    return {plan: response.plan, schedule: await getSchedule(), scheduleUnavailable: false};
-  } catch {
-    return {plan: response.plan, schedule: null, scheduleUnavailable: true};
+
+  if (USE_MOCK) {
+    return {
+      plan: response,
+      status: 'active',
+      schedule: null,
+      scheduleUnavailable: false
+    };
   }
+
+  const result = {
+    plan: response.plan,
+    status: response.status,
+    schedule: null,
+    scheduleUnavailable: false
+  };
+
+  if (!response.plan || response.status !== 'active') {
+    return result;
+  }
+
+  try {
+    result.schedule = await getSchedule();
+  } catch {
+    result.scheduleUnavailable = true;
+  }
+
+  return result;
 }
 
 let generating = null;

@@ -102,64 +102,79 @@ if (USE_MOCK) {
   $('#card-meals').remove();
 }
 
+
 // ---- start ----
 try {
-  plan = await getNutritionPlan();
-  if (plan) render(plan);
-  else {
+  const result = await getNutritionPlan();
+  plan = result.plan;
+
+  if (plan && result.status === 'active') {
+    render(plan);
+  } else if (plan && result.statuss === 'draft') {
     $('#nutri').setAttribute('aria-busy', 'false');
-   $('#nutri').innerHTML = `
-  <section class="card nutri-empty">
-    <div class="nutri-empty__icon" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none"
-           stroke="currentColor" stroke-width="1.8"
-           stroke-linecap="round" stroke-linejoin="round">
-        <path d="M3 2v7a4 4 0 0 0 8 0V2M7 2v20"/>
-        <path d="M21 2c-4 3-5 7-5 12h5M21 2v20"/>
-      </svg>
-    </div>
+    $('#nutri').innerHTML = `
+      <section class="card nutri-empty">
+        <h2 class="card__title">Nutrition plan awaiting workout</h2>
+        <p class="muted">
+          Your nutrition targets are saved as a draft.
+          Complete workout generation to activate both plans.
+        </p>
+        <a class="btn btn--primary" href="workout-plan.html">
+          Continue to workout plan
+        </a>
+      </section>`;
+  } else {
+    $('#nutri').setAttribute('aria-busy', 'false');
+    $('#nutri').innerHTML = `
+      <section class="card nutri-empty">
+        <div class="nutri-empty__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"
+               stroke="currentColor" stroke-width="1.8"
+               stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 2v7a4 4 0 0 0 8 0V2M7 2v20"/>
+            <path d="M21 2c-4 3-5 7-5 12h5M21 2v20"/>
+          </svg>
+        </div>
 
-    <h2 class="card__title">Build your nutrition plan</h2>
+        <h2 class="card__title">Build your nutrition plan</h2>
+        <p class="muted">
+          Discover your personalized calorie and macronutrient
+          targets based on your fitness assessment.
+        </p>
 
-    <p class="muted">
-      Discover your personalized calorie and macronutrient
-      targets based on your fitness assessment.
-    </p>
+        <div class="nutri-empty__actions">
+          <a class="btn btn--ghost"
+             href="../onboarding/assessment.html">
+            View assessment
+          </a>
+          <button class="btn btn--primary"
+                  type="button" id="generate">
+            Generate targets
+          </button>
+        </div>
 
-    <div class="nutri-empty__actions">
-      <a class="btn btn--ghost"
-         href="../onboarding/assessment.html">
-        View assessment
-      </a>
+        <p class="muted" id="generation-status"
+           role="status" hidden></p>
+      </section>`;
 
-      <button class="btn btn--primary"
-              type="button" id="generate">
-        Generate targets
-      </button>
-    </div>
+    $('#generate').addEventListener('click', async () => {
+      const button = $('#generate');
+      const status = $('#generation-status');
 
-    <p class="muted" id="generation-status"
-       role="status" hidden></p>
-  </section>`;
+      button.disabled = true;
+      button.textContent = 'Generating...';
+      status.hidden = false;
+      status.textContent = 'Preparing your personalized nutrition targets...';
 
-$('#generate').addEventListener('click', async () => {
-  const button = $('#generate');
-  const status = $('#generation-status');
+      $('#nutri').setAttribute('aria-busy', 'true');
 
-  button.disabled = true;
-  button.textContent = 'Generating...';
-  status.hidden = false;
-  status.textContent = 'Preparing your personalized nutrition targets...';
-
-  $('#nutri').setAttribute('aria-busy', 'true');
-
-  try {
-    await generateNutritionPlan();
-    location.reload();
-  } catch (error) {
-    renderError(error);
-  }
-});
+      try {
+        await generateNutritionPlan();
+        location.reload();
+      } catch (error) {
+        renderError(error);
+      }
+    });
   }
 } catch (error) {
   renderError(error);

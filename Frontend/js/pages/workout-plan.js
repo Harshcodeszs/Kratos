@@ -592,7 +592,8 @@ function showGenerate(assessment) {
         form.replaceWith(confirmed);
       }
 
-      const result = await generateWorkoutPlan();
+      await generateWorkoutPlan();
+location.reload();
 
       plan = result.plan;
       activeId = plan.days[0].id;
@@ -623,7 +624,19 @@ function showGenerate(assessment) {
 try {
   const response = await getWorkoutPlanWithSchedule();
   plan = response.plan;
-  if (plan) {
+
+if (!USE_MOCK && plan && response.status === 'draft') {
+  $('#wp').setAttribute('aria-busy', 'false');
+  $('#wp').innerHTML = `
+    <section class="card">
+      <h2>Workout plan awaiting nutrition</h2>
+      <p>Your workout routine is saved as a draft.
+        Complete nutrition generation to activate both plans.</p>
+      <a class="btn btn--primary" href="nutrition-plan.html">
+        Continue to nutrition plan
+      </a>
+    </section>`;
+} else if (plan && response.status === 'active') {
     activeId = plan.activeDay ?? plan.days[0].id;
     if (!USE_MOCK) {
       datedSchedule = response.schedule;

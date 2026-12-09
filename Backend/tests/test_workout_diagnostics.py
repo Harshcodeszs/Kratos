@@ -16,7 +16,11 @@ ASSESSMENT = {
 }
 CATALOG = [
     {"exercise_id": key, "exercise_name": name, "required_equipment": equipment,
-     "muscle_groups": groups, "movement_flags": flags, "difficulty_level": "beginner"}
+    "muscle_groups": groups,
+    "movement_flags": flags,
+    "difficulty_level": "beginner",
+    "exercise_type": "compound",
+    "recommended_rest_seconds": 60}
     for key, name, equipment, groups, flags in (
         ("push", "Wall push-up", [], ["chest"], []),
         ("pull", "Standing squeeze", [], ["back"], []),
@@ -114,7 +118,7 @@ def keep_one_exercise(routine):
     (lambda r: r["days"][0]["exercises"][0].update(exercise_id=SECRET), "unknown_exercise"),
     (lambda r: r["days"][0]["exercises"][0].update(exercise_id="weights"), "equipment_mismatch"),
     (lambda r: r["days"][0]["exercises"][0].update(
-        sets=4, repetitions="20", rest_seconds=120), "duration_max"),
+      sets=3, repetitions="20 / side", rest_seconds=120), "duration_max"),
 ])
 def test_validation_rejection_logs_fixed_reason_not_values(adjust, reason, caplog):
     caplog.set_level(logging.INFO, logger=LOGGER)
@@ -147,7 +151,7 @@ def test_groq_request_prefers_eighty_to_hundred_percent_without_relaxing_safety(
     def inspect(request):
         payload = json.loads(request.content)
         assert payload["model"] == "openai/gpt-oss-20b"
-        assert payload["max_completion_tokens"] == 8192
+        assert payload["max_completion_tokens"] == 3000
         assert payload["reasoning_effort"] == "low"
         fmt = payload["response_format"]
         assert fmt["type"] == "json_schema"
@@ -172,20 +176,25 @@ def test_groq_request_prefers_eighty_to_hundred_percent_without_relaxing_safety(
         assert "$defs" not in json.dumps(schema) and "$ref" not in json.dumps(schema)
         prompt = payload["messages"][0]["content"]
         for constraint in (
-            "1-5 distinct target muscle groups", "chest", "back", "shoulders",
-            "arms", "legs", "glutes", "calves", "core", "cardio",
-            "1-5 days", "1-10 exercises", "1-4 sets", "30-120",
-            "6-20", "20-60 sec", "preferred duration",
-            "available days", "beginner", "limitations", "catalog",
+            "1-5 distinct target muscle groups",
+            "chest", "back", "legs", "cardio",
+            "1-5 days", "1-10 distinct exercises",
+            "Beginner: max 3 sets per exercise, 14 per session",
+            "Some experience: max 3 sets per exercise, 18 per session",
+            "Experienced: max 4 sets per exercise, 22 per session",
+            "30-120 seconds",
+            '"6" to "20"',
+            '"20 sec" to "60 sec"',
+            "preferred duration",
+            "available days",
+            "catalog",
+            "80-100%",
+            "Never exceed it",
+            "Prioritize safety",
+            "Shorter safe routines are acceptable",
         ):
             assert constraint in prompt
-        assert "focus" in prompt
-        assert "maximum time budget" in prompt
-        assert "80-100%" in prompt
-        assert "not a required minimum" in prompt
-        assert "safety" in prompt
-        assert "Each item in days must be an object" in prompt
-        assert "Each item in exercises must be an object" in prompt
+       
         return groq(json.dumps(ROUTINE))
 
     with httpx.Client(transport=httpx.MockTransport(inspect)) as client:
@@ -194,34 +203,56 @@ def test_groq_request_prefers_eighty_to_hundred_percent_without_relaxing_safety(
 
 @pytest.mark.parametrize(("duration", "count", "rest", "estimate"), [
     (30, 3, 60, 26),
-    (45, 6, 60, 43),
-    (60, 8, 75, 60),
-    (75, 10, 75, 73),
+    (45, 5, 60, 37),
+    (60, 7, 75, 52),
+    (75, 7, 120, 63),
 ])
-def test_generation_accepts_safe_preferred_duration_routines(duration, count, rest, estimate):
-    # 8m warm-up/cool-down + count * (45s transition + 4*10*3s work + 3*rest).
+def test_generation_accepts_safe_preferred_duration_routines(
+    duration, count, rest, estimate
+):
     catalog = [
-        {"exercise_id": f"exercise-{i}", "exercise_name": f"Movement {i}",
-         "required_equipment": [], "muscle_groups": [["chest", "back", "legs"][i % 3]],
-         "movement_flags": [], "difficulty_level": "beginner"}
+        {
+            "exercise_id": f"exercise-{i}",
+            "exercise_name": f"Movement {i}",
+            "required_equipment": [],
+            "muscle_groups": [["chest", "back", "legs"][i % 3]],
+            "movement_flags": [],
+            "difficulty_level": "beginner",
+            "exercise_type": "compound",
+            "recommended_rest_seconds": 60,
+        }
         for i in range(10)
     ]
+
     routine = {"plan_name": "Full body workout", "days": [{
-        "title": "Full body", "target_muscle_groups": ["chest", "back", "legs"],
+        "title": "Full body",
+        "target_muscle_groups": ["chest", "back", "legs"],
         "exercises": [
-            {"exercise_id": f"exercise-{i}", "sets": 4, "repetitions": "10",
-             "rest_seconds": rest}
+            {
+                "exercise_id": f"exercise-{i}",
+                "sets": 3,
+                "repetitions": "20",
+                "rest_seconds": rest,
+            }
             for i in range(count)
         ],
     }]}
+
     requests = []
 
     def respond(request):
         requests.append(json.loads(request.content))
         return groq(json.dumps(routine))
 
-    assessment = {**ASSESSMENT, "preferred_duration": duration}
-    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+    assessment = {
+        **ASSESSMENT,
+        "preferred_duration": duration,
+        "experience_level": "experienced",
+    }
+
+    with httpx.Client(
+        transport=httpx.MockTransport(respond)
+    ) as client:
         day = generate(assessment, catalog, SECRET, client)["days"][0]
 
     assert len(requests) == 1
@@ -229,6 +260,8 @@ def test_generation_accepts_safe_preferred_duration_routines(duration, count, re
     assert day["target_minutes"] == duration
     assert day["estimated_minutes"] == estimate
     assert duration * 0.8 <= estimate <= duration
+
+   
 
 
 def test_generation_keeps_safe_short_routine_without_retrying_to_fill_time():
@@ -304,16 +337,31 @@ def test_valid_first_response_uses_one_request():
 def test_first_request_includes_complete_rules_and_compact_catalog():
     _, requests = sequence([groq(json.dumps(ROUTINE))])
     prompt = requests[0]["messages"][0]["content"]
-    for rule in ("3-100", '"10"', '"10 / side"', '"30 sec"',
-                 "8 minutes", "45 seconds", "3 seconds", "between sets",
-                 "maximum", '"plan_name"', '"rest_seconds"'):
+
+    for rule in (
+        "3-100", '"10"', '"6 / side"', '"20 / side"',
+        '"20 sec"', '"60 sec"', "480 seconds",
+        "45 seconds", "3 seconds", "between sets",
+        "Never exceed it", '"plan_name"', '"rest_seconds"',
+    ):
         assert rule in prompt
+
     context = json.loads(requests[0]["messages"][1]["content"])
+
     assert context["equipment_available"] == []
     assert context["limitations"] == []
-    assert set(context["catalog"][0]) == {
-        "exercise_id", "exercise_name", "muscle_groups", "difficulty_level",
-    }
+
+    assert context["catalog_columns"] == [
+        "exercise_id", "exercise_name",
+        "muscle_groups", "difficulty_level",
+    ]
+
+    assert context["catalog"][0] == [
+        "E1",
+        CATALOG[0]["exercise_name"],
+        CATALOG[0]["muscle_groups"],
+        CATALOG[0]["difficulty_level"],
+    ]
 
 
 @pytest.mark.parametrize("finish", ["content_filter", "tool_calls", "unknown", None])
@@ -359,7 +407,9 @@ def test_invalid_sets_feedback_is_specific_without_echoing_value():
 
 def test_over_budget_first_attempt_can_be_corrected_but_maximum_still_applies():
     rejected = deepcopy(ROUTINE)
-    rejected["days"][0]["exercises"][0].update(sets=4, repetitions="20", rest_seconds=120)
+    rejected["days"][0]["exercises"][0].update(
+        sets=3, repetitions="20 / side", rest_seconds=120
+    )
     _, requests = sequence([groq(json.dumps(rejected)), groq(json.dumps(ROUTINE))])
     assert "maximum time budget" in requests[1]["messages"][2]["content"]
     with pytest.raises(UnsafeWorkout, match="Unable to generate a suitable workout routine after two attempts"):

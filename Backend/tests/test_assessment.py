@@ -65,7 +65,7 @@ def auth():
     return {"Authorization": "Bearer valid"}
 
 
-def test_limitations_only_update_allowed_with_nutrition_but_not_workout(client):
+def test_limitations_update_allowed_even_when_plans_exist(client):
     http, seen, database = client
     assert http.put("/api/assessment", json={"answers": ANSWERS}, headers=auth()).status_code == 200
     result = http.patch("/api/assessment/limitations",
@@ -76,9 +76,12 @@ def test_limitations_only_update_allowed_with_nutrition_but_not_workout(client):
     assert __import__("json").loads(seen[-1].content) == {"physical_limitations": ["avoid_impact"]}
     assert http.patch("/api/assessment/limitations",
                       json={"physicalLimitations": ["unknown"]}, headers=auth()).status_code == 422
+    # Plans may exist; the regeneration trigger stales them, not the edit gate.
     database["dependent"] = True
-    assert http.patch("/api/assessment/limitations",
-                      json={"physicalLimitations": []}, headers=auth()).status_code == 409
+    result = http.patch("/api/assessment/limitations",
+                        json={"physicalLimitations": []}, headers=auth())
+    assert result.status_code == 200
+    assert result.json()["physicalLimitations"] == []
 
 
 def test_get_exposes_saved_limitations_for_workout_confirmation(client):
@@ -159,14 +162,18 @@ def test_explicit_equipment_aliases_normalize_but_typos_and_free_text_never_gran
         "dumbbells", "resistance_bands", "rowing_machine"]
 
 
-def test_updates_wait_for_later_regeneration_when_dependent_plans_exist(client):
+def test_updates_are_allowed_when_dependent_plans_exist(client):
     http, seen, database = client
     assert http.put("/api/assessment", json={"answers": ANSWERS}, headers=auth()).status_code == 200
     database["dependent"] = True
     changed = {**ANSWERS, "goal": "maintenance"}
     result = http.put("/api/assessment", json={"answers": changed}, headers=auth())
-    assert result.status_code == 409
-    assert not any(r.method == "PATCH" for r in seen)
+    assert result.status_code == 200
+    assert result.json()["answers"] == changed
+    assert sum(r.method == "PATCH" for r in seen) == 1
+    # Editing the assessment must not read the old one-plan tables directly;
+    # the database trigger stales prior generations instead.
+    assert not any(r.url.path.endswith(("/nutrition_plan", "/workout_plan")) for r in seen)
 
 
 @pytest.mark.parametrize("patch", [

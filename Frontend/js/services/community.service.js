@@ -5,6 +5,7 @@ import {api} from '../core/api.js';
 import {currentPublicProfile, tenureOf, coverCssOf, followListsOf, setFollowEdge, onProfileChange} from './profile.service.js'; // mock only: the person's own picture, bio, tenure and the follow lists
 import {addMockReport, getHiddenContent} from './admin.service.js'; // mock only: reports and removals are shared with the admin pages (kratos_admin_reports)
 
+
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const clone = (x) => structuredClone(x);
 const PAGE = 2; // mock page size, so "Show more posts" has something to load
@@ -117,6 +118,18 @@ export async function getMemberProfile(userId) {
   }
   // TODO: backend: GET /community/authors/:authorId/profile?include=followers,following,posts -> {profile}. 404 when the member does not exist or was deleted.
   return api(`/community/authors/${userId}/profile?include=followers,following,posts`);
+}
+
+export async function getMyCommunityProfilePosts() {
+  if (USE_MOCK) {
+    const {profile} = await getMemberProfile(currentPublicProfile().id);
+    return {
+      postCount: profile.postCount,
+      posts: profile.posts,
+    };
+  }
+
+  return api('/community/me/posts');
 }
 
 /**
@@ -259,6 +272,30 @@ export async function addComment({postId, text}) {
   return api(`/community/posts/${postId}/comments`, {method: 'POST', body: JSON.stringify({text})});
 }
 
+
+export async function deleteComment({postId, commentId}) {
+  if (USE_MOCK) {
+    await wait(150);
+
+    const p = findPost(postId);
+    const me = currentPublicProfile();
+
+    const index = p.comments.findIndex(
+      c => c.id === commentId && c.authorId === me.id
+    );
+
+    if (index === -1) {
+      throw new Error('Comment unavailable');
+    }
+
+    p.comments.splice(index, 1);
+    return {ok: true};
+  }
+
+  return api(`/community/comments/${commentId}`, {
+    method: 'DELETE'
+  });
+}
 /**
  * Upload the photo chosen in the New post dialog, before the post is shared. Resolves {id, url}.
  * `onProgress(0..100)` is called while it uploads; `signal` (AbortSignal) cancels it ("Cancel upload") and the call rejects with an AbortError.

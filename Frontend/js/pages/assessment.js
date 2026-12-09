@@ -327,7 +327,7 @@ async function startBuild() {
       go('saved');
     } catch (error) {
       toast(error?.status === 409
-        ? 'Existing plans prevent changes until plan regeneration is available.'
+        ? 'Your assessment could not be saved due to a conflict. Reload and try again.'
         : 'We couldn’t save your assessment. Your draft is still on this device; try again.');
       button.disabled = false;
       button.textContent = 'Save assessment';

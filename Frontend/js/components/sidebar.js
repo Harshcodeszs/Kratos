@@ -1,6 +1,7 @@
 import {getSession} from '../core/auth.js';
 import {logout} from '../services/auth.service.js';
 import {USE_MOCK} from '../core/config.js';
+import {api} from '../core/api.js';
 
 // [key, label, page, icon]
 const USER=[['dashboard','Dashboard','dashboard.html','dashboard'],['nutrition','Nutrition plan','nutrition-plan.html','nutrition'],['workout','Workout plan','workout-plan.html','workout'],['schedule','Workout schedule','workout-schedule.html','schedule'],['supplements','Supplement guide','supplement-guide.html','supplements']];
@@ -9,16 +10,12 @@ const VIEW_PROFILE=['view-profile','View profile','profile.html','athlete']; // 
 const PROFILE=['profile','Profile settings','profile-settings.html','profile'];
 const ADMIN=[['overview','Overview','overview.html','dashboard'],['users','Users','users.html','community'],['exercises','Exercises','exercises.html','workout'],['nutrition-info','Nutrition info','nutrition.html','nutrition'],['supplements','Supplements','supplements.html','supplements'],['reports','Reported posts','reported-posts.html','flag']]; // 4th value = icon key (needed so the collapsed rail items look different)
 // items shown in the workspace list while setting up (locked) and after setup is complete (links)
-const ACTIVE_USER = USE_MOCK
-  ? USER
-  : USER.filter(i => i[0] !== 'supplements');
+const ACTIVE_USER = USER;
 
 const WORKSPACE = [
   ...ACTIVE_USER.map(([,t,h]) => [t,h]),
-  ...(USE_MOCK ? [
-    ['Community','community.html'],
-    ['View profile','profile.html'],
-  ] : []),
+  ['Community','community.html'],
+['View profile','profile.html'],
   ['Profile settings','profile-settings.html'],
 ];
 const LOCK='<svg class="nav-item__lock" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
@@ -97,7 +94,32 @@ function setupToggle(el){
  *  admin  - also shows the ADMIN pill, the signed-in name with "Administrator", the "Manage" label and a live open-report count on "Reported posts".
  *           Call refreshReportBadge() after a page changes the number of open reports.
  */
-export function mountSidebar(active,{admin=false,locked=false,setup=null,base='',total=0,user={},lockPlan=false,assessmentHref='../onboarding/assessment.html'}={}){
+export function mountSidebar(active,{admin=false,locked=false,setup=null,base='',total=0,user={},lockPlan=null,assessmentHref='../onboarding/assessment.html'}={}){
+
+  if (!USE_MOCK && !admin && !locked &&
+      setup !== 'complete' && lockPlan === null) {
+
+    const options = {
+      admin, locked, setup, base, total,
+      user, assessmentHref
+    };
+
+    mountSidebar(active, {...options, lockPlan: true});
+
+    api('/assessment')
+      .then(result => {
+        mountSidebar(active, {
+          ...options,
+          lockPlan: !result.answers
+        });
+      })
+      .catch(() => {
+        // Keep features locked if verification fails.
+      });
+
+    return;
+  }
+
   const el=document.getElementById('sidebar');
   const setupMode=locked||setup==='complete';
   el.classList.toggle('sidebar--app',!setupMode); // the workspace look (dashboard and other app pages) is scoped to this class
@@ -127,7 +149,7 @@ export function mountSidebar(active,{admin=false,locked=false,setup=null,base=''
     :`<div class="side-user"><p class="side-user__name">${esc(user?.name||'Your account')}</p><p class="side-user__sub">Your personal workspace</p></div>`}
   <nav class="side-nav" aria-label="Main">${admin
     ?`<p class="eyebrow sidebar__label">Manage</p>${list(ADMIN)}`
-    :`<p class="eyebrow sidebar__label">My plan</p>${list(ACTIVE_USER)}${USE_MOCK ? `<p class="eyebrow sidebar__label">Connect</p>${list([COMMUNITY])}` : ''}${prompt}`}</nav>
+    :`<p class="eyebrow sidebar__label">My plan</p>${list(ACTIVE_USER)}<p class="eyebrow sidebar__label">Connect</p>${list([COMMUNITY])}${prompt}`}</nav>
   <div class="sidebar__bottom">${admin ? '' : link(active,VIEW_PROFILE,base) + link(active,PROFILE,base)}<a class="nav-item" href="../auth/login.html" data-logout title="Log out" aria-label="Log out">${icon('logout')}<span class="nav-item__label">Log out</span></a></div>`;
   }
   el.querySelector('[data-logout]')?.addEventListener('click', async (e) => {

@@ -1,5 +1,6 @@
 from uuid import uuid4
 from io import BytesIO
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -151,6 +152,10 @@ def test_avatar_upload_validates_real_image_and_owner_scope():
         app.dependency_overrides[profile.get_verifier] = lambda: Verifier()
         app.dependency_overrides[profile.get_rest] = lambda: SupabaseREST(
             "https://demo.supabase.co", "publishable", upstream)
+        app.dependency_overrides[profile.get_settings] = lambda: SimpleNamespace(
+            supabase_service_role_key="test-service-role",
+            supabase_anon_key="publishable",
+        )
         try:
             http = TestClient(app)
             out = BytesIO()
@@ -164,7 +169,7 @@ def test_avatar_upload_validates_real_image_and_owner_scope():
             assert response.json()["url"].startswith("https://demo.supabase.co/storage/v1/object/sign/")
             storage_upload = next(request for request in requests
                                   if "/object/profile-avatars/" in request.url.path)
-            assert storage_upload.headers["authorization"] == "Bearer valid"
+            assert storage_upload.headers["authorization"] == "Bearer test-service-role"
             with Image.open(BytesIO(storage_upload.content)) as converted:
                 assert converted.format == "WEBP"
                 assert converted.size == (256, 256)

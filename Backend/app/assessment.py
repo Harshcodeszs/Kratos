@@ -31,7 +31,7 @@ EQUIPMENT_ALIASES = {
 class Answers(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    age: Annotated[StrictInt, Field(ge=16, le=90)]
+    age: Annotated[StrictInt, Field(ge=18, le=65)]
     sex: Literal["male", "female"]
     heightCm: Annotated[StrictInt, Field(ge=100, le=250)]
     weightKg: Annotated[Decimal, Field(ge=30, le=300, max_digits=5, decimal_places=2)]
@@ -152,10 +152,6 @@ def save_limitations(
         if not rows:
             raise HTTPException(409, detail="Save your assessment first")
         assessment_id = rows[0]["assessment_id"]
-        if rest.get("workout_plan", token, {
-            "select": "workout_plan_id", "assessment_id": f"eq.{assessment_id}", "limit": 1,
-        }):
-            raise HTTPException(409, detail="Workout plan exists; limitations cannot be edited yet")
         changed = rest.patch("fitness_assessment", token, {
             "assessment_id": f"eq.{assessment_id}", "user_id": f"eq.{user_id}",
         }, {"physical_limitations": submission.physicalLimitations})
@@ -213,12 +209,6 @@ def save_assessment(
         existing = owned_rows(rest, token, user_id)
         values = submission.answers.database_values()
         if existing:
-            assessment_id = existing[0]["assessment_id"]
-            for table, key in (("nutrition_plan", "nutrition_id"), ("workout_plan", "workout_plan_id")):
-                if rest.get(table, token, {
-                    "select": key, "assessment_id": f"eq.{assessment_id}", "limit": 1,
-                }):
-                    raise HTTPException(409, detail="Plans exist; edit assessment after regeneration is available")
             rows = rest.patch("fitness_assessment", token, {"user_id": f"eq.{user_id}"}, values)
         else:
             rows = rest.post("fitness_assessment", token, {"user_id": user_id, **values})

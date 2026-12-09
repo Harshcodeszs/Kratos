@@ -8,7 +8,16 @@ import {mountSidebar} from '../components/sidebar.js';
 import {toast} from '../components/toast.js';
 import {openDialog} from '../components/dialog.js';
 import {avatarHtml} from '../core/avatar.js';
-import {getMemberProfile, toggleFollowUser, likePost, addComment} from '../services/community.service.js';
+import {openPostDialog} from '../features/post-dialog.js';
+import {
+  getMemberProfile,
+  getMyCommunityProfilePosts,
+  toggleFollowUser,
+  likePost,
+    addComment,
+  updatePost,
+  deletePost
+} from '../services/community.service.js';
 import {getPublicProfile, updateMyProfile, uploadAvatar, coverCssOf, isCoverValid, tenureOf, COVER_PRESETS, BIO_MAX, AVATAR_TYPES} from '../services/profile.service.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
@@ -23,6 +32,8 @@ mountSidebar(isOwn ? 'view-profile' : 'community', {user: {name: getSession()?.n
 const root = $('#ap');
 let profile = null;
 const openThreads = new Set();
+const pendingLikes = new Set();
+const pendingComments = new Set();
 const drafts = new Map(); // comment drafts, kept while the list redraws
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -36,7 +47,44 @@ async function load({silent = false} = {}) {
     root.innerHTML = '<p class="ap-state" role="status">Loading profile…</p>';
   }
   try {
-    profile = USE_MOCK ? (await getMemberProfile(profileId)).profile : await getPublicProfile();
+    if (USE_MOCK) {
+  profile = (await getMemberProfile(profileId)).profile;
+} else {
+  profile = await getPublicProfile();
+
+  const result = await getMyCommunityProfilePosts();
+
+  const formatDate = (value) => {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime())
+      ? 'Recently'
+      : date.toLocaleDateString();
+  };
+
+  profile.postCount = result.postCount;
+  profile.posts = result.posts.map((p) => ({
+    id: p.id,
+    author: profile.name,
+    authorAvatar: profile.avatar,
+    when: formatDate(p.createdAt),
+    topic: 'Community',
+    text: p.caption || '',
+  image: p.image ?? null,
+  imagePath: p.imagePath,
+    streak: p.streak,
+    edited: p.edited,
+    likes: p.likes,
+    liked: p.liked,
+    mine: true,
+    comments: (p.comments || []).map((c) => ({
+      id: c.id,
+      authorId: c.authorId,
+      author: c.author,
+      text: c.text,
+      when: formatDate(c.createdAt),
+    })),
+  }));
+}
     document.title = `${profile.name} · Kratos`;
     render();
   } catch (err) {
@@ -90,13 +138,30 @@ function heroHtml(p) {
 
 function render(focusSel) {
   root.innerHTML = `<div id="ap-hero">${heroHtml(profile)}</div>
-    ${USE_MOCK ? `
     <section class="ap-feed" aria-labelledby="ap-feed-title">
-      <h2 class="ap-feed__title" id="ap-feed-title">${profile.mine ? 'Your posts' : `Posts by ${esc(profile.name)}`}</h2>
-      <div class="ap-posts" id="ap-posts"></div>
-    </section>` : ''}`;
+  <div class="ap-feed__header">
+  <h2 class="ap-feed__title" id="ap-feed-title">
+    ${profile.mine ? 'Your posts' : `Posts by ${esc(profile.name)}`}
+  </h2>
+  ${profile.mine ? '<button class="btn btn--primary ap-btn" type="button" id="ap-new-post">+ Create post</button>' : ''}
+</div>
+  <div class="ap-posts" id="ap-posts"></div>
+</section>`;
   paintCover();
-  if (USE_MOCK) renderPosts();
+  renderPosts();
+
+    const openComposer = (event) => {
+    openPostDialog({
+      mode: 'new',
+      trigger: event.currentTarget,
+      streak: 0,
+      streakOn: false,
+      onDone: () => load(),
+    });
+  };
+
+  $('#ap-new-post')?.addEventListener('click', openComposer);
+  $('#ap-create-post')?.addEventListener('click', openComposer);
   if (focusSel) $(focusSel)?.focus();
 }
 /** The banner. The CSS value comes from the service (a preset or a checked image link) and is set as a custom property, never written into HTML. */
@@ -352,63 +417,146 @@ function openEdit(trigger) {
 const findPost = (id) => profile.posts.find((p) => p.id === id);
 const whoLink = (name, aid) => (aid && aid !== profile.id ? `<a class="cm-who-btn" href="${esc(href(aid))}">${esc(name)}</a>` : esc(name));
 
+
 function threadHtml(p) {
   return `
     <div class="cm-thread" id="th-${esc(p.id)}">
       ${p.comments.map((c) => `
-        <div class="cm-comment"><p class="cm-comment__who"><strong>${whoLink(c.author, c.authorId)}</strong><span>${esc(c.when)}</span></p><p>${esc(c.text)}</p></div>`).join('')}
-      <form class="cm-cform" data-id="${esc(p.id)}" novalidate>
-        <label class="cm-label" for="ci-${esc(p.id)}">Join the conversation</label>
-        <div class="cm-cform__row">
-          <input class="cm-input" id="ci-${esc(p.id)}" type="text" maxlength="300" autocomplete="off" placeholder="Write a supportive comment…" value="${esc(drafts.get(p.id) ?? '')}">
-          <button class="btn cm-btn-outline cm-send" type="submit">Post</button>
+        <div class="cm-comment">
+          <p class="cm-comment__who">
+            <strong>${whoLink(c.author, c.authorId)}</strong>
+            <span>${esc(c.when)}</span>
+          </p>
+         <p>${esc(c.text)}</p>
+
+${c.authorId === me.id ? `
+  <button class="cm-pill" type="button"
+    data-act="delete-comment"
+    data-id="${esc(p.id)}"
+    data-comment-id="${esc(c.id)}">
+    Delete
+  </button>
+` : ''}
         </div>
-      </form>
+      `).join('')}
+
+      
+        <form class="cm-cform" data-id="${esc(p.id)}" novalidate>
+          <label class="cm-label" for="ci-${esc(p.id)}">
+            Join the conversation
+          </label>
+
+          <div class="cm-cform__row">
+  <input class="cm-input" id="ci-${esc(p.id)}"
+    type="text" maxlength="300" autocomplete="off"
+    placeholder="Write a supportive comment…"
+    value="${esc(drafts.get(p.id) ?? '')}"
+    ${pendingComments.has(p.id) ? 'disabled' : ''}>
+
+  <button class="btn cm-btn-outline cm-send"
+    type="submit"
+    ${pendingComments.has(p.id) ? 'disabled' : ''}>
+    Post
+  </button>
+</div>
+        </form>
+      
     </div>`;
 }
+
+
 
 function postHtml(p) {
   const id = esc(p.id);
   const open = openThreads.has(p.id);
+
   return `
     <article class="card cm-post" data-id="${id}" aria-labelledby="pt-${id}">
       <header class="cm-post__head">
         ${avatarHtml({name: p.author, src: p.authorAvatar, className: 'cm-ava', max: 1})}
-        <div class="cm-post__who"><h3 id="pt-${id}">${esc(p.author)}</h3><p class="muted">${esc(p.when)} · ${esc(p.topic)}${p.edited ? ' · Edited' : ''}</p></div>
+        <div class="cm-post__who">
+          <h3 id="pt-${id}">${esc(p.author)}</h3>
+          <p class="muted">${esc(p.when)} · ${esc(p.topic)}${p.edited ? ' · Edited' : ''}</p>
+        </div>
       </header>
+
       <p class="cm-post__text">${esc(p.text)}</p>
+
       ${p.image ? `<img class="cm-post__img" src="${esc(p.image.src)}" alt="${esc(p.image.alt)}" loading="lazy">` : ''}
+
       ${p.streak ? `<p class="cm-badge">${Number(p.streak)}-session streak</p>` : ''}
+
       <div class="cm-post__bar">
-        <button class="cm-pill${p.liked ? ' is-on' : ''}" type="button" data-act="like" data-id="${id}" aria-pressed="${p.liked}">${p.liked ? '♥' : '♡'}&nbsp; Like · ${p.likes}</button>
-        <button class="cm-pill" type="button" data-act="comments" data-id="${id}" aria-expanded="${open}" aria-controls="th-${id}">Comments · ${p.comments.length}</button>
+      ${p.mine ? `
+  <button class="cm-pill" type="button"
+    data-act="edit-post" data-id="${id}">
+    Edit
+  </button>
+
+  <button class="cm-pill" type="button"
+    data-act="delete-post" data-id="${id}">
+    Delete
+  </button>
+` : ''}
+        <button
+          class="cm-pill${p.liked ? ' is-on' : ''}"
+          type="button"
+          data-act="like"
+          data-id="${id}"
+          aria-pressed="${p.liked}"
+        ${pendingLikes.has(p.id) ? 'disabled' : ''}
+        >
+          ${p.liked ? '♥' : '♡'}&nbsp; Like · ${p.likes}
+        </button>
+
+        <button
+          class="cm-pill"
+          type="button"
+          data-act="comments"
+          data-id="${id}"
+          aria-expanded="${open}"
+          aria-controls="th-${id}"
+        >
+          Comments · ${p.comments.length}
+        </button>
       </div>
+
       ${open ? threadHtml(p) : ''}
     </article>`;
 }
+
 
 function renderPosts(focusSel) {
   const box = $('#ap-posts');
   box.innerHTML = profile.posts.length
     ? profile.posts.map(postHtml).join('')
-    : `<div class="card ap-empty"><h3 class="ap-empty__title">${profile.mine ? 'You haven’t posted yet' : `${esc(profile.name)} hasn’t posted yet`}</h3><p class="muted">${profile.mine ? 'Share a small win from the Community page.' : 'Their posts will show up here.'}</p>${profile.mine ? '<div class="ap-actions ap-actions--center"><a class="btn btn--primary ap-btn" href="community.html">Go to community</a></div>' : ''}</div>`;
+    : `<div class="card ap-empty"><h3 class="ap-empty__title">${profile.mine ? 'You haven’t posted yet' : `${esc(profile.name)} hasn’t posted yet`}</h3><p class="muted">${profile.mine ? 'Share a small win from the Community page.' : 'Their posts will show up here.'}</p>${profile.mine ? '<div class="ap-actions ap-actions--center"><button class="btn btn--primary ap-btn" type="button" id="ap-create-post">Create post</button></div>' : ''}</div>`;
   if (focusSel) $(focusSel, box)?.focus();
 }
 
 async function toggleLike(id) {
   const p = findPost(id);
-  if (!p) return;
+  if (!p || pendingLikes.has(id)) return;
+
   const sel = `[data-act="like"][data-id="${id}"]`;
   const on = !p.liked;
-  p.liked = on; p.likes += on ? 1 : -1; // show it at once, undo if it fails
-  renderPosts(sel);
+
+  pendingLikes.add(id);
+  renderPosts();
+
   try {
-    p.likes = (await likePost({id, on})).likes;
-    renderPosts(sel);
+    const result = await likePost({id, on});
+    const current = findPost(id);
+
+    if (current) {
+      current.liked = on;
+      current.likes = result.likes;
+    }
   } catch {
-    p.liked = !on; p.likes += on ? -1 : 1;
-    renderPosts(sel);
     toast('We couldn’t save that like. Try again.');
+  } finally {
+    pendingLikes.delete(id);
+    renderPosts(sel);
   }
 }
 
@@ -416,32 +564,184 @@ async function sendComment(form) {
   const id = form.dataset.id;
   const input = form.querySelector('input');
   const text = input.value.trim();
-  if (!text) { input.focus(); return; }
-  const btn = form.querySelector('button');
-  btn.disabled = true; input.disabled = true;
-  try {
-    const {comment} = await addComment({postId: id, text});
-    findPost(id).comments.push(comment);
-    drafts.delete(id);
-    renderPosts(`#ci-${id}`);
-  } catch {
-    btn.disabled = false; input.disabled = false; input.focus();
-    toast('We couldn’t post your comment. Your text is still here.');
+
+  if (pendingComments.has(id)) return;
+  if (!text || text.length > 300) {
+    input.focus();
+    return;
   }
+
+  pendingComments.add(id);
+  drafts.set(id, text);
+  renderPosts();
+
+  try {
+    const {comment} = await addComment({
+      postId: id,
+      text
+    });
+
+    const p = findPost(id);
+
+    if (p && !p.comments.some(c => c.id === comment.id)) {
+      p.comments.push(comment);
+    }
+
+    drafts.delete(id);
+  } catch {
+    toast('We couldn’t post your comment. Your text is still here.');
+  } finally {
+    pendingComments.delete(id);
+    renderPosts(`#ci-${id}`);
+  }
+}
+
+async function deleteOwnComment(postId, commentId, trigger) {
+  const p = findPost(postId);
+  const c = p?.comments.find(c => c.id === commentId);
+
+  if (!c || c.authorId !== me.id) return;
+  if (trigger.disabled) return;
+
+  trigger.disabled = true;
+
+  try {
+    await deleteComment({postId, commentId});
+
+    const current = findPost(postId);
+    if (current) {
+      current.comments = current.comments.filter(
+        c => c.id !== commentId
+      );
+    }
+
+    renderPosts(`#ci-${postId}`);
+    toast('Comment deleted.');
+  } catch {
+    trigger.disabled = false;
+    toast('Couldn’t delete comment. Try again.');
+  }
+}
+
+function editOwnPost(id, trigger) {
+  const p = findPost(id);
+  if (!p || !p.mine) return;
+
+  openPostDialog({
+    mode: 'edit',
+    post: p,
+    trigger,
+    onDone: () => load(),
+  });
+}
+
+function deleteOwnPost(id, trigger) {
+  const p = findPost(id);
+  if (!p || !p.mine) return;
+
+  const dlg = openDialog({trigger});
+  dlg.el.classList.add('dlg--delete-post');
+
+  dlg.set(`
+    <div class="dp-header">
+      <div class="dp-icon">
+        <svg width="22" height="22" viewBox="0 0 24 24"
+          fill="none" stroke="currentColor"
+          stroke-width="1.8" stroke-linecap="round"
+          stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 6h18M8 6V4h8v2M5 6l1 14h12l1-14M10 10v6M14 10v6"/>
+        </svg>
+      </div>
+      <button class="dp-close" type="button"
+        data-close aria-label="Close">×</button>
+    </div>
+
+    <h2 class="dlg__title" id="dlg-title">Delete post?</h2>
+
+    <p class="dp-description">
+      Are you sure you want to delete this post?
+      It will no longer appear on your profile
+      or in the community feed.
+    </p>
+
+    <p class="dp-warning">
+      ⚠ This action cannot be undone.
+    </p>
+
+    <p class="dp-error" role="alert" hidden></p>
+
+    <div class="dp-actions">
+      <button class="btn" type="button"
+        id="dp-cancel" data-close>Cancel</button>
+      <button class="btn dp-danger" type="button"
+        id="dp-confirm">Delete post</button>
+    </div>
+  `);
+
+  const confirmBtn = dlg.el.querySelector('#dp-confirm');
+  const cancelBtn = dlg.el.querySelector('#dp-cancel');
+  const closeBtn = dlg.el.querySelector('.dp-close');
+  const error = dlg.el.querySelector('.dp-error');
+
+  cancelBtn.focus();
+
+  confirmBtn.addEventListener('click', async () => {
+    dlg.lock(true);
+    confirmBtn.disabled = true;
+    cancelBtn.disabled = true;
+    closeBtn.disabled = true;
+    confirmBtn.textContent = 'Deleting…';
+    error.hidden = true;
+
+    try {
+      await deletePost({id});
+      openThreads.delete(id);
+      drafts.delete(id);
+
+      dlg.lock(false);
+      dlg.close();
+
+      await load();
+      toast('Post deleted.');
+    } catch {
+      dlg.lock(false);
+      confirmBtn.disabled = false;
+      cancelBtn.disabled = false;
+      closeBtn.disabled = false;
+      confirmBtn.textContent = 'Delete post';
+
+      error.textContent =
+        'Couldn’t delete this post. Please try again.';
+      error.hidden = false;
+      confirmBtn.focus();
+    }
+  });
 }
 
 // ---------- events ----------
 root.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
+
   if (b.id === 'ap-edit') openEdit(b);
   else if (b.id === 'ap-follow') onFollow();
   else if (b.id === 'ap-followers') openPeople('followers', b);
   else if (b.id === 'ap-following') openPeople('following', b);
   else if (b.dataset.act === 'like') toggleLike(b.dataset.id);
+  else if (b.dataset.act === 'edit-post') {
+    editOwnPost(b.dataset.id, b);
+  }
+  else if (b.dataset.act === 'delete-post') {
+    deleteOwnPost(b.dataset.id, b);
+  }
+  else if (b.dataset.act === 'delete-comment') {
+    deleteOwnComment(b.dataset.id, b.dataset.commentId, b);
+  }
   else if (b.dataset.act === 'comments') {
     const id = b.dataset.id;
-    if (openThreads.has(id)) openThreads.delete(id); else openThreads.add(id);
+    if (openThreads.has(id)) openThreads.delete(id);
+    else openThreads.add(id);
+
     renderPosts(`[data-act="comments"][data-id="${id}"]`);
   }
 });

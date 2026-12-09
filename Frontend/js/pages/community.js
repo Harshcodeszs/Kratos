@@ -8,7 +8,8 @@ import {openDialog} from '../components/dialog.js';
 import {avatarHtml} from '../core/avatar.js';
 import {openReportDialog} from '../features/report-dialog.js';
 import {openPostDialog, getPostDraft} from '../features/post-dialog.js';
-import {getFeed, getPost, likePost, followAuthor, savePost, getSavedPosts, getStreak, addComment, deletePost} from '../services/community.service.js';
+import {getFeed, getPost, likePost, followAuthor, savePost, getSavedPosts, getStreak, addComment, deleteComment, deletePost} from '../services/community.service.js';
+import {USE_MOCK} from '../core/config.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
 
@@ -38,6 +39,13 @@ const openThreads = new Set(['p1']); // the first post starts with its comments 
 const allComments = new Set();
 const drafts = new Map(); // comment drafts, kept while a view redraws
 
+
+const pendingLikes = new Set();
+const pendingComments = new Set();
+const pendingCommentDeletes = new Set();
+
+let feedRequestId = 0;
+
 const feed = $('#cm-feed');
 const postBox = $('#cm-post');
 const find = (id) => posts.find((p) => p.id === id) ?? (viewPost?.id === id ? viewPost : null);
@@ -47,9 +55,11 @@ const redraw = (sel) => (view === 'post' ? renderPost(sel) : renderFeed(sel));
 // ---------- shared pieces ----------
 // A name or picture that opens the member's profile page (profile.html?id=<authorId>). The picture link is for mouse and touch only
 // (the name next to it is the keyboard and screen reader one). Without an author id (should not happen) the name is plain text.
+const canOpenProfile = (aid) =>
+  !!aid && (USE_MOCK || aid === getSession()?.id);
 const profileHref = (aid) => `profile.html?id=${encodeURIComponent(aid)}`;
-const whoName = (name, aid) => (aid ? `<a class="cm-who-btn" href="${esc(profileHref(aid))}" aria-label="View ${esc(name)}’s profile">${esc(name)}</a>` : esc(name));
-const whoAvatar = (name, src, aid, pid, cls) => (aid
+const whoName = (name, aid) => (canOpenProfile(aid) ? `<a class="cm-who-btn" href="${esc(profileHref(aid))}" aria-label="View ${esc(name)}’s profile">${esc(name)}</a>` : esc(name));
+const whoAvatar = (name, src, aid, pid, cls) => (canOpenProfile(aid)
   ? `<a class="cm-ava-btn" href="${esc(profileHref(aid))}" tabindex="-1" aria-hidden="true">${avatarHtml({name, src, className: cls, max: 1})}</a>`
   : avatarHtml({name, src, className: cls, max: 1}));
 function headHtml(p, pfx = '') {
@@ -57,7 +67,7 @@ function headHtml(p, pfx = '') {
       <header class="cm-post__head">
         ${whoAvatar(p.author, p.authorAvatar, p.authorId, p.id, 'cm-ava')}
         <div class="cm-post__who"><h3 id="pt-${pfx}${esc(p.id)}">${whoName(p.author, p.authorId, p.id)}</h3><p class="muted">${esc(p.when)} · ${esc(p.topic)}${p.edited ? ' · Edited' : ''}${p.authorTenure ? ` · training for ${esc(p.authorTenure.duration)}` : ''}</p></div>
-        ${p.mine ? '' : `<button class="cm-pill cm-pill--quiet cm-follow${p.following ? ' is-on' : ''}" type="button" data-act="follow" data-id="${esc(p.id)}" aria-pressed="${p.following}" aria-label="Follow ${esc(p.author)}">${p.following ? 'Following' : 'Follow'}</button>`}
+       ${!USE_MOCK ? '' : `<button class="cm-pill cm-pill--quiet cm-follow${p.following ? ' is-on' : ''}" type="button" data-act="follow" data-id="${esc(p.id)}" aria-pressed="${p.following}" aria-label="Follow ${esc(p.author)}">${p.following ? 'Following' : 'Follow'}</button>`}
       </header>`;
 }
 
@@ -73,14 +83,14 @@ function barHtml(p, detail) {
   const open = openThreads.has(p.id);
   return `
       <div class="cm-post__bar">
-        <button class="cm-pill${p.liked ? ' is-on' : ''}" type="button" data-act="like" data-id="${id}" aria-pressed="${p.liked}">${p.liked ? '♥' : '♡'}&nbsp; Like · ${p.likes}</button>
+        <button class="cm-pill${p.liked ? ' is-on' : ''}" type="button" data-act="like" data-id="${id}" ${pendingLikes.has(p.id) ? 'disabled' : ''} aria-pressed="${p.liked}">${p.liked ? '♥' : '♡'}&nbsp; Like · ${p.likes}</button>
         ${detail
           ? `<span class="cm-pill cm-pill--static">Comments · ${p.comments.length}</span>`
           : `<button class="cm-pill" type="button" data-act="comments" data-id="${id}" aria-expanded="${open}" aria-controls="th-${id}">Comments · ${p.comments.length}</button>`}
-        <button class="cm-pill${p.saved ? ' is-on' : ''}" type="button" data-act="save" data-id="${id}" aria-pressed="${p.saved}" aria-label="Save post by ${esc(p.author)}">${p.saved ? 'Saved' : 'Save'}</button>
+      ${USE_MOCK ? `<button class="cm-pill${p.saved ? ' is-on' : ''}" type="button" data-act="save" data-id="${id}" aria-pressed="${p.saved}" aria-label="Save post by ${esc(p.author)}">${p.saved ? 'Saved' : 'Save'}</button>` : ''}
         <div class="cm-post__more">${p.mine
           ? `<button class="cm-pill cm-pill--quiet" type="button" data-act="edit" data-id="${id}">Edit</button><button class="cm-pill cm-pill--quiet" type="button" data-act="delete" data-id="${id}">Delete</button>`
-          : `<button class="cm-pill cm-pill--quiet" type="button" data-act="report" data-id="${id}" aria-label="Report post by ${esc(p.author)}">Report</button>`}</div>
+         : USE_MOCK ? `<button class="cm-pill cm-pill--quiet" type="button" data-act="report" data-id="${id}" aria-label="Report post by ${esc(p.author)}">Report</button>` : ''}</div>
       </div>`;
 }
 
@@ -95,8 +105,8 @@ function commentsHtml(p) {
       <form class="cm-cform" data-id="${esc(p.id)}" novalidate>
         <label class="cm-label" for="ci-${esc(p.id)}">Join the conversation</label>
         <div class="cm-cform__row">
-          <input class="cm-input" id="ci-${esc(p.id)}" type="text" maxlength="300" autocomplete="off" placeholder="Write a supportive comment…" value="${esc(drafts.get(p.id) ?? '')}">
-          <button class="btn cm-btn-outline cm-send" type="submit">Post</button>
+          <input class="cm-input" id="ci-${esc(p.id)}" type="text" maxlength="300" ${pendingComments.has(p.id) ? 'disabled' : ''} autocomplete="off" placeholder="Write a supportive comment…" value="${esc(drafts.get(p.id) ?? '')}">
+          <button class="btn cm-btn-outline cm-send" type="submit" ${pendingComments.has(p.id) ? 'disabled' : ''}>${pendingComments.has(p.id) ? 'Posting…' : 'Post'}</button>
         </div>
       </form>
     </div>`;
@@ -155,7 +165,22 @@ function commentRow(c, p) {
         <li class="cm-crow">
           ${whoAvatar(c.author, c.authorAvatar, c.authorId, p.id, 'cm-ava cm-ava--sm')}
           <div class="cm-crow__body"><p class="cm-comment__who"><strong>${whoName(c.author, c.authorId, p.id)}</strong><span>${esc(c.when)}</span></p><p class="cm-crow__text">${esc(c.text)}</p></div>
-          ${c.mine ? '' : `<button class="cm-pill cm-pill--quiet cm-crow__report" type="button" data-act="report-comment" data-id="${esc(p.id)}" data-cid="${esc(c.id)}" aria-label="Report comment by ${esc(c.author)}">Report</button>`}
+          ${c.mine
+  ? `<button class="cm-pill cm-pill--quiet" type="button"
+      data-act="delete-comment"
+      data-id="${esc(p.id)}"
+      data-cid="${esc(c.id)}"
+      ${pendingCommentDeletes.has(c.id) ? 'disabled' : ''}>
+      Delete
+    </button>`
+  : USE_MOCK
+    ? `<button class="cm-pill cm-pill--quiet cm-crow__report"
+        type="button" data-act="report-comment"
+        data-id="${esc(p.id)}" data-cid="${esc(c.id)}">
+        Report
+      </button>`
+    : ''}
+          
         </li>`;
 }
 
@@ -171,8 +196,8 @@ function renderPost(focusSel) {
         <form class="cm-cform cm-cform--detail" data-id="${esc(p.id)}" novalidate>
           <label class="sr-only" for="cd-${esc(p.id)}">Write a supportive comment</label>
           <div class="cm-cform__row">
-            <input class="cm-input" id="cd-${esc(p.id)}" type="text" maxlength="300" autocomplete="off" placeholder="Write a supportive comment…" value="${esc(drafts.get(p.id) ?? '')}">
-            <button class="btn btn--primary cm-send" type="submit">Post</button>
+            <input class="cm-input" id="cd-${esc(p.id)}" type="text" maxlength="300" ${pendingComments.has(p.id) ? 'disabled' : ''} autocomplete="off" placeholder="Write a supportive comment…" value="${esc(drafts.get(p.id) ?? '')}">
+            <button class="btn btn--primary cm-send" type="submit" ${pendingComments.has(p.id) ? 'disabled' : ''}>${pendingComments.has(p.id) ? 'Posting…' : 'Post'}</button>
           </div>
         </form>
       </section>
@@ -231,55 +256,94 @@ function route() {
 
 // ---------- loading ----------
 async function loadTab(next) {
+  if (!USE_MOCK && next === 'following') return;
+
+  const requestId = ++feedRequestId;
+
   tab = next;
   feedLoaded = true;
+  posts = [];
+  cursor = null;
+  summary = null;
+  busy = false;
+  failed = false;
+
+  endObserver?.disconnect();
+
   $$('#cm-tabs .tab').forEach((t) => {
     const on = t.dataset.tab === tab;
     t.classList.toggle('is-active', on);
     t.setAttribute('aria-selected', String(on));
     t.tabIndex = on ? 0 : -1;
   });
+
   feed.setAttribute('aria-labelledby', `tab-${tab}`);
   $('#cm-error').hidden = true;
-  failed = false;
+
   renderLoading();
+
   try {
-    const page = await getFeed({tab});
-    if (tab !== next) return; // the person switched tabs while this was loading
+    const page = await getFeed({tab: next});
+
+    if (requestId !== feedRequestId) return;
+
     posts = page.posts;
     cursor = page.nextCursor;
     summary = page.summary ?? null;
+
     renderFeed();
   } catch {
-    if (tab === next) renderFeedError();
+    if (requestId === feedRequestId) renderFeedError();
   }
 }
 
 async function loadMore({retry = false} = {}) {
   if (busy || !cursor || view !== 'list' || (failed && !retry)) return;
-  const t = tab;
+
+  const requestId = feedRequestId;
   busy = true;
+
   const end = $('#cm-sentinel');
-  if (end) end.innerHTML = '<span class="cm-loading">Loading more posts…</span>';
+
+  if (end) {
+    end.innerHTML = '<span class="cm-loading">Loading more posts…</span>';
+  }
+
   try {
-    const page = await getFeed({tab: t, cursor});
-    if (t !== tab) return; // the person switched tabs while this was loading
-    posts = posts.concat(page.posts);
+    const page = await getFeed({tab, cursor});
+
+    if (requestId !== feedRequestId) return;
+
+    const existing = new Set(posts.map(p => p.id));
+
+    posts = posts.concat(
+      page.posts.filter(p => !existing.has(p.id))
+    );
+
     cursor = page.nextCursor;
     failed = false;
     $('#cm-error').hidden = true;
-    renderFeed(); // draws the new posts, then the footer (when this was the last page) or the next watch point
   } catch {
-    if (t !== tab) return;
+    if (requestId !== feedRequestId) return;
+
     failed = true;
-    $('#cm-error').hidden = false; // the "Couldn't load more posts" card
+    $('#cm-error').hidden = false;
+
     if (end) end.textContent = '';
   } finally {
-    busy = false;
+    if (requestId === feedRequestId) {
+      busy = false;
+
+      if (!failed) renderFeed();
+    }
   }
 }
 
 async function loadSaved() {
+    if (!USE_MOCK) {
+    $('#cm-saved-body').closest('.card').hidden = true;
+    return;
+  }
   const box = $('#cm-saved-body');
   try {
     const {count, posts: list} = await getSavedPosts();
@@ -292,6 +356,11 @@ async function loadSaved() {
 }
 
 async function loadStreak() {
+   if (!USE_MOCK) {
+    streak = 0;
+    $('#cm-streak').hidden = true;
+    return;
+  }
   try {
     streak = (await getStreak()).current || 0;
   } catch {
@@ -304,18 +373,36 @@ async function loadStreak() {
 // ---------- actions ----------
 async function toggleLike(id) {
   const p = find(id);
-  if (!p) return;
-  const sel = `[data-act="like"][data-id="${id}"]`;
+
+  if (!p || pendingLikes.has(id)) return;
+
+  pendingLikes.add(id);
+
   const on = !p.liked;
-  p.liked = on; p.likes += on ? 1 : -1; // show it at once, undo if it fails
-  redraw(sel);
+  const sel = `[data-act="like"][data-id="${id}"]`;
+
+  redraw();
+
   try {
-    p.likes = (await likePost({id, on})).likes;
-    redraw(sel);
+    const result = await likePost({id, on});
+    const current = find(id);
+
+    if (current) {
+      if (tab === 'mine' && summary) {
+        summary.likes += result.likes - current.likes;
+      }
+
+      current.liked = on;
+      current.likes = result.likes;
+    }
   } catch {
-    p.liked = !on; p.likes += on ? -1 : 1;
-    redraw(sel);
     toast('We couldn’t save that like. Try again.');
+  } finally {
+    pendingLikes.delete(id);
+
+    if (view === 'list' || viewPost) {
+      redraw(sel);
+    }
   }
 }
 
@@ -370,18 +457,63 @@ async function sendComment(form) {
   const id = form.dataset.id;
   const input = form.querySelector('input');
   const text = input.value.trim();
-  if (!text) { input.focus(); return; }
-  const btn = form.querySelector('button');
-  btn.disabled = true; input.disabled = true;
+
+  if (!text || pendingComments.has(id)) return;
+
+  pendingComments.add(id);
+  drafts.set(id, text);
+  redraw();
+
   try {
     const {comment} = await addComment({postId: id, text});
-    find(id).comments.push(comment);
+    const p = find(id);
+
+    if (p && !p.comments.some(c => c.id === comment.id)) {
+      p.comments.push(comment);
+    }
+
     allComments.add(id);
     drafts.delete(id);
-    redraw(view === 'post' ? `#cd-${id}` : `#ci-${id}`);
   } catch {
-    btn.disabled = false; input.disabled = false; input.focus();
     toast('We couldn’t post your comment. Your text is still here.');
+  } finally {
+  pendingComments.delete(id);
+
+  if (view === 'list' || viewPost) {
+      redraw(view === 'post' ? `#cd-${id}` : `#ci-${id}`);
+    }
+  }
+}
+
+async function deleteOwnComment(id, commentId) {
+  const p = find(id);
+  const comment = p?.comments.find(c => c.id === commentId);
+
+  if (!comment?.mine || pendingCommentDeletes.has(commentId)) return;
+
+  if (!window.confirm('Delete this comment?')) return;
+
+  pendingCommentDeletes.add(commentId);
+  redraw();
+
+  try {
+    await deleteComment({postId: id, commentId});
+
+    const current = find(id);
+
+    if (current) {
+      current.comments = current.comments.filter(
+        c => c.id !== commentId
+      );
+    }
+
+    toast('Comment deleted.');
+  } catch {
+    toast('Couldn’t delete your comment. Try again.');
+  } finally {
+    pendingCommentDeletes.delete(commentId);
+
+    if (view === 'list' || viewPost) redraw();
   }
 }
 
@@ -453,8 +585,10 @@ function onClick(e) {
   } else if (b.dataset.act === 'all' || b.dataset.act === 'open') location.hash = `#post-${encodeURIComponent(id)}`;
   else if (b.dataset.act === 'report') openReportDialog({trigger: b, id});
   else if (b.dataset.act === 'report-comment') openReportDialog({trigger: b, id, commentId: b.dataset.cid});
-  else if (b.dataset.act === 'edit') openEdit(id, b);
-  else if (b.dataset.act === 'delete') openDelete(id, b);
+ else if (b.dataset.act === 'delete-comment')
+  deleteOwnComment(id, b.dataset.cid);
+else if (b.dataset.act === 'edit') openEdit(id, b);
+else if (b.dataset.act === 'delete') openDelete(id, b);
 }
 function onSubmit(e) {
   const f = e.target.closest('.cm-cform');
@@ -480,7 +614,8 @@ $('#cm-tabs').addEventListener('click', (e) => {
 });
 $('#cm-tabs').addEventListener('keydown', (e) => {
   if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-  const tabs = $$('#cm-tabs .tab');
+ const tabs = [...$$('#cm-tabs .tab')]
+  .filter(t => !t.hidden && !t.disabled);
   const i = tabs.findIndex((t) => t.dataset.tab === tab);
   const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
   next.focus();
@@ -499,8 +634,15 @@ function openComposer(trigger, {streakOn = false} = {}) {
   openPostDialog({
     mode: 'new', trigger, streak, streakOn,
     onDraft: syncLaunch,
-    onDone: (post) => {
-      syncLaunch('');
+   onDone: (post) => {
+  syncLaunch('');
+
+  if (!USE_MOCK) {
+    loadTab(tab);
+    toast('Your post is live. Thanks for sharing.');
+    return;
+  }
+      
       if (tab === 'following') toast('Shared. You’ll find it under My posts.');
       else {
         posts.unshift(post);
@@ -519,6 +661,15 @@ $('#cm-streak-share').addEventListener('click', (e) => openComposer(e.currentTar
 // ---------- side cards ----------
 $('#cm-guidelines').addEventListener('click', (e) => openGuidelines(e.currentTarget));
 $('#cm-retry').addEventListener('click', () => loadMore({retry: true}));
+
+if (!USE_MOCK) {
+  const followingTab = $('#cm-tabs [data-tab="following"]');
+
+  if (followingTab) {
+    followingTab.hidden = true;
+    followingTab.disabled = true;
+  }
+}
 
 // ---------- start ----------
 syncLaunch();

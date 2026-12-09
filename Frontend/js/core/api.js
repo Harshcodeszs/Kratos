@@ -35,7 +35,11 @@ export async function api(path,opts={}){
     const body=await r.json().catch(()=>({}));
     const detail=body.detail&&typeof body.detail==='object'?body.detail:null;
     const code=body.code??detail?.code??CODE_RULES.find(([status,re])=>status===r.status&&re.test(path))?.[2]??'REQUEST_FAILED';
-    throw Object.assign(new Error(body.message??detail?.message??'Request failed'),{
+    throw Object.assign(new Error(
+  body.message ??
+  detail?.message ??
+  (typeof body.detail === 'string' ? body.detail : 'Request failed')
+), {
       code, status:r.status, fields:detail?.fields
     });
   }

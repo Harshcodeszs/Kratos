@@ -6,6 +6,7 @@ import {esc} from '../core/utils.js';
 import {openDialog} from '../components/dialog.js';
 import {initToggles} from '../components/toggle.js';
 import {createPost, updatePost, uploadPhoto} from '../services/community.service.js';
+import {USE_MOCK} from '../core/config.js';
 
 const MAX_PHOTO = 5 * 1024 * 1024;
 let draft = '';
@@ -17,8 +18,7 @@ export function openPostDialog({mode = 'new', post = null, trigger, streak = 0, 
   dlg.el.classList.add('dlg--post');
   let photo = null;     // {id, url} once uploaded
   let upload = null;    // AbortController while a photo is uploading
-  let badge = !edit && streak > 0 && streakOn;
-
+  let badge = USE_MOCK && !edit && streak > 0 && streakOn;
   dlg.set(`
     <h2 class="dlg__title" id="dlg-title">${edit ? 'Edit your post' : 'Share a small win'}</h2>
     <p class="dlg__sub">${edit ? 'Change your words. Your photo and badge stay as they are.' : 'Add a photo or a few words. Keep it kind.'}</p>
@@ -28,7 +28,7 @@ export function openPostDialog({mode = 'new', post = null, trigger, streak = 0, 
     ${edit ? '' : `
     <input type="file" id="pd-file" accept="image/*" hidden>
     <div class="cm-drop" id="pd-photo"></div>
-    ${streak > 0 ? `
+   ${USE_MOCK && streak > 0 ? `
     <div class="cm-streakrow">
       <div><strong id="pd-streak-l">Add my verified streak badge</strong><small>${Number(streak)} ${streak === 1 ? 'session' : 'sessions'} in a row</small></div>
       <button class="toggle${badge ? ' is-on' : ''}" type="button" id="pd-streak" role="switch" aria-checked="${badge}" aria-labelledby="pd-streak-l"></button>
@@ -51,7 +51,7 @@ export function openPostDialog({mode = 'new', post = null, trigger, streak = 0, 
     $('#pd-count').textContent = `${n}/500`;
     go.disabled = upload
       ? true
-      : edit ? (!text && !post.image) || text === post.text : !text && !photo;
+      : edit ? (!text && !post.image) || text === String(post.text ?? '').trim() : !text && !photo;
   }
 
   // ---- photo area (new post only) ----
@@ -105,7 +105,7 @@ export function openPostDialog({mode = 'new', post = null, trigger, streak = 0, 
     sync();
   }
 
-  if (!edit) {
+if (!edit) {
     drawPhoto();
     const file = $('#pd-file');
     $('#pd-photo').addEventListener('click', (e) => {

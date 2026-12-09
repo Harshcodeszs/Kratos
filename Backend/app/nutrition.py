@@ -2,25 +2,21 @@
 
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from collections.abc import Iterator
-import logging
-import re
 
 import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException
 
 from .assessment import owned_rows, upstream_error
 from .nutrition_guidance import explain
+from .plan_generation import (
+    activate_generation, active_generation, current_generation, ensure_draft,
+    generation_failure, get_trusted_generation, read_status, readable_generation,
+    saved_plan,
+)
 from .profile import current_profile, get_rest, get_settings
-from .supabase_client import SupabaseREST, TrustedNutrition
+from .supabase_client import SupabaseREST, TrustedGeneration
 
 router = APIRouter(prefix="/api")
-logger = logging.getLogger(__name__)
-_RPC_MESSAGES = {
-    "PT403": {"Trusted backend required", "Assessment unavailable"},
-    "PT409": {"Assessment changed; retry generation"},
-    "PT422": {"Adult assessment required", "Invalid nutrition targets"},
-    "42501": {"permission denied for function save_nutrition_plan"},
-}
 
 
 class UnsafeNutrition(ValueError):
@@ -80,27 +76,9 @@ def calculate_targets(assessment: dict) -> dict[str, Decimal]:
         raise UnsafeNutrition("Invalid saved assessment") from exc
 
 
-def get_trusted() -> Iterator[TrustedNutrition]:
-    settings = get_settings()
-    key = settings.supabase_service_role_key
-    if not key or key == settings.supabase_anon_key or key.startswith("sb_"):
-        raise HTTPException(503, detail="Trusted nutrition persistence is not configured")
-    with httpx.Client(timeout=8) as client:
-        yield TrustedNutrition(settings.project_url, key, client)
-
-
 def get_guidance() -> Iterator[tuple[str | None, httpx.Client]]:
     with httpx.Client() as client:
         yield get_settings().groq_api_key, client
-
-
-def owned_plan(rest: SupabaseREST, token: str, assessment_id: str) -> dict | None:
-    rows = rest.get("nutrition_plan", token, {
-        "select": "*", "assessment_id": f"eq.{assessment_id}", "limit": 2,
-    })
-    if len(rows) > 1 or any(row.get("assessment_id") != assessment_id for row in rows):
-        raise HTTPException(403, detail="Nutrition plan access denied")
-    return rows[0] if rows else None
 
 
 def as_plan(row: dict) -> dict:
@@ -127,12 +105,21 @@ def goal_for(assessment: dict) -> dict:
     }
 
 
-def fetch_assessment_and_plan(rest: SupabaseREST, token: str, user_id: str) -> tuple[dict | None, dict | None]:
-    assessments = owned_rows(rest, token, user_id)
-    if not assessments:
-        return None, None
-    assessment = assessments[0]
-    return assessment, owned_plan(rest, token, assessment["assessment_id"])
+def response(plan: dict, assessment: dict, state: str | None) -> dict:
+    return {"plan": as_plan(plan), "goal": goal_for(assessment),
+            "status": state}
+
+
+def finish_pair(
+    rest: SupabaseREST, token: str, user_id: str, assessment: dict,
+    generation: dict, plan: dict, trusted: TrustedGeneration,
+) -> dict:
+    """Activate only when both halves are saved; otherwise report the draft."""
+    if generation.get("nutrition_id") and generation.get("workout_plan_id"):
+        active = activate_generation(user_id, generation["generation_id"], trusted)
+        if active:
+            generation = active
+    return response(plan, assessment, generation["state"])
 
 
 @router.get("/nutrition-plan")
@@ -142,11 +129,20 @@ def read_nutrition(
 ) -> dict:
     token, user_id, _ = account
     try:
-        assessment, plan = fetch_assessment_and_plan(rest, token, user_id)
+        assessments = owned_rows(rest, token, user_id)
+        if not assessments:
+            return {"plan": None, "status": None}
+        assessment = assessments[0]
+        generation = readable_generation(rest, token, assessment)
+        plan = saved_plan(rest, token, "nutrition_plan", "nutrition_id",
+                          generation, assessment["assessment_id"])
+        status = read_status(rest, token, assessment["assessment_id"], generation)
     except httpx.HTTPError as exc:
         raise upstream_error(exc) from None
-    return {"plan": as_plan(plan) if plan else None,
-            **({"goal": goal_for(assessment)} if plan else {})}
+    body = {"plan": as_plan(plan) if plan else None, "status": status}
+    if plan:
+        body["goal"] = goal_for(assessment)
+    return body
 
 
 @router.post("/nutrition-plan")
@@ -154,56 +150,65 @@ def generate_nutrition(
     submission: dict | None = Body(default=None),
     account: tuple[str, str, dict] = Depends(current_profile),
     rest: SupabaseREST = Depends(get_rest),
-    trusted: TrustedNutrition = Depends(get_trusted),
+    trusted: TrustedGeneration = Depends(get_trusted_generation),
     guidance: tuple[str | None, httpx.Client] = Depends(get_guidance),
 ) -> dict:
     if submission is not None:
         raise HTTPException(422, detail="Nutrition targets are derived only from the saved assessment")
     token, user_id, _ = account
     try:
-        assessment, plan = fetch_assessment_and_plan(rest, token, user_id)
+        assessments = owned_rows(rest, token, user_id)
+        if not assessments:
+            raise HTTPException(409, detail="Save your assessment first")
+        assessment = assessments[0]
+        active = active_generation(rest, token, assessment)
+        if active:
+            plan = saved_plan(rest, token, "nutrition_plan", "nutrition_id",
+                              active, assessment["assessment_id"])
+            if not plan:
+                raise HTTPException(503, detail="Nutrition plan is unavailable")
+            return response(plan, assessment, "active")
+        try:
+            targets = calculate_targets(assessment)
+        except UnsafeNutrition as exc:
+            raise HTTPException(422, detail=str(exc)) from None
+        generation = ensure_draft(rest, token, user_id, assessment, trusted)
+        plan = saved_plan(rest, token, "nutrition_plan", "nutrition_id",
+                          generation, assessment["assessment_id"])
+        if plan:
+            return finish_pair(rest, token, user_id, assessment, generation, plan, trusted)
+        explanation = explain(assessment, targets, *guidance)
+        try:
+            saved = trusted.save_nutrition({
+                "p_user_id": user_id,
+                "p_generation_id": generation["generation_id"],
+                **{f"p_{key}": str(value) for key, value in targets.items()},
+                "p_explanation": explanation,
+            })
+        except httpx.HTTPStatusError as exc:
+            # A concurrent request may have written the same draft first.
+            try:
+                generation = current_generation(rest, token, assessment["assessment_id"])
+                plan = saved_plan(rest, token, "nutrition_plan", "nutrition_id",
+                                  generation, assessment["assessment_id"])
+            except httpx.HTTPError:
+                plan = None
+            if plan:
+                return finish_pair(rest, token, user_id, assessment,
+                                   generation, plan, trusted)
+            raise generation_failure(exc) from None
+        except httpx.HTTPError:
+            raise HTTPException(503, detail="Nutrition service unavailable") from None
+        try:
+            generation = current_generation(rest, token, assessment["assessment_id"])
+            if generation:
+                plan = saved_plan(rest, token, "nutrition_plan", "nutrition_id",
+                                  generation, assessment["assessment_id"])
+                if plan:
+                    return finish_pair(rest, token, user_id, assessment,
+                                       generation, plan, trusted)
+        except httpx.HTTPError:
+            pass
+        return response(saved, assessment, "draft")
     except httpx.HTTPError as exc:
         raise upstream_error(exc) from None
-    if not assessment:
-        raise HTTPException(409, detail="Save your assessment first")
-    if plan:
-        return {"plan": as_plan(plan), "goal": goal_for(assessment)}
-    try:
-        targets = calculate_targets(assessment)
-    except UnsafeNutrition as exc:
-        raise HTTPException(422, detail=str(exc)) from None
-    explanation = explain(assessment, targets, *guidance)
-    payload = {
-        "p_user_id": user_id,
-        "p_assessment_id": assessment["assessment_id"],
-        "p_assessment_updated_at": assessment["updated_at"],
-        **{f"p_{key}": str(value) for key, value in targets.items()},
-        "p_explanation": explanation,
-    }
-    try:
-        saved = trusted.save(payload)
-    except httpx.HTTPStatusError as exc:
-        try:
-            error = exc.response.json()
-        except ValueError:
-            error = {}
-        if not isinstance(error, dict):
-            error = {}
-        code = error.get("code")
-        safe_code = code if isinstance(code, str) and (
-            code in _RPC_MESSAGES or re.fullmatch(r"PGRST[0-9]{3}", code)
-        ) else "[redacted]"
-        message = error.get("message")
-        safe_message = message if isinstance(message, str) and message in _RPC_MESSAGES.get(safe_code, ()) else "[redacted]"
-        logger.warning(
-            "Nutrition RPC status=%s code=%s message=%s",
-            exc.response.status_code, safe_code, safe_message,
-        )
-        if exc.response.status_code in (403, 409, 422):
-            raise HTTPException(exc.response.status_code, detail="Nutrition generation refused") from None
-        raise HTTPException(503, detail="Nutrition service unavailable") from None
-    except httpx.HTTPError:
-        raise HTTPException(503, detail="Nutrition service unavailable") from None
-    if saved.get("assessment_id") != assessment["assessment_id"]:
-        raise HTTPException(503, detail="Nutrition save returned unexpected assessment")
-    return {"plan": as_plan(saved), "goal": goal_for(assessment)}

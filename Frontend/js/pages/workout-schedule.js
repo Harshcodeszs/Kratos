@@ -601,6 +601,23 @@ $('#move-btn').addEventListener('click', (e) => { if (schedule && !USE_MOCK) ope
 try {
   schedule = await getSchedule();
   render();
-} catch {
-  renderError();
+} catch (error) {
+  if (error.code === 'PLAN_REGENERATION_REQUIRED') {
+    $('#sch-next').innerHTML = `
+      <section class="card">
+        <h2>Plan regeneration required</h2>
+        <p>Complete your nutrition and workout plans
+          to activate your schedule.</p>
+        <a class="btn" href="nutrition-plan.html">
+          Nutrition plan
+        </a>
+        <a class="btn btn--primary" href="workout-plan.html">
+          Workout plan
+        </a>
+      </section>`;
+    $('#edit-btn').disabled = true;
+    $('#move-btn').disabled = true;
+  } else {
+    renderError();
+  }
 }

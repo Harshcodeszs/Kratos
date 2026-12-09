@@ -346,3 +346,35 @@ def test_completion_migration_uses_existing_log_and_service_only_transaction():
     assert "status='completed'" in sql and "revision=revision+1" in sql
     assert "to service_role" in sql and "to authenticated" not in sql
     assert "create table" not in sql and "alter table" not in sql
+
+
+def test_regeneration_migration_lifecycle_contract_matches_backend():
+    sql = (MIGRATIONS / "017_assessment_regeneration.sql").read_text().lower()
+    flat = re.sub(r"\s+", " ", sql)
+    assert sql.count("\nbegin;") == 1 and sql.count("\ncommit;") == 1
+    for signature in (
+        "create function public.begin_plan_generation( "
+        "p_user_id uuid, p_assessment_id uuid, p_request_id uuid, p_revision bigint )",
+        "create function public.save_generation_nutrition( p_user_id uuid, "
+        "p_generation_id uuid, p_bmr numeric, p_tdee numeric, p_daily_calories numeric, "
+        "p_protein numeric, p_carbohydrates numeric, p_fat numeric, p_explanation text )",
+        "create function public.save_generation_workout( p_user_id uuid, "
+        "p_generation_id uuid, p_plan_name text, p_days jsonb )",
+        "create function public.activate_plan_generation( p_user_id uuid, "
+        "p_generation_id uuid )",
+        "create function public.abandon_plan_generation( p_user_id uuid, "
+        "p_generation_id uuid )",
+    ):
+        assert signature in flat
+    for name in (
+        "begin_plan_generation", "save_generation_nutrition", "save_generation_workout",
+        "activate_plan_generation", "abandon_plan_generation",
+    ):
+        assert f"grant execute on function public.{name}(" in sql
+    assert "revoke execute on function public.save_nutrition_plan(" in sql
+    assert "revoke execute on function public.save_workout_routine(" in sql
+    assert "from service_role;" in sql
+    assert "'legacy_incomplete'" in sql
+    assert "create function public.guard_versioned_schedule()" in sql
+    assert "delete from public.nutrition_plan" not in sql
+    assert "delete from public.workout_plan" not in sql
