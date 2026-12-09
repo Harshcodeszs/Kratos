@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workout schedule · Kratos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../css/main.css">
+  <link rel="stylesheet" href="../../css/pages/schedule.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside id="sidebar" class="sidebar" aria-label="Workspace"></aside>
+
+  <main class="main sch-main">
+    <header class="page-header sch-header">
+      <div>
+        <h1>Workout schedule</h1>
+        <p class="muted">Built from your plan and your availability.</p>
+      </div>
+      <div class="sch-header__actions">
+        <button class="btn sch-btn" type="button" id="move-btn" hidden>Move workout</button>
+        <button class="btn sch-btn" type="button" id="edit-btn">Edit availability</button>
+      </div>
+    </header>
+
+   <!-- Schedule cards -->
+<div class="sch" id="sch" aria-busy="true">
+  <section class="card sch-week" id="sch-week" aria-labelledby="week-title"></section>
+
+  <div class="sch-row">
+    <section class="card card--red sch-next" id="sch-next" aria-labelledby="next-label"></section>
+
+    <div class="sch-side">
+      <section class="card sch-rem" id="sch-rem" aria-labelledby="rem-title"></section>
+      <section class="card sch-streak" id="sch-streak" aria-labelledby="streak-title"></section>
+    </div>
+  </div>
+</div>
+  </main>
+</div>
+  <div id="modal-root"></div>
+  <div id="toast-root"></div>
+  <script type="module" src="../../js/pages/workout-schedule.js"></script>
+</body>
+</html>

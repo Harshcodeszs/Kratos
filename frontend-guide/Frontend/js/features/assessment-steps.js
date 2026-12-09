@@ -1,6 +1,7 @@
 // Fitness assessment: step definitions (03.01 - 03.11 plus the branch screens) and validation. UI config only, no DOM here.
 // Answer values below are the contract with the backend/AI plan builder.
 import {USE_MOCK} from '../core/config.js';
+import {equipmentOptions, recognizeEquipment} from './equipment.js';
 // TODO: backend/AI: confirm these enum values and numeric ranges with the plan generator before wiring it up.
 //
 // HOW BRANCHING WORKS
@@ -21,8 +22,12 @@ export const DAYS = [
 // ---- helpers used by the `when` rules ----
 const hasText = (a, k) => typeof a[k] === 'string' && a[k].trim().length > 0;
 const picked = (a, k, v) => Array.isArray(a[k]) && a[k].includes(v);
-const needsMajor = (a) => ['limited', 'custom'].includes(a.equipment);   // 03.10A runs for limited gym or custom equipment
+const needsMajor = (a) => ['limited', 'custom', 'full-gym'].includes(a.equipment);
 const isHybrid = (a) => a.goal === 'conditioning';
+export const equipmentBranchReset = (before, after) => before === after ? {} : {
+  equipmentMajor: undefined, equipmentMajorCustom: undefined, dumbbellMax: undefined,
+  equipmentCustom: undefined, confirmed: undefined, understood: undefined,
+};
 
 const customBox = (key, label, placeholder, empty) => ({
   key, label, placeholder, min: 3, max: 200, errors: {empty, short: 'Add a little more detail.'},
@@ -141,12 +146,7 @@ export const STEPS = [
     id: 'equipment-major', code: '03.10A', key: 'equipmentMajor', type: 'multi', customOption: 'custom', when: needsMajor,
     section: 'Your equipment', title: 'What major equipment?', hint: 'Select everything you have access to.',
     options: [
-      {value: 'dumbbells', label: 'Dumbbells'},
-      {value: 'barbell', label: 'Barbell'},
-      {value: 'bench', label: 'Workout bench'},
-      {value: 'cable', label: 'Cable machine'},
-      {value: 'rack', label: 'Squat rack'},
-      {value: 'pullup', label: 'Pull-up bar'},
+      ...equipmentOptions(),
       {value: 'custom', label: 'Others / customized answer'},
       {value: 'none', label: 'None of these', exclusive: true},
     ],
@@ -194,8 +194,15 @@ export const STEPS = [
 
 /** The steps this person will see, in order, for the answers given so far. */
 export const flowFor = (answers) => STEPS.filter((s) =>
-  (USE_MOCK || (s.type !== 'confirm' && !['hybridSplit', 'cardioLocation'].includes(s.key)))
-  && (!s.when || s.when(answers)));
+  (USE_MOCK || !['hybridSplit', 'cardioLocation'].includes(s.key))
+  && (!s.when || s.when(answers))).map(s => s.id === 'equipment-major' && !USE_MOCK
+    ? {...s, options: [
+      ...equipmentOptions({extras: answers.equipment === 'full-gym'}),
+      ...s.options.filter(o => !o.category),
+    ], hint: answers.equipment === 'full-gym'
+      ? 'Your gym already includes the standard equipment. Select any additional items you can use.'
+      : s.hint}
+    : s);
 
 /** Has this step been completed with the current answers? */
 export function isAnswered(s, a) {
@@ -205,7 +212,8 @@ export function isAnswered(s, a) {
     case 'time': return v !== undefined && v !== '';
     case 'single': return v !== undefined && (!s.custom || v !== s.customOption || hasText(a, s.custom.key));
     case 'days': return Array.isArray(v) && v.length > 0;
-    case 'multi': return Array.isArray(v) && v.length > 0 && (!s.custom || !v.includes(s.customOption) || hasText(a, s.custom.key));
+    case 'multi': return (s.id === 'equipment-major' && a.equipment === 'full-gym' && v === undefined)
+      || (Array.isArray(v) && v.length > 0 && (!s.custom || !v.includes(s.customOption) || hasText(a, s.custom.key)));
     case 'confirm': return a.confirmed?.[s.textKey] === String(a[s.textKey] ?? '').trim();
     default: return false;
   }
@@ -274,7 +282,16 @@ export function validateStep(step, raw) {
 export function validateCustom(step, raw) {
   const text = String(raw ?? '').trim();
   if (!text) return {error: step.custom.errors.empty};
-  if (text.length < step.custom.min) return {error: step.custom.errors.short};
+  if (text.length < step.custom.min) {
+    if (!USE_MOCK && ['equipment', 'equipment-major'].includes(step.id)) {
+      const match = recognizeEquipment(text)[0];
+      if (match?.kind === 'alias' && match.code) {
+        // Save the expanded label: the assessment database requires at least three characters.
+        return {value: equipmentOptions().find(option => option.value === match.code).label};
+      }
+    }
+    return {error: step.custom.errors.short};
+  }
   return {value: text.slice(0, step.custom.max)};
 }
 

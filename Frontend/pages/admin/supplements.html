@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Supplement guide · Kratos Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../css/main.css">
+  <link rel="stylesheet" href="../../css/pages/admin.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside id="sidebar" class="sidebar"></aside>
+  <main class="main">
+    <header class="page-header adm-head">
+      <div><h1>Supplement guide</h1><p class="muted">The content users see. Keep it clear and safe.</p></div>
+      <button class="btn btn--primary" type="button" id="add-supplement"><span aria-hidden="true">+</span> Add supplement</button>
+    </header>
+    <!-- 11d-admin-supplements, 11k-add-supplement: filled by js/pages/admin/supplements.js.
+         The editor is the side panel on wide screens and a dialog on narrower ones. -->
+    <div class="adm adm-split">
+      <section class="adm-panel adm-panel--table" id="sup-panel" tabindex="-1" aria-label="Supplements" aria-busy="true"></section>
+      <section class="adm-panel adm-editor-panel" id="sup-editor" aria-label="Supplement editor"></section>
+    </div>
+  </main>
+</div>
+  <div id="modal-root"></div>
+  <div id="toast-root"></div>
+  <script type="module" src="../../js/pages/admin/supplements.js"></script>
+</body>
+</html>

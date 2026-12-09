@@ -1,158 +1,480 @@
-# Kratos API
+# Kratos Athleta — Backend
 
-Authentication, assessment, nutrition, undated workout routines, and
-Phase 6 scheduling and workout-completion endpoints live here.
-Phase 6 migrations 007–011 were verified locally; the owner confirmed their
-Cloud application and accepted all five deliverables for MVP. The owner also
-confirmed migration 011 permissions, browser completion/refresh/streak and
-missed-recovery checks, and Cloud SQL showing the saved completion and actual duration.
-No database migration is applied by the API.
+Kratos is a web-based personal fitness guidance system that provides personalized nutrition plans, AI-generated workout routines, adaptive workout scheduling, supplement guidance, and community interaction.
 
-## Local setup
+## Technology Stack
 
-Use Python 3.11 or newer. From `Backend/`, create a virtual environment and install
-dependencies:
+- **Frontend:** Vanilla HTML, CSS, and JavaScript
+- **Backend:** Python FastAPI
+- **Database:** Supabase PostgreSQL
+- **Authentication:** Supabase Auth
+- **Storage:** Supabase Storage
+- **AI Provider:** Groq
+- **AI Model:** OpenAI GPT-OSS 20B
+- **Testing:** Pytest and Node.js
+- **Local Development:** Docker and Supabase CLI
+- **Frontend Deployment:** Vercel
+- **Backend Deployment:** Render
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+## System Architecture
+
+```text
+Frontend
+    ↓
+JavaScript Service Layer
+    ↓
+FastAPI REST API
+    ├── Authentication and authorization
+    ├── Input validation
+    ├── Fitness assessment
+    ├── Nutrition calculator
+    ├── AI workout generation
+    │     ├── Groq API (GPT-OSS 20B)
+    │     └── Python output validation
+    ├── Plan regeneration
+    ├── Adaptive scheduling
+    ├── Supplement guidance
+    ├── Profile management
+    └── Community management
+          ↓
+Supabase
+    ├── PostgreSQL
+    ├── Authentication
+    ├── Private storage
+    ├── Stored database routines
+    └── Row-Level Security
 ```
 
-Set `SUPABASE_URL` and `SUPABASE_ANON_KEY` in your local environment, or put them
-in a private `Backend/.env` based on `.env.example`. The URL is your project URL;
-the key is its **publishable/anon key**, not a service-role key. Do not put
-credentials in frontend code or commit `.env`. No Supabase connection is needed
-to run the public health check or unit tests.
+## Folder Structure
 
-Run from `Backend/`:
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+```text
+Kratos/
+├── Backend/
+│   ├── app/
+│   │   ├── main.py
+│   │   ├── config.py
+│   │   ├── auth.py
+│   │   ├── supabase_client.py
+│   │   ├── assessment.py
+│   │   ├── nutrition.py
+│   │   ├── nutrition_guidance.py
+│   │   ├── workout.py
+│   │   ├── workout_generation.py
+│   │   ├── plan_generation.py
+│   │   ├── schedule.py
+│   │   ├── supplement.py
+│   │   ├── profile.py
+│   │   ├── avatar_storage.py
+│   │   ├── community.py
+│   │   ├── community_storage.py
+│   │   └── community_cleanup.py
+│   ├── migrations/
+│   ├── tests/
+│   ├── requirements.txt
+│   ├── .env
+│   └── readme.md
+├── Frontend/
+│   ├── css/
+│   ├── js/
+│   └── pages/
+└── docs/
+    ├── PROJECT_PLAN.md
+    ├── WEBSITE_FLOW.md
+    ├── ERD.md
+    ├── FEATURE_TRACKER.md
+    ├── PHASES.md
+    ├── CHECKLIST.md
+    └── MEMORY.md
 ```
 
-Visit `http://127.0.0.1:8000/api/health` to see `{"status":"ok"}`. The health
-route checks only whether the API is running, **not** Supabase connectivity.
-Existing frontend configuration points at `localhost:3000` and still uses
-`USE_MOCK=true`; it was intentionally not changed.
+## Running the Backend
 
-## Database migrations — owner-controlled
+From the project root:
 
-No SQL migration is run by Python or automatically at startup. After reviewing
-the SQL, the project owner may run these files **in this order** in their
-Supabase project using the SQL editor:
+```powershell
+cd Backend
+```
 
-1. `migrations/001_schema.sql` — a **single transaction** creating all 14 ERD
-   entities, constraints, Auth triggers, RLS policies, and restricted grants.
-   `public.app_user` corresponds to ERD `USER`. No table is committed without
-   its RLS protection.
- 2. `migrations/002_access_policies.sql` — optional **read-only audit** after
-    step 1; raises an error if any application table lacks RLS, anonymous roles
-    have table access, or deferred feature tables have authenticated grants.
- 3. `003_assessment_write_policies.sql`, `004_nutrition_transaction.sql`, and
-    `005_nutrition_role_check.sql` — assessment and nutrition phases, already
-    subject to the owner's separate approval and application history.
- 4. `006_workout_routines.sql` — verified locally; cloud application **not
-    independently confirmed**. Adds the optional limitations field, undated
-    routine tables, RLS, a reviewed exercise seed, and a trusted atomic save
-    RPC. Review existing catalog names and policies before cloud application;
-    do not overwrite an existing catalog entry blindly.
-  5. `007_adaptive_scheduling.sql` — **verified locally; owner reports manual
-     cloud application and successful Deliverable 1 testing**. Requires 006;
-     refuses to run if dated history already exists.
-     Adds separate scheduling preferences, routine-day occurrence links,
-     owner-only reads and trusted atomic week initialization. Review existing
-     schedule rows and verify 006 before applying to any other project.
-     Do not rerun it or run it automatically.
-  6. `008_schedule_availability.sql` — **verified locally; owner reports manual
-     cloud application**, expected service-only function permissions and unchanged
-     migration baseline counts. Adds the trusted atomic availability-adjustment
-     RPC; requires 007. Do not rerun or apply automatically.
-  7. `009_workout_shortening.sql`, `010_workout_rescheduling.sql`, and
-     `011_workout_completion.sql` — verified locally and confirmed applied in Cloud
-     by the owner. Complete the migration sequence in order for other environments;
-     do not rerun applied migrations. Migration 011 uses a service-only completion
-     RPC, with permissions confirmed by the owner.
+Activate the existing Python virtual environment, then install dependencies:
 
-### Deliverable 1 — Completed
+```powershell
+pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
 
-The owner confirmed cloud Postman initialization and stable schedule IDs on
-repeat, with eight distinct timezone-correct dates (three workouts and five
-rest days). Monday/Wednesday/Friday preferences use 75-minute sessions at
-revision 1; all 15 saved exercise snapshots match their original routine,
-with zero mismatches. Local two-user security, negative-path and concurrency
-checks passed; those full checks were not repeated in cloud. Later Phase 6
-deliverables are not part of this completion.
+- **API:** http://localhost:8000
+- **API Documentation:** http://localhost:8000/docs
+- **Health Check:** http://localhost:8000/api/health
 
-### Deliverable 2 — Completed
+Run the frontend separately using VS Code Live Server.
 
-The owner confirmed cloud migration 008, function permissions, unchanged baseline
-counts, manual cloud workflow and final integrity checks covering revision,
-cancelled history, active-date uniqueness and exercise snapshots. Local
-rollback-scoped ownership, conflict, fallback and replacement checks passed; a
-committed concurrent winner/loser test passed on a disposable local fixture,
-which was removed without changing retained data. Cloud results are
-owner-reported, not an independent AI cloud audit. Full concurrent winner/loser,
-negative-path and populated-user schedule policy checks were not independently
-repeated in cloud. This was the Deliverable 2 verification boundary; the owner
-subsequently approved all five Phase 6 deliverables for MVP. Advanced Cloud
-concurrency and negative-path/populated-user policy checks remain deferred, and
-backup restoration has not been tested.
+For local database testing, start the configured local Supabase project using Docker and Supabase CLI.
 
-### Known limitation — Deliverable 1
+## Environment Variables
 
-If a privileged service-role operation deletes the only remaining current-week
-occurrence, a repeat initialization sees an empty week and recreates that row
-instead of reporting a partial week. Authenticated clients have no delete
-permission on `workout_schedule`. The owner accepted this behavior for
-Deliverable 1; do not treat it as approval for general schedule deletion.
+```env
+SUPABASE_URL=
+SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
+GROQ_API_KEY=
+```
 
-For workout generation, configure `GROQ_API_KEY` and the server-only
-`SUPABASE_SERVICE_ROLE_KEY` in the backend environment. Do not put either key
-in frontend code. After applying migration 006, confirm restrictions on the
-workout page before generating. Missing restrictions require an explicit
-choice; unavailable equipment or unsafe output refuses generation rather
-than saving a partial plan. `GET /api/workout-plan` reads the saved routine
-without using Groq. `POST /api/workout-plan` reuses an existing plan, but
-two independent concurrent requests can still each call Groq before the
-transaction chooses one saved result.
+Configure the appropriate environment variables for local development and production.
 
-`001_schema.sql` is a one-time migration, not a repeatable setup script.
-`002_access_policies.sql` makes no schema or policy changes. The project owner
-confirmed there are currently **no existing Auth users**, so no backfill is
-needed on that assumption. Check again immediately before applying the SQL:
-if Auth users have been added, their profiles need a separately reviewed
-backfill because the signup trigger applies to **new** users only. If an
-existing schema conflicts, stop and review it rather than overwriting tables.
-The migration revokes grants on Kratos tables only, not unrelated `public`
-tables; each future migration must also enable RLS and lock down its own
-tables before committing.
+Never commit environment files or expose private API keys and service-role credentials to the frontend.
 
-Assessment storage expects `available_days` as one to seven distinct values
-from `mon`–`sun`, and `available_equipment` as a JSON object carrying the
-frontend contract keys (`equipment`, optional `equipmentCustom`,
-`equipmentMajor`, `equipmentMajorCustom`, and `dumbbellMax`). The equipment
-choice and conditional details are validated at the database boundary; the
-frontend has not been changed. IANA-style timezone names are checked against
-PostgreSQL's timezone catalog, including the `UTC` default. Schedule triggers
-prevent a parent update from invalidating existing exercises or completed logs.
+## Implemented API Endpoints
 
-Supabase Auth must use asymmetric JWT signing (RS256 or ES256) for local JWKS
-verification. `app/auth.py` checks signature, issuer, audience, expiry,
-authenticated role, and user UUID. A legacy symmetric-signing project needs
-an approved alternate verifier before authenticated routes are added.
-`app/supabase_client.py` uses the anon key and a **per-request user token**;
-it does not hold a service-role key. Later routes must first verify that
-token and enforce account status. SQL RLS is restrictive by default:
-supplement/community data and all direct client inserts/deletes remain closed
-until their features are approved.
+### Authentication and Profile
 
-## Phase 1 boundaries
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/health` | Backend health check |
+| GET | `/api/me` | Authenticated user |
+| GET | `/api/me/profile` | Retrieve profile |
+| PATCH | `/api/me` | Update profile |
+| POST | `/api/me/avatar` | Upload profile avatar |
 
-The original Phase 1 SQL was prepared before the local instance was provisioned.
-Unit tests do not contact Supabase; separate local integration tests now do.
-Live RLS behavior, signup triggers, database constraints, JWT key rotation,
-and end-to-end authentication require separate permission and integration
-testing against a configured project. A future workout-completion feature
-will need a reviewed atomic server-side database operation; in-progress
-set-by-set workout state stays device-local.
+### Assessment and Plans
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/assessment` | Retrieve assessment |
+| PUT | `/api/assessment` | Save assessment |
+| GET | `/api/nutrition-plan` | Retrieve nutrition plan |
+| POST | `/api/nutrition-plan` | Generate nutrition plan |
+| GET | `/api/workout-plan` | Retrieve workout routine |
+| POST | `/api/workout-plan` | Generate workout routine |
+
+### Supplement Guidance
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/supplements` | Retrieve supplement recommendations |
+
+Additional assessment regeneration, scheduling, and supplement operations are documented in the FastAPI OpenAPI documentation.
+
+### Community
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/community/posts` | Retrieve community feed |
+| GET | `/api/community/me/posts` | Retrieve own profile posts |
+| GET | `/api/community/posts/{post_id}` | Retrieve individual post |
+| POST | `/api/community/posts` | Create post |
+| POST | `/api/community/photos` | Upload post photo |
+| PATCH | `/api/community/posts/{post_id}` | Edit own post |
+| DELETE | `/api/community/posts/{post_id}` | Delete own post |
+| PUT | `/api/community/posts/{post_id}/like` | Like or unlike post |
+| POST | `/api/community/posts/{post_id}/comments` | Add comment |
+| DELETE | `/api/community/comments/{comment_id}` | Delete own comment |
+
+For the complete API reference, visit `/docs` on the running backend.
+
+## Core Modules
+
+### Authentication and Profile
+
+- Supabase authentication and session management.
+- Backend JWT verification.
+- Account status and role verification.
+- Protected profile operations.
+- Editable personal information and biography.
+- Profile avatar upload and retrieval.
+- Private image storage and signed URLs.
+- Row-Level Security.
+
+### Fitness Assessment
+
+- Collect and validate fitness information.
+- Store one assessment per user.
+- Provide the foundation for personalized plans.
+- Support assessment updates and plan regeneration.
+- Validate assessment compatibility with generated plans.
+
+### Nutrition Calculator
+
+- Deterministic BMR and TDEE calculations.
+- Goal-based calorie adjustments.
+- Macronutrient calculations.
+- AI-generated nutrition explanations.
+- Deterministic fallback guidance.
+- Persistent nutrition plans.
+- Nutrition plan regeneration.
+
+### AI Workout Generation
+
+- Exercise catalog prefiltering.
+- Equipment and movement-restriction compatibility.
+- Experience-based exercise selection.
+- Structured AI generation instructions.
+- Strict JSON Schema structured output.
+- Python safety and suitability validation.
+- Estimated workout duration.
+- Maximum two AI requests per workout generation.
+- Transactional workout persistence.
+
+Existing saved plans are retrieved without additional AI requests.
+
+### Plan Regeneration
+
+- Regenerate plans following assessment updates.
+- Manage active and previous plan generations.
+- Preserve completed workout history.
+- Prevent duplicate completed workouts on the same day.
+- Preserve compatible workout availability preferences.
+- Maintain consistency between assessment and generated plans.
+
+### Adaptive Scheduling
+
+- Deterministic workout scheduling.
+- User-defined workout availability.
+- Session duration preferences.
+- Date-based workout schedules.
+- Workout completion tracking.
+- Schedule adjustment and workout shortening.
+- Timezone-aware scheduling.
+- Integration with regenerated workout plans.
+
+Adaptive scheduling does not require additional AI requests.
+
+### Dashboard
+
+- Integration with personalized fitness data.
+- Nutrition and workout plan access.
+- Workout schedule access.
+- Navigation to core fitness features.
+- Integration with authenticated user information.
+
+### Supplement Guidance
+
+- Rule-based supplement recommendations.
+- Recommendations based on fitness goals and assessment information.
+- Supplement information and usage guidance.
+- Assessment-based suitability checks.
+- Recommendation refresh support.
+- No additional AI requests required.
+
+Supplement recommendations are informational and are not medical prescriptions.
+
+### Community
+
+- For You feed.
+- My Posts feed.
+- Cursor-based feed pagination.
+- Individual post retrieval.
+- Text and photo post creation.
+- Post editing and deletion.
+- Like and unlike functionality.
+- Comment creation.
+- Own-comment deletion.
+- Community posts displayed on personal profiles.
+- Persistent community interactions.
+- Private photo storage.
+- Signed image URLs.
+- Automatic cleanup of expired, unattached photo uploads.
+
+Unsupported community features remain disabled until their backend integration is completed.
+
+## Database Migrations
+
+The database is managed through versioned SQL migrations.
+
+**Latest migration:** `025_community_feed.sql`
+
+| Migration | Purpose |
+|---|---|
+| 017 | Assessment regeneration |
+| 018 | Community profile posts |
+| 019 | Community post creation |
+| 020 | Community photo storage |
+| 021 | Community photo cleanup |
+| 022 | Community post management |
+| 023 | Community interactions |
+| 024 | Community photo cleanup safety |
+| 025 | Community feed and pagination |
+
+### Database Status
+
+- Local Supabase migrations applied through 025.
+- Cloud Supabase migrations applied through 025.
+- Community database routines tested locally.
+- Row-Level Security and ownership restrictions enforced for implemented operations.
+- Production application verification pending.
+
+Future database changes should use new versioned migrations instead of modifying migrations already applied to production.
+
+## Security
+
+- Supabase JWT verification.
+- Protected API endpoints.
+- Account status validation.
+- Resource ownership enforcement.
+- Database Row-Level Security.
+- Restricted database routine permissions.
+- Parameter and input validation.
+- Server-side service-role credentials.
+- Private image storage.
+- Temporary signed image URLs.
+- Image format, file size, and dimension validation.
+- Transactional database operations.
+- Safe cleanup of expired photo uploads.
+- Structured AI output validation.
+
+## Development Rules
+
+- Python controls business logic and validation.
+- AI handles workout personalization and explanations.
+- Never trust unvalidated AI output.
+- Apply deterministic filtering before AI generation.
+- Use AI only when necessary.
+- Never expose service-role keys to the frontend.
+- Enforce authentication and ownership on protected endpoints.
+- Use database migrations for schema changes.
+- Preserve existing functionality when adding features.
+- Run regression tests before committing.
+- Update project documentation after completing each phase.
+
+## Testing
+
+### Backend
+
+```powershell
+cd Backend
+python -m pytest -q
+```
+
+### Frontend
+
+```powershell
+cd Frontend
+node --test tests/*.test.mjs
+```
+
+### Latest Confirmed Results
+
+| Test Suite | Result |
+|---|---|
+| Backend | 410 passed |
+| Backend warnings | 1 |
+| Backend execution time | 12.31 seconds |
+| Frontend | 31 passed — previous confirmed run |
+
+The frontend automated test result predates the latest integration changes.
+
+### Community Manual Testing
+
+- [x] For You feed
+- [x] My Posts
+- [x] Text and photo post creation
+- [x] Post editing and deletion
+- [x] Like and unlike
+- [x] Comment creation
+- [x] Own-comment deletion
+- [x] Persistence after refresh
+
+Production testing remains pending.
+
+## Development Progress
+
+| Phase | Module | Status |
+|---|---|---|
+| 1 | Backend and Database Foundation | Completed |
+| 2 | Authentication and Profile Integration | Completed |
+| 3 | Fitness Assessment | Completed |
+| 4 | Nutrition Calculator | Completed |
+| 5 | AI Workout Generation | Completed |
+| 6 | Adaptive Scheduling | Completed locally |
+| 7 | Dashboard and Core MVP | Core implemented |
+| 7.5 | Frontend Finalization | In Progress |
+| 8 | Supporting Features | Partially Completed |
+| 9 | Deployment | Preparing |
+
+### Supporting Features
+
+| Feature | Status |
+|---|---|
+| Supplement guidance | Implemented |
+| Personal profile | Implemented |
+| Community core | Completed locally |
+| Other members' profiles | Pending |
+| Following | Pending |
+| Saved posts | Deferred |
+| Post reporting | Pending |
+| Comment reporting | Deferred |
+| Workout streak sharing | Deferred |
+| Email reminders | Deferred |
+| Admin management | Pending |
+
+## Deployment
+
+### Backend — Render
+
+- Configure the backend root directory.
+- Install dependencies from `requirements.txt`.
+- Configure production environment variables.
+- Configure production CORS origins.
+
+Start command:
+
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port $PORT
+```
+
+### Frontend — Vercel
+
+- Configure the frontend root directory.
+- Configure the production backend API URL.
+- Configure the production Supabase project.
+- Disable mock mode.
+
+### Database — Supabase
+
+- Apply required migrations in sequence.
+- Verify database routines and access permissions.
+- Configure private storage buckets.
+- Keep service-role credentials restricted to the backend.
+
+### Deployment Checklist
+
+- [x] Core backend implementation
+- [x] Local Community integration
+- [x] Backend regression testing
+- [x] Cloud migrations through 025
+- [x] Local Git checkpoint
+- [ ] Merge development branch into main
+- [ ] Deploy backend to Render
+- [ ] Deploy frontend to Vercel
+- [ ] Verify production environment configuration
+- [ ] Verify production authentication
+- [ ] Perform production smoke tests
+
+## Current Development Focus
+
+- Prepare the implemented system for production deployment.
+- Verify cloud authentication, database operations, and storage.
+- Complete frontend UI/UX refinement.
+- Implement remaining Community features.
+- Complete administrative functionality.
+
+## Known Limitations
+
+- Production application behavior has not yet been fully verified.
+- Following and other members' profiles are not yet integrated.
+- Saved posts, reporting, and streak sharing remain unfinished.
+- Administrative functionality is not yet fully integrated.
+- Email reminders are deferred.
+- Exercise catalog expansion remains planned.
+- Latest frontend automated regression testing is pending.
+- Fitness guidance relies on user-provided information rather than wearable devices or real-time physical monitoring.
+- AI-generated recommendations are guidance and do not replace professional medical or fitness advice.
+
+## Architecture Principle
+
+**Python controls the rules.**
+
+**AI handles personalization.**
+
+**Supabase manages persistent data.**
+
+**Frontend handles presentation.**

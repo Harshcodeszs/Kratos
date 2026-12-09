@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn, execFileSync} from 'node:child_process';
-import {connect} from 'node:net';
+import {createServer} from 'node:net';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {dirname, join} from 'node:path';
@@ -12,20 +12,19 @@ const launcher = join(guide, 'start-local-frontend.ps1');
 const config = join(guide, 'Frontend', 'js', 'core', 'config.js');
 
 test('local launcher serves compatible config from memory on loopback without changing the cloud file', async (t) => {
-  const occupied = await new Promise((resolve) => {
-    const socket = connect({host: '127.0.0.1', port: 5500});
-    socket.once('connect', () => { socket.destroy(); resolve(true); });
-    socket.once('error', () => resolve(false));
+  const port = await new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const chosen = server.address().port;
+      server.close(() => resolve(chosen));
+    });
   });
-  if (occupied) {
-    t.skip('Port 5500 is already in use; do not interrupt the running frontend');
-    return;
-  }
   const before = await readFile(config, 'utf8');
   const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', launcher], {
     cwd: guide,
     env: {...process.env, KRATOS_LOCAL_ANON_KEY: 'local-test-public-anon',
-      SUPABASE_SERVICE_ROLE_KEY: 'never-serve-this-secret'},
+      KRATOS_LOCAL_FRONTEND_PORT: String(port), SUPABASE_SERVICE_ROLE_KEY: 'never-serve-this-secret'},
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
@@ -45,7 +44,7 @@ test('local launcher serves compatible config from memory on loopback without ch
         reject(Error(`Launcher exited ${code}: ${output}`));
       });
     });
-    const response = await fetch('http://127.0.0.1:5500/js/core/config.js');
+    const response = await fetch(`http://127.0.0.1:${port}/js/core/config.js`);
     assert.equal(response.status, 200);
     const source = await response.text();
     assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -61,8 +60,18 @@ test('local launcher serves compatible config from memory on loopback without ch
       API_BASE: 'http://127.0.0.1:8000/api',
       USE_MOCK: false,
     });
-    assert.equal((await fetch('http://127.0.0.1:5500/pages/app/workout-schedule.html')).status, 200);
-    await assert.rejects(fetch('http://127.0.0.2:5500/js/core/config.js'));
+    for (const asset of ['/pages/onboarding/assessment.html',
+      '/js/pages/assessment.js', '/js/features/assessment-steps.js',
+      '/js/features/equipment.js', '/js/services/assessment.service.js']) {
+      const served = await fetch(`http://127.0.0.1:${port}${asset}`, {
+        headers: {'If-Modified-Since': 'Wed, 01 Jan 2031 00:00:00 GMT'},
+      });
+      assert.equal(served.status, 200, `${asset} must not serve stale browser modules`);
+      assert.equal(served.headers.get('cache-control'), 'no-store', asset);
+      assert.ok((await served.text()).length > 100, asset);
+    }
+    assert.equal((await fetch(`http://127.0.0.1:${port}/pages/app/workout-schedule.html`)).status, 200);
+    await assert.rejects(fetch(`http://127.0.0.2:${port}/js/core/config.js`));
     assert.equal(await readFile(config, 'utf8'), before);
   } finally {
     if (child.pid) {

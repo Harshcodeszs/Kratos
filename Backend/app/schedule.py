@@ -11,6 +11,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 
 from .assessment import owned_rows, upstream_error
 from .completion_rules import streak
+from .plan_generation import require_active_generation
 from .profile import current_profile, get_rest, get_settings
 from .scheduling_rules import initial_schedule, adjustment, reschedule_preview
 from .shortening_rules import CannotShorten, preview_shortening
@@ -46,15 +47,8 @@ def schedule_context(token, user_id, rest, trusted):
     if not assessments:
         raise HTTPException(409, detail="Save your assessment first")
     assessment = assessments[0]
-    plans = rest.get("workout_plan", token, {
-        "select": "workout_plan_id,assessment_id",
-        "assessment_id": f"eq.{assessment['assessment_id']}", "limit": 2,
-    })
-    if not plans:
-        raise HTTPException(409, detail="Generate your workout routine first")
-    if len(plans) != 1 or plans[0]["assessment_id"] != assessment["assessment_id"]:
-        raise HTTPException(403, detail="Workout plan access denied")
-    plan_id = plans[0]["workout_plan_id"]
+    generation = require_active_generation(rest, token, assessment)
+    plan_id = generation["workout_plan_id"]
     days = rest.get("routine_day", token, {
         "select": "routine_day_id,workout_plan_id,day_order,title,target_minutes,target_muscle_groups",
         "workout_plan_id": f"eq.{plan_id}", "order": "day_order.asc",
@@ -97,6 +91,33 @@ def schedule_context(token, user_id, rest, trusted):
             })
         raise HTTPException(409, detail="Schedule has missing or duplicate dates; review required")
     return plan_id, sorted(days, key=lambda d: d["day_order"]), prefs[0], today, rows
+
+
+def prior_preference(rest, token, assessment_id, plan_id):
+    """Preserve availability the person last confirmed on a prior plan."""
+    try:
+        generations = rest.get("plan_generation", token, {
+            "select": "generation_id,workout_plan_id,version",
+            "assessment_id": f"eq.{assessment_id}",
+            "workout_plan_id": "not.is.null",
+            "order": "version.desc", "limit": 10,
+        })
+    except httpx.HTTPError:
+        return None
+    for generation in generations:
+        other = generation.get("workout_plan_id")
+        if not other or other == plan_id:
+            continue
+        try:
+            preferences = rest.get("schedule_preference", token, {
+                "select": "workout_plan_id,available_days,session_minutes,revision",
+                "workout_plan_id": f"eq.{other}", "limit": 2,
+            })
+        except httpx.HTTPError:
+            return None
+        if len(preferences) == 1 and preferences[0].get("workout_plan_id") == other:
+            return preferences[0]
+    return None
 
 
 def schedule_failure(exc):
@@ -244,15 +265,8 @@ def initialize_schedule(
         if not assessments:
             raise HTTPException(409, detail="Save your assessment first")
         assessment = assessments[0]
-        plans = rest.get("workout_plan", token, {
-            "select": "workout_plan_id,assessment_id",
-            "assessment_id": f"eq.{assessment['assessment_id']}", "limit": 2,
-        })
-        if not plans:
-            raise HTTPException(409, detail="Generate your workout routine first")
-        if len(plans) != 1 or plans[0]["assessment_id"] != assessment["assessment_id"]:
-            raise HTTPException(403, detail="Workout plan access denied")
-        plan_id = plans[0]["workout_plan_id"]
+        generation = require_active_generation(rest, token, assessment)
+        plan_id = generation["workout_plan_id"]
         days = rest.get("routine_day", token, {
             "select": "routine_day_id,workout_plan_id,day_order",
             "workout_plan_id": f"eq.{plan_id}", "order": "day_order.asc",
@@ -265,7 +279,24 @@ def initialize_schedule(
         })
         if len(preferences) > 1 or any(p["workout_plan_id"] != plan_id for p in preferences):
             raise HTTPException(403, detail="Schedule access denied")
-        available = preferences[0]["available_days"] if preferences else assessment["available_days"]
+        if len(preferences) == 1:
+            available = preferences[0]["available_days"]
+        else:
+            previous = prior_preference(
+                rest, token, assessment["assessment_id"], plan_id
+            )
+            available = (
+                previous["available_days"]
+                if previous and len(previous["available_days"]) >= len(days)
+                else assessment["available_days"]
+            )
+
+        if len(available) < len(days):
+            raise HTTPException(
+                422,
+                detail="Availability must accommodate every routine day"
+            )
+
         today = date.fromisoformat(trusted.today(user_id))
         entries = initial_schedule(today, available, sorted(days, key=lambda day: day["day_order"]))
         saved = trusted.initialize({
@@ -314,7 +345,7 @@ def shortening_context(schedule_id: UUID, account, rest, trusted, *, allow_compl
     if not snapshots or any(item["schedule_id"] != str(schedule_id) for item in snapshots):
         raise HTTPException(409, detail="Exercise snapshot unavailable")
     catalog = rest.get("exercise", token, {
-        "select": "exercise_id,exercise_name,muscle_groups,instructions,equipment,safety_tips",
+       "select": "exercise_id,exercise_name,muscle_groups,instructions,equipment,safety_tips,exercise_type,recommended_rest_seconds",
         "exercise_id": f"in.({','.join(item['exercise_id'] for item in snapshots)})",
     })
     lookup = {item["exercise_id"]: item for item in catalog}
@@ -322,6 +353,8 @@ def shortening_context(schedule_id: UUID, account, rest, trusted, *, allow_compl
         raise HTTPException(409, detail="Exercise catalog unavailable")
     entries = [{**item, "muscle_groups": lookup[item["exercise_id"]]["muscle_groups"],
                 "name": lookup[item["exercise_id"]]["exercise_name"],
+                 "exercise_type": lookup[item["exercise_id"]]["exercise_type"],
+                "recommended_rest_seconds": lookup[item["exercise_id"]]["recommended_rest_seconds"],
                 "cue": lookup[item["exercise_id"]].get("instructions") or "",
                 "equipment": lookup[item["exercise_id"]].get("equipment") or "Bodyweight",
                 "safetyTips": lookup[item["exercise_id"]].get("safety_tips") or ""}

@@ -8,21 +8,20 @@ import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException
 
 from .assessment import owned_rows, upstream_error
+from .plan_generation import (
+    abandon_generation, activate_generation, active_generation, current_generation,
+    ensure_draft, generation_failure, get_trusted_generation, read_status,
+    readable_generation, saved_plan,
+)
 from .profile import current_profile, get_rest, get_settings
-from .supabase_client import SupabaseREST, TrustedWorkout
-from .workout_generation import UnsafeWorkout, WorkoutUnavailable, available_equipment, estimated_minutes, generate
+from .supabase_client import SupabaseREST, TrustedGeneration
+from .workout_generation import (
+    UnsafeWorkout, WorkoutUnavailable, available_equipment, eligible_difficulty,
+    estimated_minutes, generate,
+)
 
 router = APIRouter(prefix="/api")
 logger = logging.getLogger(__name__)
-
-
-def get_trusted_workout() -> Iterator[TrustedWorkout]:
-    settings = get_settings()
-    key = settings.supabase_service_role_key
-    if not key or key == settings.supabase_anon_key or key.startswith("sb_"):
-        raise HTTPException(503, detail="Workout persistence is not configured")
-    with httpx.Client(timeout=8) as client:
-        yield TrustedWorkout(settings.project_url, key, client)
 
 
 def get_workout_groq() -> Iterator[tuple[str | None, httpx.Client]]:
@@ -30,15 +29,7 @@ def get_workout_groq() -> Iterator[tuple[str | None, httpx.Client]]:
         yield get_settings().groq_api_key, client
 
 
-def read_saved(rest: SupabaseREST, token: str, assessment_id: str) -> dict | None:
-    plans = rest.get("workout_plan", token, {
-        "select": "*", "assessment_id": f"eq.{assessment_id}", "limit": 2,
-    })
-    if len(plans) > 1 or any(p.get("assessment_id") != assessment_id for p in plans):
-        raise HTTPException(403, detail="Workout plan access denied")
-    if not plans:
-        return None
-    plan = plans[0]
+def read_saved(rest: SupabaseREST, token: str, plan: dict) -> dict:
     days = rest.get("routine_day", token, {
         "select": "*", "workout_plan_id": f"eq.{plan['workout_plan_id']}", "order": "day_order.asc",
     })
@@ -85,6 +76,10 @@ def read_saved(rest: SupabaseREST, token: str, assessment_id: str) -> dict | Non
     return result
 
 
+def response(plan: dict, generation: dict | None) -> dict:
+    return {"plan": plan, "status": generation["state"] if generation else None}
+
+
 @router.get("/workout-plan")
 def read_workout(
     account: tuple[str, str, dict] = Depends(current_profile),
@@ -93,7 +88,14 @@ def read_workout(
     token, user_id, _ = account
     try:
         rows = owned_rows(rest, token, user_id)
-        return {"plan": read_saved(rest, token, rows[0]["assessment_id"]) if rows else None}
+        if not rows:
+            return {"plan": None, "status": None}
+        assessment = rows[0]
+        generation = readable_generation(rest, token, assessment)
+        plan = saved_plan(rest, token, "workout_plan", "workout_plan_id",
+                          generation, assessment["assessment_id"])
+        status = read_status(rest, token, assessment["assessment_id"], generation)
+        return {"plan": read_saved(rest, token, plan) if plan else None, "status": status}
     except httpx.HTTPError as exc:
         raise upstream_error(exc) from None
 
@@ -103,7 +105,7 @@ def generate_workout(
     submission: dict | None = Body(default=None),
     account: tuple[str, str, dict] = Depends(current_profile),
     rest: SupabaseREST = Depends(get_rest),
-    trusted: TrustedWorkout = Depends(get_trusted_workout),
+    trusted: TrustedGeneration = Depends(get_trusted_generation),
     groq: tuple[str | None, httpx.Client] = Depends(get_workout_groq),
 ) -> dict:
     if submission is not None:
@@ -117,13 +119,27 @@ def generate_workout(
         if not rows:
             raise HTTPException(409, detail="Save your assessment first")
         assessment = rows[0]
-        existing = read_saved(rest, token, assessment["assessment_id"])
-        if existing:
-            return {"plan": existing}
+        active = active_generation(rest, token, assessment)
+        if active:
+            plan = saved_plan(rest, token, "workout_plan", "workout_plan_id",
+                              active, assessment["assessment_id"])
+            if not plan:
+                raise HTTPException(503, detail="Workout plan is unavailable")
+            return response(read_saved(rest, token, plan), active)
         if assessment.get("physical_limitations") is None:
             raise HTTPException(409, detail="Confirm physical limitations before generating a workout")
         if assessment.get("age", 0) < 18:
             raise HTTPException(422, detail="Personalized workouts are currently available to adults only")
+        generation = ensure_draft(rest, token, user_id, assessment, trusted)
+        plan = saved_plan(rest, token, "workout_plan", "workout_plan_id",
+                          generation, assessment["assessment_id"])
+        if plan:
+            if generation.get("nutrition_id"):
+                active = activate_generation(user_id, generation["generation_id"], trusted)
+                if active:
+                    generation = active
+            return response(read_saved(rest, token, plan), generation)
+
         attempt = uuid4().hex
         all_catalog = rest.get("exercise", token, {"select": "*"})
         reviewed_catalog = [
@@ -131,6 +147,11 @@ def generate_workout(
             if row.get("muscle_groups") and row.get("difficulty_level")
             and isinstance(row.get("required_equipment"), list)
             and isinstance(row.get("movement_flags"), list)
+                        and row.get("exercise_type") in {
+                "compound", "isolation", "cardio", "stability", "mobility"
+            }
+            and type(row.get("recommended_rest_seconds")) is int
+            and 30 <= row["recommended_rest_seconds"] <= 120
         ]
         equipment = available_equipment(assessment["available_equipment"])
         equipment_catalog = [
@@ -140,8 +161,9 @@ def generate_workout(
         limitations = set(assessment["physical_limitations"])
         compatible = [row for row in equipment_catalog if not set(row["movement_flags"]) & limitations]
         limitation_excluded = len(equipment_catalog) - len(compatible)
-        catalog = [row for row in compatible if assessment["experience_level"] != "beginner"
-                   or row["difficulty_level"] == "beginner"]
+        catalog = [row for row in compatible if eligible_difficulty(
+            assessment["experience_level"], row["difficulty_level"]
+        )]
         experience_excluded = len(compatible) - len(catalog)
         metadata_excluded = len(all_catalog) - len(reviewed_catalog)
         equipment_excluded = len(reviewed_catalog) - len(equipment_catalog)
@@ -155,17 +177,45 @@ def generate_workout(
         if not catalog:
             raise HTTPException(503, detail="Workout catalog is not available")
         routine = generate(assessment, catalog, *groq, attempt)
-        saved = trusted.save({
-            "p_user_id": user_id, "p_assessment_id": assessment["assessment_id"],
-            "p_assessment_updated_at": assessment["updated_at"],
-            "p_plan_name": routine["plan_name"], "p_days": routine["days"],
-        })
+        try:
+            saved = trusted.save_workout({
+                "p_user_id": user_id, "p_generation_id": generation["generation_id"],
+                "p_plan_name": routine["plan_name"], "p_days": routine["days"],
+            })
+        except httpx.HTTPStatusError as exc:
+            # A concurrent request may have saved this draft first.
+            try:
+                generation = current_generation(rest, token, assessment["assessment_id"])
+                plan = saved_plan(rest, token, "workout_plan", "workout_plan_id",
+                                  generation, assessment["assessment_id"])
+            except httpx.HTTPError:
+                plan = None
+            if plan:
+                if generation.get("nutrition_id"):
+                    active = activate_generation(user_id, generation["generation_id"], trusted)
+                    if active:
+                        generation = active
+                return response(read_saved(rest, token, plan), generation)
+            try:
+                body = exc.response.json()
+                code = body.get("code") if isinstance(body, dict) else None
+            except ValueError:
+                code = None
+            if code == "PT422":
+                abandon_generation(user_id, generation["generation_id"], trusted)
+            raise generation_failure(exc) from None
         if saved.get("assessment_id") != assessment["assessment_id"]:
             raise HTTPException(503, detail="Workout save returned unexpected assessment")
-        plan = read_saved(rest, token, assessment["assessment_id"])
+        generation = current_generation(rest, token, assessment["assessment_id"])
+        if generation and generation.get("nutrition_id"):
+            active = activate_generation(user_id, generation["generation_id"], trusted)
+            if active:
+                generation = active
+        plan = saved_plan(rest, token, "workout_plan", "workout_plan_id",
+                          generation, assessment["assessment_id"])
         if not plan:
             raise HTTPException(503, detail="Workout routine unavailable after save")
-        return {"plan": plan}
+        return response(read_saved(rest, token, plan), generation)
     except WorkoutUnavailable:
         raise HTTPException(503, detail="Workout generation service unavailable") from None
     except UnsafeWorkout as exc:
@@ -177,12 +227,5 @@ def generate_workout(
                 limitation_excluded, experience_excluded,
             )
         raise HTTPException(422, detail=str(exc)) from None
-    except httpx.HTTPStatusError as exc:
-        logger.warning("Workout upstream HTTP status=%s", exc.response.status_code)
-        if exc.response.status_code == 409:
-            raise HTTPException(409, detail="Assessment changed; retry workout generation") from None
-        if exc.response.status_code in (403, 422):
-            raise HTTPException(exc.response.status_code, detail="Workout generation refused") from None
-        raise HTTPException(503, detail="Workout service unavailable") from None
-    except httpx.HTTPError:
-        raise HTTPException(503, detail="Workout service unavailable") from None
+    except httpx.HTTPError as exc:
+        raise upstream_error(exc) from None

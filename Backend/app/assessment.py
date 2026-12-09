@@ -7,18 +7,31 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, m
 
 from .profile import current_profile, get_rest
 from .supabase_client import SupabaseREST
-from .workout_generation import LIMITATIONS
+from .workout_generation import EQUIPMENT_CODES, FULL_GYM_BASE, LIMITATIONS
 
 router = APIRouter(prefix="/api")
 Day = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-Major = Literal["dumbbells", "barbell", "bench", "cable", "rack", "pullup", "custom", "none"]
+Major = Literal[
+    "dumbbells", "barbell", "kettlebell", "bench", "rack", "cable",
+    "leg_press", "smith_machine", "pullup", "dip_bars", "mat",
+    "resistance_bands", "stability_ball", "treadmill", "bike",
+    "rowing_machine", "jump_rope", "custom", "none",
+]
 MaxWeight = Literal["kg-10", "kg-20", "kg-30", "kg-30-plus", "adjustable"]
+EQUIPMENT_ALIASES = {
+    "cable machine": "cable", "stationary bike": "bike",
+    "resistance band": "resistance_bands", "resistance bands": "resistance_bands",
+    "rowing machine": "rowing_machine", "rower": "rowing_machine",
+    "squat rack": "rack", "pull-up bar": "pullup", "pull up bar": "pullup",
+    "exercise mat": "mat", "yoga mat": "mat", "dumbbell": "dumbbells",
+    "stationary bicycle": "bike", "exercise bike": "bike",
+}
 
 
 class Answers(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    age: Annotated[StrictInt, Field(ge=16, le=90)]
+    age: Annotated[StrictInt, Field(ge=18, le=65)]
     sex: Literal["male", "female"]
     heightCm: Annotated[StrictInt, Field(ge=100, le=250)]
     weightKg: Annotated[Decimal, Field(ge=30, le=300, max_digits=5, decimal_places=2)]
@@ -33,6 +46,14 @@ class Answers(BaseModel):
     equipmentMajorCustom: str | None = None
     dumbbellMax: MaxWeight | None = None
     preferredTime: str
+
+    @field_validator("equipmentMajor", mode="before")
+    @classmethod
+    def normalize_selected_equipment(cls, value):
+        if not isinstance(value, list):
+            return value
+        return [EQUIPMENT_ALIASES.get(item.strip().lower(), item) if isinstance(item, str)
+                else item for item in value]
 
     @field_validator("preferredTime")
     @classmethod
@@ -55,6 +76,11 @@ class Answers(BaseModel):
         if self.equipment in ("limited", "custom"):
             if not major or len(set(major)) != len(major) or ("none" in major and len(major) != 1):
                 raise ValueError("Invalid major equipment")
+        elif self.equipment == "full-gym" and major is not None:
+            if (not major or len(set(major)) != len(major)
+                    or any(item not in (EQUIPMENT_CODES - FULL_GYM_BASE) | {"custom", "none"} for item in major)
+                    or ("none" in major and len(major) != 1)):
+                raise ValueError("Select only additional full-gym equipment")
         elif major is not None:
             raise ValueError("Unexpected major equipment")
         if major and "custom" in major:
@@ -126,10 +152,6 @@ def save_limitations(
         if not rows:
             raise HTTPException(409, detail="Save your assessment first")
         assessment_id = rows[0]["assessment_id"]
-        if rest.get("workout_plan", token, {
-            "select": "workout_plan_id", "assessment_id": f"eq.{assessment_id}", "limit": 1,
-        }):
-            raise HTTPException(409, detail="Workout plan exists; limitations cannot be edited yet")
         changed = rest.patch("fitness_assessment", token, {
             "assessment_id": f"eq.{assessment_id}", "user_id": f"eq.{user_id}",
         }, {"physical_limitations": submission.physicalLimitations})
@@ -187,12 +209,6 @@ def save_assessment(
         existing = owned_rows(rest, token, user_id)
         values = submission.answers.database_values()
         if existing:
-            assessment_id = existing[0]["assessment_id"]
-            for table, key in (("nutrition_plan", "nutrition_id"), ("workout_plan", "workout_plan_id")):
-                if rest.get(table, token, {
-                    "select": key, "assessment_id": f"eq.{assessment_id}", "limit": 1,
-                }):
-                    raise HTTPException(409, detail="Plans exist; edit assessment after regeneration is available")
             rows = rest.patch("fitness_assessment", token, {"user_id": f"eq.{user_id}"}, values)
         else:
             rows = rest.post("fitness_assessment", token, {"user_id": user_id, **values})

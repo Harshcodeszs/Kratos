@@ -1,0 +1,7 @@
+/* On/off switch. Use <button class="toggle" role="switch" aria-checked="false">; .is-on turns it on (js/components/toggle.js does both). */
+.toggle{flex:none;width:44px;height:24px;border-radius:12px;background:#3A3A3D;position:relative;border:0;cursor:pointer;transition:background .15s}
+.toggle::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .15s}
+.toggle.is-on{background:var(--red)}
+.toggle.is-on::after{transform:translateX(20px)}
+.toggle:focus-visible{outline:2px solid var(--coral);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.toggle,.toggle::after{transition:none}}

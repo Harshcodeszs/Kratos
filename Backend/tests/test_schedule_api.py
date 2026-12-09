@@ -19,8 +19,12 @@ ROUTINE = [str(uuid4()) for _ in range(3)]
 @pytest.fixture
 def setup():
     state = {"calls": [], "plan": {"workout_plan_id": PLAN, "assessment_id": ASSESSMENT},
-             "assessment": {"assessment_id": ASSESSMENT, "user_id": USER,
+             "assessment": {"assessment_id": ASSESSMENT, "user_id": USER, "revision": 1,
                             "available_days": ["mon", "wed", "fri"], "preferred_duration": 45},
+             "generations": [{"generation_id": str(uuid4()), "assessment_id": ASSESSMENT,
+                              "version": 1, "state": "active", "assessment_revision": 1,
+                              "nutrition_id": str(uuid4()), "workout_plan_id": PLAN}],
+             "rogue_generation": None, "rogue_preferences": None,
              "preferences": [], "occurrences": [], "past_occurrences": [],
              "logs": [], "missed": [], "history": [],
              "history_params": [],
@@ -36,6 +40,20 @@ def setup():
             assert token == "user-token"
             if table == "fitness_assessment":
                 return [state["assessment"]] if state["assessment"] else []
+            if table == "plan_generation":
+                if state["rogue_generation"] is not None:
+                    return [state["rogue_generation"]]
+                rows = list(state["generations"])
+                if "assessment_id" in params:
+                    wanted = params["assessment_id"].removeprefix("eq.")
+                    rows = [row for row in rows if row["assessment_id"] == wanted]
+                if "state" in params:
+                    allowed = params["state"].removeprefix("in.(").removesuffix(")").split(",")
+                    rows = [row for row in rows if row["state"] in allowed]
+                if params.get("workout_plan_id") == "not.is.null":
+                    rows = [row for row in rows if row.get("workout_plan_id")]
+                rows.sort(key=lambda row: row["version"], reverse=True)
+                return rows[:params["limit"]] if "limit" in params else rows
             if table == "workout_plan":
                 return [state["plan"]] if state["plan"] else []
             if table == "routine_day":
@@ -43,7 +61,13 @@ def setup():
                     assert "target_muscle_groups" in params["select"]
                 return state["days"]
             if table == "schedule_preference":
-                return state["preferences"]
+                if state["rogue_preferences"] is not None:
+                    return state["rogue_preferences"]
+                if "workout_plan_id" not in params:
+                    return state["preferences"]
+                wanted = params["workout_plan_id"].removeprefix("eq.")
+                return [row for row in state["preferences"]
+                        if row.get("workout_plan_id") == wanted]
             if table == "workout_schedule":
                 if "schedule_type" in params.get("select", ""):
                     state["history_params"].append(params)
@@ -139,7 +163,7 @@ def test_missing_preference_is_recoverable_without_mutating_existing_history(set
 
 def test_invalid_preference_is_not_automatically_recoverable(setup):
     client, state = setup
-    state["preferences"] = [{"workout_plan_id": str(uuid4()), "revision": 1}]
+    state["rogue_preferences"] = [{"workout_plan_id": str(uuid4()), "revision": 1}]
     response = client.get("/api/schedule")
     assert response.status_code == 409
     assert response.json()["detail"] != {"code": "SCHEDULE_NOT_INITIALIZED"}
@@ -212,22 +236,112 @@ def test_backward_timezone_crossing_week_only_requests_absent_current_week(setup
         f"2026-12-{n:02d}" for n in range(6, 14)]
 
 
-def test_initialize_requires_owned_assessment_and_plan(setup):
+def test_initialize_requires_owned_assessment_and_active_generation(setup):
     client, state = setup
     state["assessment"] = None
     assert client.post("/api/schedule/initialize").status_code == 409
     state["assessment"] = {"assessment_id": ASSESSMENT, "user_id": USER,
-                           "available_days": ["mon"], "preferred_duration": 45}
-    state["plan"] = None
-    assert client.post("/api/schedule/initialize").status_code == 409
+                           "available_days": ["mon"], "preferred_duration": 45,
+                           "revision": 1}
+    state["generations"] = []
+    response = client.post("/api/schedule/initialize")
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "PLAN_REGENERATION_REQUIRED"
     assert state["calls"] == []
 
 
-def test_initialize_rejects_client_schedule_and_mismatched_plan(setup):
+def test_initialize_rejects_client_schedule_and_mismatched_generation(setup):
     client, state = setup
     assert client.post("/api/schedule/initialize", json={"p_days": []}).status_code == 422
-    state["plan"]["assessment_id"] = str(uuid4())
+    state["rogue_generation"] = {**state["generations"][0], "assessment_id": str(uuid4())}
     assert client.post("/api/schedule/initialize").status_code == 403
+    assert state["calls"] == []
+
+
+def test_schedule_requires_regeneration_when_generation_is_stale(setup):
+    client, state = setup
+    state["generations"][0]["state"] = "stale"
+    response = client.get("/api/schedule")
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "PLAN_REGENERATION_REQUIRED"
+    assert state["calls"] == []
+
+
+def test_regeneration_carries_forward_previous_availability(setup, monkeypatch):
+    client, state = setup
+    captured = {}
+    original = schedule.initial_schedule
+    def spy(today, available, days):
+        captured["available"] = available
+        return original(today, available, days)
+    monkeypatch.setattr(schedule, "initial_schedule", spy)
+    previous = str(uuid4())
+    state["generations"].append({
+        "generation_id": str(uuid4()), "assessment_id": ASSESSMENT, "version": 0,
+        "state": "stale", "assessment_revision": 1, "workout_plan_id": previous})
+    state["preferences"] = [{"workout_plan_id": previous, "available_days": ["thu", "sat", "sun"],
+                             "session_minutes": 60, "revision": 1}]
+    assert client.post("/api/schedule/initialize").status_code == 200
+    assert captured["available"] == ["thu", "sat", "sun"]
+
+def test_regeneration_falls_back_to_assessment_availability(setup):
+    client, state = setup
+    previous = str(uuid4())
+
+    state["generations"].append({
+        "generation_id": str(uuid4()),
+        "assessment_id": ASSESSMENT,
+        "version": 0,
+        "state": "stale",
+        "assessment_revision": 1,
+        "workout_plan_id": previous
+    })
+    state["preferences"] = [{
+        "workout_plan_id": previous,
+        "available_days": ["thu", "sun"],
+        "session_minutes": 60,
+        "revision": 1
+    }]
+
+    assert client.post("/api/schedule/initialize").status_code == 200
+
+    entries = state["calls"][-1][1]["p_days"]
+    workouts = [
+        row["scheduled_date"] for row in entries
+        if row["routine_day_id"] is not None
+    ]
+    assert workouts == [
+        "2026-12-04", "2026-12-07",
+        "2026-12-09", "2026-12-11"
+    ]
+
+
+def test_regeneration_rejects_insufficient_availability(setup):
+    client, state = setup
+    previous = str(uuid4())
+
+    state["generations"].append({
+        "generation_id": str(uuid4()),
+        "assessment_id": ASSESSMENT,
+        "version": 0,
+        "state": "stale",
+        "assessment_revision": 1,
+        "workout_plan_id": previous
+    })
+    state["preferences"] = [{
+        "workout_plan_id": previous,
+        "available_days": ["thu", "sun"],
+        "session_minutes": 60,
+        "revision": 1
+    }]
+    state["assessment"]["available_days"] = ["mon", "wed"]
+
+    response = client.post("/api/schedule/initialize")
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "Availability must accommodate every routine day"
+    )
     assert state["calls"] == []
 
 
@@ -409,7 +523,8 @@ def _shortening_fixture(state):
     ]
     state["catalog"] = [
         {"exercise_id": row["exercise_id"], "muscle_groups": ["chest"],
-         "exercise_name": f"Press {n}"}
+         "exercise_name": f"Press {n}", "exercise_type": "compound",
+         "recommended_rest_seconds": 60}
         for n, row in enumerate(state["snapshots"], 1)
     ]
     state["original"] = [
@@ -583,6 +698,7 @@ def _completion_fixture(state):
                            "sets": 3, "repetitions": "10", "rest_seconds": 60}]
     state["catalog"] = [{"exercise_id": state["snapshots"][0]["exercise_id"],
                          "exercise_name": "Press", "muscle_groups": ["chest"],
+                         "exercise_type": "compound", "recommended_rest_seconds": 60,
                          "instructions": "Slowly press", "equipment": "Dumbbells",
                          "safety_tips": "Stay controlled"}]
     state["history"] = [{"scheduled_date": "2026-12-02", "schedule_type": "rest",

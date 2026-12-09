@@ -1,0 +1,22 @@
+/* ===== "Starting workout..." screen (js/features/start-workout.js) =====
+   Full-screen dark layer with a soft crimson glow. Logo, message, session title and a thin progress bar that fills while it waits. */
+.start-overlay{position:fixed;inset:0;z-index:2000;display:grid;place-items:center;padding:24px;
+  background:radial-gradient(ellipse 70% 55% at 50% 38%,color-mix(in srgb,var(--red) 38%,transparent) 0%,transparent 70%),var(--bg);
+  opacity:0;transition:opacity .22s ease}
+.start-overlay[hidden]{display:none}
+.start-overlay.is-on{opacity:1}
+.start-overlay__box{display:grid;justify-items:center;gap:0;width:100%;max-width:420px;text-align:center}
+.start-overlay__logo{width:64px;height:auto;margin-bottom:28px;animation:start-pulse 1.2s ease-in-out infinite}
+.start-overlay__msg{min-height:20px;font-size:13px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:var(--coral)}
+.start-overlay__title{min-height:1.2em;margin-top:10px;max-width:100%;font-size:clamp(26px,6vw,36px);font-weight:600;line-height:1.2;color:var(--text);overflow-wrap:anywhere}
+.start-overlay__bar{width:min(240px,70vw);height:4px;margin-top:32px;border-radius:var(--radius-pill);background:var(--border);overflow:hidden}
+.start-overlay__bar span{display:block;width:100%;height:100%;border-radius:inherit;background:var(--grad-red);transform:scaleX(0);transform-origin:left center}
+.start-overlay.is-on .start-overlay__bar span{animation:start-fill var(--start-ms,600ms) linear forwards}
+@keyframes start-fill{to{transform:scaleX(1)}}
+@keyframes start-pulse{0%,100%{opacity:.75;transform:scale(1)}50%{opacity:1;transform:scale(1.05)}}
+/* no motion: the screen appears at once, the logo stays still and the bar is left out. The text still shows. */
+@media (prefers-reduced-motion:reduce){
+  .start-overlay{transition:none}
+  .start-overlay__logo{animation:none}
+  .start-overlay__bar{display:none}
+}

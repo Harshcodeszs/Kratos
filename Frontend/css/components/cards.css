@@ -1,0 +1,3 @@
+.card{background:var(--card);border-radius:var(--radius-card);padding:28px}
+.card--red{background:var(--grad-red)}
+.card--tint{background:var(--red-deep)}

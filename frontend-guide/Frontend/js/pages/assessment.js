@@ -7,7 +7,8 @@ import {USE_MOCK} from '../core/config.js';
 import {mountSidebar} from '../components/sidebar.js';
 import {toast} from '../components/toast.js';
 import {loadDraft, saveDraft, interpretCustomText, createPlan, saveAssessment} from '../services/assessment.service.js';
-import {DAYS, flowFor, frontierIndex, isAnswered, validateStep, validateCustom, pruneAnswers, summarize, isComplete, formatPlan} from '../features/assessment-steps.js';
+import {DAYS, flowFor, frontierIndex, isAnswered, validateStep, validateCustom, pruneAnswers, summarize, isComplete, formatPlan, equipmentBranchReset} from '../features/assessment-steps.js';
+import {confirmedEquipment, confirmationOptions, equipmentOptions} from '../features/equipment.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
 
@@ -94,12 +95,18 @@ function singleControl(s, saved) {
 
 /** Select-all list (03.10A). "None of these" is exclusive: picking it clears the rest, picking anything else clears it. */
 function multiControl(s, saved) {
+  let category = null;
   const group = el('div', {class: 'choice', id: 'choice'},
     el('div', {class: 'opts', role: 'group', 'aria-labelledby': 'q-title', 'aria-describedby': 'answer-error'},
-      s.options.map((o) => el('label', {class: 'opt opt--check'},
+      s.options.flatMap((o) => {
+        const heading = o.category && o.category !== category
+          ? el('p', {class: 'assess__hint', text: o.category}) : null;
+        category = o.category ?? null;
+        return [heading, el('label', {class: 'opt opt--check'},
         el('input', {type: 'checkbox', name: 'answer', value: o.value, checked: (saved ?? []).includes(o.value), 'data-exclusive': o.exclusive}),
         el('span', {class: 'opt__box', 'aria-hidden': 'true'}),
-        el('span', {text: o.label})))),
+        el('span', {text: o.label}))].filter(Boolean);
+      })),
     errorEl('answer-error'));
   group.addEventListener('change', (e) => { // must be registered before attachCustom so the text box sees the final state
     const t = e.target;
@@ -357,7 +364,20 @@ async function loadUnderstanding(s) {
   }
   const box = $('#understood');
   if (current !== s.id || !box) return; // the person already moved on
-  box.replaceChildren(entry.items?.length
+  const items = entry.items ?? [];
+  if (!USE_MOCK && s.kind === 'equipment') {
+    const options = confirmationOptions(items); // also handles drafts cached before deduplication
+    const labels = new Map(equipmentOptions().map(o => [o.value, o.label]));
+    box.replaceChildren(
+      el('p', {text: 'Select only the equipment you have. A suggested spelling needs your confirmation.'}),
+      ...options.map(item => item.code
+        ? el('label', {class: 'opt opt--check'},
+          el('input', {type: 'checkbox', name: 'confirmed-equipment', value: item.code}),
+          el('span', {class: 'opt__box', 'aria-hidden': 'true'}),
+          el('span', {text: `${item.text}: ${labels.get(item.code)}${item.kind === 'suggestion' ? ' (suggested)' : ''}`} ))
+        : el('p', {text: `${item.text}: unsupported; this will not unlock exercises.`})),
+    );
+  } else box.replaceChildren(items.length
     ? el('ul', {class: 'confirm__list'}, entry.items.map((t) => el('li', {text: t})))
     : el('p', {class: 'confirm__loading', text: 'We couldn’t read this automatically, so we’ll use it exactly as you wrote it.'}));
   $('#next').disabled = false;
@@ -461,6 +481,9 @@ async function onSubmit(e) {
     }
     return;
   }
+  if (s.id === 'equipment') res.patch = {
+    ...equipmentBranchReset(answers.equipment, res.patch.equipment), ...res.patch,
+  };
   remember(res.patch);
   $('#next').disabled = true;
   try { await saveDraft({answers}); }
@@ -475,7 +498,12 @@ async function onSubmit(e) {
 
 async function onConfirm(s) {
   $('#next').disabled = true;
-  remember({confirmed: {...answers.confirmed, [s.textKey]: String(answers[s.textKey]).trim()}});
+  const patch = {confirmed: {...answers.confirmed, [s.textKey]: String(answers[s.textKey]).trim()}};
+  if (!USE_MOCK && s.kind === 'equipment') {
+    patch.equipmentMajor = confirmedEquipment(answers, String(answers[s.textKey]),
+      $$('input[name="confirmed-equipment"]:checked').map(input => input.value));
+  }
+  remember(patch);
   await saveDraft({answers});
   go(nextAfter(s.id));
 }

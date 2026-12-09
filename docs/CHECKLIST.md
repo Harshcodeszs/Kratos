@@ -29,7 +29,8 @@
 - [x] Session management
 - [x] Role-based access
 - [x] Profile management
-- [x] Authentication testing
+- [x] Authentication and Google OAuth working for MVP (owner-reported)
+- [ ] Email-change trigger, recovery/expiry edge cases and production redirect/access checks
 
 ## Phase 3 – Fitness Assessment
 - [x] Assessment validation
@@ -57,7 +58,7 @@
 - [x] Structured JSON output
 - [x] AI output and safety validation
 - [x] Workout plan persistence
-- [x] Workout regeneration
+- [ ] Real-mode workout regeneration and undo (deferred; mock flow exists)
 - [x] Frontend integration
 - [x] Workout testing
 
@@ -72,23 +73,39 @@
 - [x] Workout streak calculation
 - [x] Frontend integration
 - [x] Scheduling testing (MVP; deferred Cloud checks and backup restoration remain in the feature tracker)
+- [x] Cloud shortening, restoration and persistence manually verified (owner-reported)
 
 ## Phase 7 – Dashboard and Core MVP
-- [ ] Real nutrition targets
-- [ ] Today's workout
-- [ ] Weekly schedule
-- [ ] Workout streak display
+- [x] Real nutrition targets
+- [x] Today's workout
+- [x] Weekly schedule
+- [x] Workout streak display
+- [x] Real-mode frontend and owner-verified dashboard integration (Completed for MVP)
+- [x] Cloud migrations 012–015 applied (owner-reported)
+- [x] Equipment standardization and 150-exercise catalog implemented
 - [ ] Cross-page data consistency
 - [ ] Populated-table RLS testing
 - [ ] End-to-end testing
-- [ ] Manual testing and approval
+- [x] Dashboard manual testing and MVP approval (owner-reported)
+- [ ] Full Phase 7 manual testing and acceptance
+
+## Phase 7.5 – Personal profile and UI
+- [x] UI refinement implemented (owner-reported)
+- [ ] Final responsive and profile/avatar verification
+- [ ] Two-user Storage policy, signed URL and negative-path checks
+
+## Phase 7.6 – Workout optimization
+- [x] Exercise-specific rest recommendations and improved shortening rules implemented
+- [x] Optimization and shortening manually verified (owner-reported)
+- [x] Groq workout input reduced from 7,237 to 2,877 tokens (~60%; owner-reported)
+- [ ] Broader live workout quality, safety and isolation review; explicit final feature acceptance
 
 ## Phase 8 – Supporting Features (Deferred)
 - [ ] Supplement recommendations
 - [ ] Community feed
 - [ ] Likes and comments
 - [ ] Post reporting
-- [ ] Image storage
+- [ ] Community image storage (personal avatars are integrated; verification remains in Phase 7.5)
 - [ ] Admin management
 - [ ] PDF export
 - [ ] Email reminders
@@ -96,7 +113,7 @@
 
 ## Phase 9 – Deployment
 - [ ] Production environment configuration
-- [ ] Disable mock mode
+- [ ] Confirm the production build stays in real mode (local/frontend real mode is already enabled)
 - [ ] Security review
 - [ ] AI safety review
 - [ ] Frontend deployment (Vercel)

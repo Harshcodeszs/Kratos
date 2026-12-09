@@ -1,0 +1,4 @@
+/* ===== Avatar (js/core/avatar.js) =====
+   `.ava` only adds the picture handling. Size, background and text colour come from the class used next to it (.cm-ava, .pf-ava, ...). */
+.ava{overflow:hidden}
+.ava img{display:block;width:100%;height:100%;object-fit:cover}

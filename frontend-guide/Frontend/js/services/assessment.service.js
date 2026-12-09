@@ -4,6 +4,7 @@ import {MOCK} from '../mock/mock-data.js';
 import {api} from '../core/api.js';
 import {getSession} from '../core/auth.js';
 import {pruneAnswers} from '../features/assessment-steps.js';
+import {recognizeEquipment, confirmationOptions} from '../features/equipment.js';
 
 // Draft = {answers, plan?}. Where a person can resume is worked out from the answers themselves (see features/assessment-steps.js).
 // `plan` is only present once the plan has been created, which is also what unlocks the workspace.
@@ -68,6 +69,7 @@ export async function interpretCustomText({kind, text}) {
       .map((t) => t.charAt(0).toUpperCase() + t.slice(1));
     return {items: [...new Set(items)].slice(0, 8)};
   }
+  if (kind === 'equipment') return {items: confirmationOptions(recognizeEquipment(text))};
   // TODO: backend/AI: POST /assessment/interpret {kind, text} -> {items: string[]}. An LLM should normalise the wording
   // (e.g. "a few bands and a kb" -> ["Resistance bands", "Kettlebell"]) and must not invent equipment the person didn't mention.
   return api('/assessment/interpret', {method: 'POST', body: JSON.stringify({kind, text})});
