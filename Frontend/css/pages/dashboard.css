@@ -1,0 +1,148 @@
+/* ===== Dashboard (0.4) ===== */
+.dash-header{align-items:center;margin-bottom:28px}
+.dash-header h1{font-size:28px;font-weight:700;line-height:1.2}
+.dash-header .muted{margin-top:6px;font-size:14px}
+.avatar{flex:none;width:40px;height:40px;border-radius:50%;background:var(--red);color:#fff;display:grid;place-items:center;font-size:13px;font-weight:600;transition:box-shadow .15s ease}
+/* the badge is a link to Profile settings: a soft crimson ring on hover and keyboard focus, and a bigger invisible tap area (about 48px) for phones */
+.avatar-link{position:relative;flex:none;display:block;border-radius:50%;line-height:0;text-decoration:none}
+.avatar-link::after{content:"";position:absolute;inset:-4px;border-radius:50%}
+.avatar-link:hover .avatar,.avatar-link:focus-visible .avatar{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--coral)}
+.avatar-link:focus-visible{outline:none}
+.avatar-link:active .avatar{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--red)}
+@media (prefers-reduced-motion:reduce){.avatar{transition:none}}
+
+/* grid: hero | this week | streak, then targets (tall) | week at a glance (wide), then habit | shortcuts */
+.dash{display:grid;gap:16px;align-items:stretch;
+  grid-template-columns:minmax(0,1.75fr) minmax(0,1fr) minmax(0,1fr);
+  grid-template-areas:"hero week streak" "targets glance glance" "targets habit shortcuts"}
+#card-hero{grid-area:hero}
+#card-week{grid-area:week}
+#card-streak{grid-area:streak}
+#card-targets{grid-area:targets}
+#card-glance{grid-area:glance}
+#card-habit{grid-area:habit}
+#card-shortcuts{grid-area:shortcuts}
+.dash .card{padding:24px 28px;display:flex;flex-direction:column;min-width:0}
+.card__title{font-size:14px;font-weight:600;color:#fff}
+
+/* ---- hero: up next ---- */
+.hero{padding-bottom:28px}
+.hero__when{margin-top:6px;font-size:11px;letter-spacing:.06em;color:rgba(255,255,255,.8)}
+.hero__title{margin-top:22px;font-size:44px;font-weight:700;line-height:1.1}
+.hero__meta{margin-top:14px;font-size:14px;color:rgba(255,255,255,.92)}
+.hero__note{font-size:14px;color:rgba(255,255,255,.92)}
+.hero__actions{margin-top:auto;padding-top:22px;display:flex;flex-wrap:wrap;gap:12px}
+.hero .btn{display:inline-flex;align-items:center;justify-content:center;height:44px;padding:0 24px;font-size:14px;font-weight:600;transition:background .15s,border-color .15s}
+.btn--white{background:#fff;border-color:#fff;color:#1B1B1C}
+.btn--white:hover{background:#F1E4E4;border-color:#F1E4E4}
+.btn--outline-light{border-color:rgba(255,255,255,.55);color:#fff}
+.btn--outline-light:hover{background:rgba(255,255,255,.12);border-color:#fff}
+
+/* ---- this week: ring ---- */
+.week-card{align-items:center;text-align:center}
+.week-card .card__title{align-self:flex-start}
+.ring{position:relative;width:132px;height:132px;margin:14px auto 10px}
+.ring svg{display:block}
+.ring__arc{fill:none;stroke:#3A3A3D;stroke-width:12;stroke-linecap:round}
+.ring__arc.is-done{stroke:var(--red)}
+.ring__label{position:absolute;inset:0;display:grid;place-content:center;gap:0;line-height:1.1}
+.ring__label strong{font-size:30px;font-weight:700}
+.ring__label span{font-size:11px;color:var(--muted)}
+.week-card__next{margin-top:auto;font-size:12px;color:var(--muted)}
+
+/* ---- training streak ---- */
+.streak-card{background:var(--pink);color:#2A0709}
+.streak-card .card__title{color:#2A0709}
+.streak__count{margin-top:10px;font-size:76px;font-weight:700;line-height:1}
+.streak__unit{margin-top:6px;font-size:14px}
+.streak__best{margin-top:auto;font-size:12px;color:rgba(42,7,9,.75)}
+
+/* ---- daily targets ---- */
+.targets__kcal{margin-top:14px;font-size:52px;font-weight:700;line-height:1.05}
+.targets__goal{margin-top:4px;font-size:13px}
+.macros{margin-top:26px;display:grid;gap:18px}
+.macro__top{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px;font-size:13px}
+.macro__top span:last-child{color:var(--text-soft)}
+.macro .progress{height:8px;background:#3A3A3D}
+.macro--protein .progress__bar{background:var(--coral)}
+.macro--carbs .progress__bar{background:var(--red)}
+.macro--fats .progress__bar{background:var(--pink)}
+.targets__link{margin-top:auto;padding-top:24px;font-size:13px;font-weight:500;color:var(--coral)}
+.targets__link:hover,.habit__footer:hover{color:#EE8087}
+
+/* ---- week at a glance ---- */
+.glance__head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.glance__range{font-size:12px}
+.glance__days{list-style:none;margin:16px 0 0;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.wk-day{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 6px;border-radius:12px;background:var(--input);border:1px solid var(--border);text-align:center}
+.wk-day__name{font-size:12px;font-weight:600}
+.wk-day__type{font-size:11px;color:var(--text-soft)}
+.wk-day__detail{font-size:11px;color:var(--muted)}
+.wk-day--done .wk-day__detail{color:var(--coral)}
+.wk-day--today{background:var(--red-tint);border-color:var(--red)}
+.wk-day--missed{border-color:var(--red)}
+.wk-day--missed .wk-day__detail{color:var(--coral)}
+.wk-day--unscheduled{border-style:dashed}
+.wk-day--unscheduled .wk-day__type{color:var(--muted)}
+
+/* ---- habit + shortcuts ---- */
+.habit__text{margin-top:10px;font-size:13px;line-height:1.55;color:var(--text-soft)}
+.habit__footer{margin-top:auto;padding-top:12px;font-size:13px;color:var(--coral)}
+.shortcuts{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:10px}
+.shortcut{display:flex;width:100%;justify-content:space-between;align-items:center;gap:12px;padding:0;border:0;background:none;font-size:13px;color:var(--text-soft);text-align:left;cursor:pointer}
+.shortcut:hover{color:#fff}
+.shortcut__arrow{color:var(--coral)}
+.shortcut:focus-visible,.targets__link:focus-visible,.hero .btn:focus-visible,.dash-error .btn:focus-visible,.short-options .btn:focus-visible,.modal__actions .btn:focus-visible{outline:2px solid var(--coral);outline-offset:3px;border-radius:6px}
+.hero .btn:focus-visible{outline-color:#fff}
+
+/* ---- error + dialog ---- */
+.dash-error{grid-column:1/-1;gap:12px;align-items:flex-start}
+.dash-error .btn{margin-top:8px}
+.modal__title{font-size:20px;font-weight:700}
+.modal__text{margin-top:8px}
+.short-options{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:22px 0}
+.short-options .btn{height:48px;font-weight:600;color:#fff}
+.short-options .btn:hover:not(:disabled){background:rgba(255,255,255,.06);border-color:#5A5A5D}
+.modal__actions{display:flex;justify-content:flex-end}
+.modal__actions .btn{color:var(--text-soft)}
+.dash-main .btn:disabled,.modal .btn:disabled{opacity:.65;cursor:progress}
+
+/* ---- narrower screens ---- */
+@media (max-width:1180px){
+  .dash{grid-template-columns:repeat(2,minmax(0,1fr));
+    grid-template-areas:"hero hero" "week streak" "targets targets" "glance glance" "habit shortcuts"}
+  .macros{max-width:560px}
+}
+@media (max-width:720px){
+  .dash{grid-template-columns:minmax(0,1fr);grid-template-areas:"hero" "week" "streak" "targets" "glance" "habit" "shortcuts"}
+  .hero__title{font-size:38px}
+  /* the seven days scroll sideways instead of squeezing */
+  .glance__days{grid-template-columns:repeat(7,76px);overflow-x:auto;padding-bottom:6px}
+}
+@media (prefers-reduced-motion:reduce){.hero .btn{transition:none}}
+
+/* ===== Empty state: no plan yet (0.4b) ===== */
+.dash.dash--empty{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-areas:none}
+.dash--empty .empty-hero{grid-column:1/-1;padding:44px 40px;justify-content:center}
+.empty-hero__title{font-size:clamp(30px,4.2vw,44px);font-weight:700;line-height:1.1}
+.empty-hero__text{margin-top:16px;max-width:520px;font-size:16px;line-height:1.55;color:rgba(255,255,255,.92)}
+.empty-hero__actions{margin-top:28px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
+.empty-hero .btn{display:inline-flex;align-items:center;justify-content:center;height:54px;padding:0 34px;font-size:15px;font-weight:600;color:var(--red-deep);transition:background .15s,border-color .15s}
+.empty-hero .btn:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.empty-hero__time{font-size:14px;color:rgba(255,255,255,.9)}
+.empty-card{padding:24px 28px;min-height:190px}
+.empty-card__icon{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--red-tint);color:var(--coral)}
+.empty-card__title{margin-top:auto;padding-top:28px;font-size:16px;font-weight:600}
+.empty-card__text{margin-top:8px;max-width:260px;font-size:14px;line-height:1.55;color:var(--muted)}
+.empty-links{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:8px;font-size:14px}
+.empty-links a{color:var(--coral);font-weight:500}
+.empty-links a:hover{color:#EE8087}
+.empty-links a:focus-visible{outline:2px solid var(--coral);outline-offset:3px;border-radius:4px}
+.empty-note{grid-column:1/-1;font-size:12px;color:var(--muted)}
+@media (max-width:720px){
+  .dash.dash--empty{grid-template-columns:minmax(0,1fr)}
+  .dash--empty .empty-hero{padding:32px 24px}
+  .dash--empty .empty-card{min-height:0}
+  .empty-hero .btn{width:100%}
+}
+@media (prefers-reduced-motion:reduce){.empty-hero .btn{transition:none}}

@@ -7,12 +7,25 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, m
 
 from .profile import current_profile, get_rest
 from .supabase_client import SupabaseREST
-from .workout_generation import LIMITATIONS
+from .workout_generation import EQUIPMENT_CODES, FULL_GYM_BASE, LIMITATIONS
 
 router = APIRouter(prefix="/api")
 Day = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-Major = Literal["dumbbells", "barbell", "bench", "cable", "rack", "pullup", "custom", "none"]
+Major = Literal[
+    "dumbbells", "barbell", "kettlebell", "bench", "rack", "cable",
+    "leg_press", "smith_machine", "pullup", "dip_bars", "mat",
+    "resistance_bands", "stability_ball", "treadmill", "bike",
+    "rowing_machine", "jump_rope", "custom", "none",
+]
 MaxWeight = Literal["kg-10", "kg-20", "kg-30", "kg-30-plus", "adjustable"]
+EQUIPMENT_ALIASES = {
+    "cable machine": "cable", "stationary bike": "bike",
+    "resistance band": "resistance_bands", "resistance bands": "resistance_bands",
+    "rowing machine": "rowing_machine", "rower": "rowing_machine",
+    "squat rack": "rack", "pull-up bar": "pullup", "pull up bar": "pullup",
+    "exercise mat": "mat", "yoga mat": "mat", "dumbbell": "dumbbells",
+    "stationary bicycle": "bike", "exercise bike": "bike",
+}
 
 
 class Answers(BaseModel):
@@ -33,6 +46,14 @@ class Answers(BaseModel):
     equipmentMajorCustom: str | None = None
     dumbbellMax: MaxWeight | None = None
     preferredTime: str
+
+    @field_validator("equipmentMajor", mode="before")
+    @classmethod
+    def normalize_selected_equipment(cls, value):
+        if not isinstance(value, list):
+            return value
+        return [EQUIPMENT_ALIASES.get(item.strip().lower(), item) if isinstance(item, str)
+                else item for item in value]
 
     @field_validator("preferredTime")
     @classmethod
@@ -55,6 +76,11 @@ class Answers(BaseModel):
         if self.equipment in ("limited", "custom"):
             if not major or len(set(major)) != len(major) or ("none" in major and len(major) != 1):
                 raise ValueError("Invalid major equipment")
+        elif self.equipment == "full-gym" and major is not None:
+            if (not major or len(set(major)) != len(major)
+                    or any(item not in (EQUIPMENT_CODES - FULL_GYM_BASE) | {"custom", "none"} for item in major)
+                    or ("none" in major and len(major) != 1)):
+                raise ValueError("Select only additional full-gym equipment")
         elif major is not None:
             raise ValueError("Unexpected major equipment")
         if major and "custom" in major:

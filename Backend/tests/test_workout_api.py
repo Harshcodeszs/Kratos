@@ -333,6 +333,39 @@ def test_limitations_and_beginner_prefilter_both_groq_requests(setup, monkeypatc
     assert state["writes"] == 0
 
 
+@pytest.mark.parametrize(("experience", "expected"), [
+    ("beginner", {EXERCISE}),
+    ("some", {EXERCISE, "some"}),
+    ("experienced", {EXERCISE, "some", "experienced"}),
+])
+def test_experience_prefilter_applies_to_both_groq_requests(
+    setup, monkeypatch, experience, expected,
+):
+    client, state = setup
+    state["assessment"]["experience_level"] = experience
+    state["extra_catalog"] = [
+        {"exercise_id": level, "exercise_name": level, "muscle_groups": ["back"],
+         "required_equipment": [], "movement_flags": [], "difficulty_level": level}
+        for level in ("some", "experienced")
+    ]
+    requests = []
+    def respond(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [
+            {"finish_reason": "stop", "message": {"content": "not-json"}},
+        ]})
+    with httpx.Client(transport=httpx.MockTransport(respond)) as groq:
+        monkeypatch.setattr(workout, "generate", __import__("app.workout_generation", fromlist=["generate"]).generate)
+        app.dependency_overrides[workout.get_workout_groq] = lambda: ("fake", groq)
+        assert client.post("/api/workout-plan", headers=HEADERS).status_code == 422
+    assert len(requests) == 2
+    for request in requests:
+        assert {row["exercise_id"] for row in json.loads(
+            request["messages"][1]["content"]
+        )["catalog"]} == expected
+    assert state["writes"] == 0
+
+
 def test_saved_day_estimate_is_recomputed_for_post_and_get(setup):
     client, state = setup
     post = client.post("/api/workout-plan", headers=HEADERS)

@@ -1,7 +1,9 @@
 from uuid import uuid4
+from io import BytesIO
 
 import httpx
 import pytest
+from PIL import Image
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -61,6 +63,7 @@ def test_me_uses_subject_filter_and_returns_only_server_profile(client):
     }
     assert requests[0].url.params["user_id"] == f"eq.{USER}"
     assert requests[0].headers["authorization"] == "Bearer valid"
+    assert "bio" not in requests[0].url.params["select"]
 
 
 def test_profile_has_one_notification_setting_and_no_fake_plan(client):
@@ -70,6 +73,8 @@ def test_profile_has_one_notification_setting_and_no_fake_plan(client):
     assert result.json() == {
         "name": None, "email": "first@example.test", "timezone": "UTC",
         "notificationsEnabled": True,
+        "details": {"avatar": None, "avatarPath": None, "bio": "", "since": None,
+                    "coverBg": "crimson-glow"},
     }
 
 
@@ -82,8 +87,125 @@ def test_patch_allows_only_own_validated_fields(client):
     assert result.json()["name"] == "Pat Doe"
     assert result.json()["notificationsEnabled"] is False
     assert row["full_name"] == "Pat Doe"
-    assert requests[-1].url.params["user_id"] == f"eq.{USER}"
+    assert next(request for request in requests if request.method == "PATCH").url.params["user_id"] == f"eq.{USER}"
     assert "email" not in row or row["email"] == "first@example.test"
+
+
+def test_profile_update_saves_only_personal_details(client):
+    http, requests, row = client
+    result = http.patch("/api/me/profile", headers={"Authorization": "Bearer valid"}, json={
+        "bio": " Training after work ", "coverBg": "ember", "trainingSince": "2025-04",
+    })
+    assert result.status_code == 200
+    assert row["bio"] == "Training after work"
+    assert row["cover_preset"] == "ember"
+    assert row["training_since"] == "2025-04-01"
+    assert result.json()["details"]["since"] == "2025-04"
+    assert next(request for request in requests if request.method == "PATCH").url.params["user_id"] == f"eq.{USER}"
+
+
+@pytest.mark.parametrize("payload", [
+    {"role": "admin"}, {"name": "Changed"}, {"avatar": "https://attacker.invalid/photo"},
+    {"avatarPath": f"{OTHER}/{uuid4()}.webp"}, {"coverBg": "https://untrusted.test/cover"},
+    {"bio": "x" * 161}, {"trainingSince": "9999-12"}, {"trainingSince": "2025-13"},
+])
+def test_profile_update_rejects_privileged_or_invalid_details(client, payload):
+    http, requests, _ = client
+    result = http.patch("/api/me/profile", headers={"Authorization": "Bearer valid"}, json=payload)
+    assert result.status_code in (403, 422)
+    assert not any(request.method == "PATCH" for request in requests)
+
+
+def test_disabled_account_cannot_update_personal_details(client):
+    http, requests, row = client
+    row["account_status"] = "disabled"
+    result = http.patch("/api/me/profile", headers={"Authorization": "Bearer valid"},
+                        json={"bio": "Private"})
+    assert result.status_code == 403
+    assert not any(request.method == "PATCH" for request in requests)
+
+
+def test_avatar_upload_validates_real_image_and_owner_scope():
+    requests = []
+    row = {"user_id": USER, "full_name": "Pat", "email": "pat@example.test",
+           "role": "user", "account_status": "active", "timezone": "UTC",
+           "notifications_enabled": True, "avatar_path": None, "bio": "",
+           "cover_preset": "crimson-glow", "training_since": None}
+
+    def respond(request):
+        requests.append(request)
+        if request.url.path.endswith("/app_user"):
+            return httpx.Response(200, json=[row])
+        if "/object/sign/" in request.url.path:
+            return httpx.Response(200, json={"signedURL":
+                request.url.path.removeprefix("/storage/v1") + "?token=short"})
+        if "/object/profile-avatars/" in request.url.path:
+            return httpx.Response(200, json={})
+        return httpx.Response(404)
+
+    class Verifier:
+        def verify(self, token):
+            return USER
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as upstream:
+        app.dependency_overrides[profile.get_verifier] = lambda: Verifier()
+        app.dependency_overrides[profile.get_rest] = lambda: SupabaseREST(
+            "https://demo.supabase.co", "publishable", upstream)
+        try:
+            http = TestClient(app)
+            out = BytesIO()
+            Image.new("RGB", (400, 400)).save(out, "PNG")
+            headers = {"Authorization": "Bearer valid", "Content-Type": "image/png"}
+            assert http.post("/api/me/avatar", headers=headers, content=b"not an image").status_code == 422
+            assert http.post("/api/me/avatar", headers=headers, content=b"x" * (5 * 1024 * 1024 + 1)).status_code == 413
+            response = http.post("/api/me/avatar", headers=headers, content=out.getvalue())
+            assert response.status_code == 200
+            assert response.json()["path"].startswith(f"{USER}/")
+            assert response.json()["url"].startswith("https://demo.supabase.co/storage/v1/object/sign/")
+            storage_upload = next(request for request in requests
+                                  if "/object/profile-avatars/" in request.url.path)
+            assert storage_upload.headers["authorization"] == "Bearer valid"
+            with Image.open(BytesIO(storage_upload.content)) as converted:
+                assert converted.format == "WEBP"
+                assert converted.size == (256, 256)
+        finally:
+            app.dependency_overrides.clear()
+
+
+def test_profile_read_refreshes_private_avatar_url_without_storing_signed_token():
+    photo = f"{USER}/{uuid4()}.webp"
+    tokens = iter(["first", "second"])
+    row = {"user_id": USER, "full_name": "Pat", "email": "pat@example.test",
+           "role": "user", "account_status": "active", "timezone": "UTC",
+           "notifications_enabled": True, "avatar_path": photo, "bio": "",
+           "cover_preset": "night", "training_since": None}
+
+    def respond(request):
+        if request.url.path.endswith("/app_user"):
+            return httpx.Response(200, json=[row])
+        if "/object/sign/" in request.url.path:
+            return httpx.Response(200, json={"signedURL":
+                f"/object/sign/profile-avatars/{photo}?token={next(tokens)}"})
+        return httpx.Response(404)
+
+    class Verifier:
+        def verify(self, token):
+            return USER
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as upstream:
+        app.dependency_overrides[profile.get_verifier] = lambda: Verifier()
+        app.dependency_overrides[profile.get_rest] = lambda: SupabaseREST(
+            "https://demo.supabase.co", "publishable", upstream)
+        try:
+            http = TestClient(app)
+            first = http.get("/api/me/profile", headers={"Authorization": "Bearer valid"}).json()
+            second = http.get("/api/me/profile", headers={"Authorization": "Bearer valid"}).json()
+            assert first["details"]["avatar"].endswith("token=first")
+            assert second["details"]["avatar"].endswith("token=second")
+            assert first["details"]["avatarPath"] == photo
+            assert row["avatar_path"] == photo
+        finally:
+            app.dependency_overrides.clear()
 
 
 def test_database_supported_iana_names_are_not_blocked_by_a_partial_regex(client):

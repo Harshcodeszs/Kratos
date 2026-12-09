@@ -68,6 +68,96 @@ def test_profile_timezone_and_equipment_are_checked_at_write_boundary():
     assert "'dumbbells', 'barbell', 'bench', 'cable', 'rack', 'pullup', 'custom', 'none'" in sql
 
 
+def test_new_equipment_migration_matches_python_and_preserves_scheduled_history():
+    from app.workout_generation import EQUIPMENT_CODES, FULL_GYM_BASE
+    sql = (MIGRATIONS / "012_equipment_standardization.sql").read_text().lower()
+    assert sql.count("\nbegin;") == sql.count("\ncommit;") == 1
+    assert "create or replace function public.valid_equipment" in sql
+    assert "create or replace function public.save_workout_routine" in sql
+    assert "auth.role()" in sql and "service_role" in sql
+    assert "for update of a" in sql and "for share" in sql
+    assert "v_assessment.updated_at" in sql
+    assert "routine_day (workout_plan_id, day_order, title, target_muscle_groups, target_minutes)" in sql
+    assert "revoke all on function public.save_workout_routine" in sql
+    assert "grant execute on function public.save_workout_routine" in sql
+    for code in EQUIPMENT_CODES:
+        assert f"'{code}'" in sql
+    for code in FULL_GYM_BASE:
+        assert f"'{code}'" in sql
+    allowed = re.search(r"required_equipment <@ array\[(.*?)\]::text\[\]", sql, re.S)
+    assert allowed is not None
+    assert set(re.findall(r"'([a-z_]+)'", allowed[1])) == EQUIPMENT_CODES
+    default = re.search(r"v_equipment := array\[(.*?)\]\s*\|\|", sql, re.S)
+    assert default is not None
+    assert set(re.findall(r"'([a-z_]+)'", default[1])) == FULL_GYM_BASE
+    assert "delete from public." not in sql
+    assert "update public.workout_schedule" not in sql
+    assert "update public.workout_plan" not in sql
+    assert "update public.fitness_assessment" not in sql
+
+
+def test_catalog_013_contains_reviewed_metadata_and_experience_guard():
+    from app.workout_generation import EQUIPMENT_CODES
+    sql = (MIGRATIONS / "013_exercise_catalog.sql").read_text()
+    catalog = Path(__file__).parents[2] / "docs" / "EXERCISE_CATALOG.md"
+    approved = catalog.read_text(encoding="utf-8")
+    assert sql.count("\nbegin;") == sql.count("\ncommit;") == 1
+    assert sql.count("\n") > 150
+    assert "Kettlebell sumo deadlift" in sql
+    assert "Cable glute kickback" not in sql
+    assert "revoke all on function public.save_workout_routine" in sql
+    assert "grant execute on function public.save_workout_routine" in sql
+    assert "v_assessment.experience_level = 'some'" in sql
+    assert "v_exercise.difficulty_level = 'experienced'" in sql
+    assert "delete from public." not in sql.lower()
+    for code in EQUIPMENT_CODES:
+        assert f"'{code}'" in sql
+    for old, replacement in (
+        ("Chair squat", "Bench sit-to-stand"),
+        ("Low bench step-up", "Shallow isometric squat hold"),
+        ("Dumbbell step-up", "Dumbbell split squat"),
+        ("Band pulldown", "Foot-anchored band bent-over row"),
+        ("Chest-supported dumbbell row", "Seated dumbbell wide-elbow row"),
+        ("Incline dumbbell press", "Single-arm dumbbell bench press"),
+        ("Incline dumbbell curl", "Dumbbell Zottman curl"),
+        ("Inverted row", "Single-arm standing cable row"),
+        ("Cable glute kickback", "Kettlebell sumo deadlift"),
+    ):
+        assert f"{old} → {replacement}" in approved
+
+
+def test_catalog_013_names_groups_and_levels_match_approved_document():
+    sql = (MIGRATIONS / "013_exercise_catalog.sql").read_text(encoding="utf-8")
+    document = (Path(__file__).parents[2] / "docs" / "EXERCISE_CATALOG.md").read_text(
+        encoding="utf-8"
+    )
+    groups = {"chest", "back", "shoulders", "arms", "legs", "glutes",
+              "calves", "core", "cardio"}
+    expected, section = set(), None
+    for line in document.splitlines():
+        if line.startswith("## "):
+            section = line[3:].lower()
+        elif section in groups and line.startswith("- "):
+            level, names = line[2:].split(": ", 1)
+            expected.update((name.strip(), section, level) for name in names.split(";"))
+    new = set()
+    for group, level, body in re.findall(
+        r"\('([a-z]+)','([BSE])',\$[a-z_]+\$(.*?)\$[a-z_]+\$\)", sql, re.S
+    ):
+        for line in body.splitlines():
+            if line.strip():
+                assert len(line.split(" | ")) == 5
+                new.add((line.split(" | ")[0], group, level))
+    old = {(name, group, {"beginner": "B", "some": "S", "experienced": "E"}[level])
+           for name, group, level in re.findall(
+               r"^\('([^']+)','([a-z]+)','(beginner|some|experienced)'\)[,;]?$",
+               sql, re.M,
+           )}
+    assert len(new) == 119 and len(old) == 31
+    assert new.isdisjoint(old)
+    assert new | old == expected
+
+
 def test_phase_6_follows_phase_5_undated_routine_schema_without_mutating_it():
     phase5 = (MIGRATIONS / "006_workout_routines.sql").read_text().lower()
     assert "create table public.routine_day" in phase5

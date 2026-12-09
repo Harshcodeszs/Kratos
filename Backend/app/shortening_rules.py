@@ -23,6 +23,11 @@ def preview_shortening(entries: list[dict], targets: list[str],
     if len({row["exercise_order"] for row in ordered}) != len(ordered) \
             or len({row["exercise_id"] for row in ordered}) != len(ordered) \
             or any(not row.get("muscle_groups") or
+             row.get("exercise_type") not in {
+             "compound", "isolation", "cardio", "stability", "mobility"
+                   } or
+                   type(row.get("recommended_rest_seconds")) is not int or
+                   not 30 <= row["recommended_rest_seconds"] <= 120 or
                    type(row["sets"]) is not int or not 1 <= row["sets"] <= 4 or
                    type(row["rest_seconds"]) is not int or
                    not 30 <= row["rest_seconds"] <= 120 for row in ordered):
@@ -48,9 +53,17 @@ def preview_shortening(entries: list[dict], targets: list[str],
             source = [ordered[index] for index in indices]
             if not groups <= set().union(*(set(row["muscle_groups"]) for row in source)):
                 continue
-            floor = [{**row, "sets": min(row["sets"], 2),
-                      "rest_seconds": 30 if row["sets"] > 1 else row["rest_seconds"]}
-                     for row in source]
+            floor = [
+                {
+                    **row,
+                    "sets": min(row["sets"], 2),
+                    "rest_seconds": min(
+                        row["rest_seconds"],
+                        row["recommended_rest_seconds"],
+                    ),
+                }
+                for row in source
+            ]
             if _seconds(floor) <= minutes * 60:
                 selected = (source, floor)
                 break
@@ -58,13 +71,9 @@ def preview_shortening(entries: list[dict], targets: list[str],
             break
     if not selected:
         raise CannotShorten("Target muscles cannot be covered within this budget")
+
     source, proposal = selected
-    for current, original_row in zip(proposal, source):
-        while current["sets"] < original_row["sets"]:
-            candidate = {**current, "sets": current["sets"] + 1}
-            if _seconds([candidate if row is current else row for row in proposal]) > minutes * 60:
-                break
-            current["sets"] += 1
+
     for current, original_row in zip(proposal, source):
         while current["sets"] > 1 and current["rest_seconds"] < original_row["rest_seconds"]:
             candidate = {**current, "rest_seconds": min(
@@ -72,6 +81,14 @@ def preview_shortening(entries: list[dict], targets: list[str],
             if _seconds([candidate if row is current else row for row in proposal]) > minutes * 60:
                 break
             current["rest_seconds"] = candidate["rest_seconds"]
+
+    for current, original_row in zip(proposal, source):
+        while current["sets"] < original_row["sets"]:
+            candidate = {**current, "sets": current["sets"] + 1}
+            if _seconds([candidate if row is current else row for row in proposal]) > minutes * 60:
+                break
+            current["sets"] += 1
+
     retained = {row["exercise_id"] for row in proposal}
     return {**result, "outcome": "ready", "proposed": proposal,
             "estimatedMinutes": estimated_minutes(proposal),

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Profile · Kratos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../css/main.css">
+  <link rel="stylesheet" href="../../css/pages/community.css"><!-- post cards and comments are the same ones the Community feed uses -->
+  <link rel="stylesheet" href="../../css/pages/profile.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside id="sidebar" class="sidebar" aria-label="Workspace"></aside>
+  <main class="main">
+    <!-- Own profile: profile.html (or ?id=<your id>). Another member: profile.html?id=u2. Drawn by js/pages/profile.js from the community and profile services (mock data for now). -->
+    <div class="ap" id="ap" aria-busy="true"></div>
+  </main>
+</div>
+  <div id="modal-root"></div>
+  <div id="toast-root"></div>
+  <script type="module" src="../../js/pages/profile.js"></script>
+</body>
+</html>

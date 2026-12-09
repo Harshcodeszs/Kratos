@@ -129,6 +129,21 @@ def test_conditioning_does_not_gain_strength_sets(experience):
     assert generation.optimize_duration(original, assessment, catalog) == original
 
 
+@pytest.mark.parametrize(("saved", "expected"), [
+    ({"equipment": "full-gym"}, {"mat", "dumbbells", "bench", "barbell", "cable", "rack", "pullup", "bike", "treadmill"}),
+    ({"equipment": "full-gym", "equipmentMajor": ["kettlebell", "rowing_machine"]},
+     {"mat", "dumbbells", "bench", "barbell", "cable", "rack", "pullup", "bike", "treadmill", "kettlebell", "rowing_machine"}),
+    ({"equipment": "limited", "equipmentMajor": ["dumbbells", "resistance_bands"], "equipmentMajorCustom": "kettlebell"},
+     {"dumbbells", "resistance_bands"}),
+    ({"equipment": "custom", "equipmentCustom": "rowing machine", "equipmentMajor": ["none"]}, set()),
+    ({"equipment": "dumbbells-mat"}, {"mat", "dumbbells"}),
+    ({"equipment": "bodyweight"}, set()),
+    ({"equipment": "bodyweight", "equipmentMajor": ["kettlebell"]}, set()),
+])
+def test_equipment_projection_preserves_legacy_and_requires_explicit_new_items(saved, expected):
+    assert available_equipment(saved) == expected
+
+
 def test_beginner_daily_cap_rejects_a_two_set_path_to_the_range():
     raw, catalog = sample_routine(6, 2, "20 / side", 120)
     raw["days"][0]["exercises"][0]["sets"] = 3  # 13 total; only one more is allowed.
@@ -263,6 +278,25 @@ def test_validates_undated_routine_and_estimates_time():
     result = validate_routine(ROUTINE, ASSESSMENT, CATALOG)
     assert result["days"][0]["target_minutes"] == 30
     assert result["days"][0]["exercises"][0]["exercise_id"] == "push"
+
+
+@pytest.mark.parametrize(("experience", "level", "allowed"), [
+    ("beginner", "beginner", True),
+    ("beginner", "some", False),
+    ("some", "beginner", True),
+    ("some", "some", True),
+    ("some", "experienced", False),
+    ("experienced", "experienced", True),
+])
+def test_final_validator_rejects_levels_above_saved_experience(experience, level, allowed):
+    catalog = [{**row, "difficulty_level": level} if row["exercise_id"] == "push" else row
+               for row in CATALOG]
+    assessment = {**ASSESSMENT, "experience_level": experience}
+    if allowed:
+        assert validate_routine(ROUTINE, assessment, catalog)["days"][0]["exercises"][0]["exercise_id"] == "push"
+    else:
+        with pytest.raises(UnsafeWorkout, match="exceeds"):
+            validate_routine(ROUTINE, assessment, catalog)
 
 
 @pytest.mark.parametrize("change", [

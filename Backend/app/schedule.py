@@ -314,7 +314,7 @@ def shortening_context(schedule_id: UUID, account, rest, trusted, *, allow_compl
     if not snapshots or any(item["schedule_id"] != str(schedule_id) for item in snapshots):
         raise HTTPException(409, detail="Exercise snapshot unavailable")
     catalog = rest.get("exercise", token, {
-        "select": "exercise_id,exercise_name,muscle_groups,instructions,equipment,safety_tips",
+       "select": "exercise_id,exercise_name,muscle_groups,instructions,equipment,safety_tips,exercise_type,recommended_rest_seconds",
         "exercise_id": f"in.({','.join(item['exercise_id'] for item in snapshots)})",
     })
     lookup = {item["exercise_id"]: item for item in catalog}
@@ -322,6 +322,8 @@ def shortening_context(schedule_id: UUID, account, rest, trusted, *, allow_compl
         raise HTTPException(409, detail="Exercise catalog unavailable")
     entries = [{**item, "muscle_groups": lookup[item["exercise_id"]]["muscle_groups"],
                 "name": lookup[item["exercise_id"]]["exercise_name"],
+                 "exercise_type": lookup[item["exercise_id"]]["exercise_type"],
+                "recommended_rest_seconds": lookup[item["exercise_id"]]["recommended_rest_seconds"],
                 "cue": lookup[item["exercise_id"]].get("instructions") or "",
                 "equipment": lookup[item["exercise_id"]].get("equipment") or "Bodyweight",
                 "safetyTips": lookup[item["exercise_id"]].get("safety_tips") or ""}

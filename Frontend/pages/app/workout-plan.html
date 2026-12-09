@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workout plan · Kratos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../css/main.css">
+  <link rel="stylesheet" href="../../css/pages/workout-plan.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside id="sidebar" class="sidebar" aria-label="Workspace"></aside>
+
+  <main class="main wp-main">
+    <header class="page-header wp-header">
+      <div>
+        <h1>Workout plan</h1>
+        <p class="muted">Built for you from your assessment.</p>
+      </div>
+      <div class="wp-actions">
+        <button class="btn wp-btn" type="button" id="regen-btn">Regenerate</button>
+        <button class="btn wp-btn" type="button" id="pdf-btn">Download PDF</button>
+      </div>
+    </header>
+
+    <!-- Filled in by js/pages/workout-plan.js from services/workout.service.js (mock data for now) -->
+    <div class="wp" id="wp" aria-busy="true">
+      <div class="wp-bar">
+        <div class="wp-tabs" id="wp-tabs"></div>
+        <p class="wp-sync" id="wp-sync"></p>
+      </div>
+      <div id="wp-panel" role="tabpanel" aria-live="polite">
+        <div id="wp-variant-controls"></div>
+        <div id="wp-variant-panel">
+          <section class="card card--red wp-banner" id="wp-banner"></section>
+          <section class="card wp-list" id="wp-list"></section>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+  <div id="modal-root"></div>
+  <div id="toast-root"></div>
+  <script type="module" src="../../js/pages/workout-plan.js"></script>
+</body>
+</html>

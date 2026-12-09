@@ -10,7 +10,10 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from .assessment import owned_rows, upstream_error
 from .profile import current_profile, get_rest, get_settings
 from .supabase_client import SupabaseREST, TrustedWorkout
-from .workout_generation import UnsafeWorkout, WorkoutUnavailable, available_equipment, estimated_minutes, generate
+from .workout_generation import (
+    UnsafeWorkout, WorkoutUnavailable, available_equipment, eligible_difficulty,
+    estimated_minutes, generate,
+)
 
 router = APIRouter(prefix="/api")
 logger = logging.getLogger(__name__)
@@ -131,6 +134,11 @@ def generate_workout(
             if row.get("muscle_groups") and row.get("difficulty_level")
             and isinstance(row.get("required_equipment"), list)
             and isinstance(row.get("movement_flags"), list)
+                        and row.get("exercise_type") in {
+                "compound", "isolation", "cardio", "stability", "mobility"
+            }
+            and type(row.get("recommended_rest_seconds")) is int
+            and 30 <= row["recommended_rest_seconds"] <= 120
         ]
         equipment = available_equipment(assessment["available_equipment"])
         equipment_catalog = [
@@ -140,8 +148,9 @@ def generate_workout(
         limitations = set(assessment["physical_limitations"])
         compatible = [row for row in equipment_catalog if not set(row["movement_flags"]) & limitations]
         limitation_excluded = len(equipment_catalog) - len(compatible)
-        catalog = [row for row in compatible if assessment["experience_level"] != "beginner"
-                   or row["difficulty_level"] == "beginner"]
+        catalog = [row for row in compatible if eligible_difficulty(
+            assessment["experience_level"], row["difficulty_level"]
+        )]
         experience_excluded = len(compatible) - len(catalog)
         metadata_excluded = len(all_catalog) - len(reviewed_catalog)
         equipment_excluded = len(reviewed_catalog) - len(equipment_catalog)

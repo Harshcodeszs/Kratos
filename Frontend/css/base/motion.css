@@ -1,0 +1,41 @@
+/* ===== Page transitions: CSS only, no JavaScript, no delay =====
+   Links stay normal links. The browser keeps the old page on screen until the new one has drawn its first frame, then cross-fades them
+   on the GPU (cross-document view transitions: Chrome, Edge, Safari 18.2+; other browsers just switch pages as before).
+   Needs the SAME rule in both the page you leave and the page you open, which is why it lives in the shared stylesheet. */
+
+/* the canvas behind every page is the dark theme colour, so nothing can flash white between two pages */
+html{background:var(--bg)}
+
+@media (prefers-reduced-motion:no-preference){
+  @view-transition{navigation:auto}
+
+  /* the page fades out and the next one fades in, together, in 160 ms */
+  ::view-transition-old(root),::view-transition-new(root){animation-duration:160ms;animation-timing-function:ease-out}
+  ::view-transition-group(root){animation-duration:160ms} /* the browser's default is 250 ms: without this the transition layers would stay on screen 90 ms after the fade is done */
+  ::view-transition{background:var(--bg)}
+
+  /* Keep the sidebar anchored. A page builds its sidebar a few milliseconds after its first frame, so a plain cross-fade would make the icons blink.
+     The sidebar is its own layer: the OLD sidebar stays still and fully visible for the whole fade, the NEW one is hidden, and the live sidebar takes over
+     when the fade ends. (Both pages have the same sidebar, so nothing visibly changes except the highlighted item, which switches at the end.) */
+  #sidebar{view-transition-name:ka-sidebar}
+  ::view-transition-group(ka-sidebar),::view-transition-old(ka-sidebar){animation:none}
+  ::view-transition-new(ka-sidebar){animation:none;opacity:0}
+  /* A page with a sidebar on only one side (log out, log in): that sidebar just fades out or in with the page */
+  ::view-transition-old(ka-sidebar):only-child{animation:kaFadeOut 160ms ease-out both}
+  ::view-transition-new(ka-sidebar):only-child{animation:kaFadeIn 160ms ease-out both;opacity:1}
+}
+@keyframes kaFadeIn{from{opacity:0}to{opacity:1}}
+@keyframes kaFadeOut{from{opacity:1}to{opacity:0}}
+
+/* The new page's <main> glides up 6 px while it fades in. Only opacity and transform change, so it runs on the GPU and never causes a re-layout.
+   Sidebars (<aside>) are not <main>, so they stay exactly where they are. `backwards` = no styles are kept after the animation ends
+   (no leftover transform that could affect fixed-position children). */
+@keyframes kaPageEnter{
+  from{opacity:0;transform:translate3d(0,6px,0)}
+  to{opacity:1;transform:translate3d(0,0,0)}
+}
+main{animation:kaPageEnter 180ms cubic-bezier(.22,1,.36,1) backwards}
+
+@media (prefers-reduced-motion:reduce){
+  main{animation:none}
+}

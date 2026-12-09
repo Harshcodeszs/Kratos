@@ -125,6 +125,40 @@ def test_put_updates_existing_assessment_without_changing_identity(client):
     assert "user_id" not in __import__("json").loads(writes[0].content)
 
 
+def test_categorized_equipment_is_saved_without_rewriting_legacy_answers(client):
+    http, seen, database = client
+    assert http.put("/api/assessment", json={"answers": ANSWERS}, headers=auth()).status_code == 200
+    saved = database["assessment"]["available_equipment"].copy()
+    assert saved == {"equipment": "limited", "equipmentMajor": ["dumbbells", "bench"],
+                     "dumbbellMax": "kg-20"}
+    result = http.put("/api/assessment", json={"answers": {
+        **ANSWERS, "equipment": "full-gym", "equipmentMajor": ["kettlebell", "rowing_machine"],
+        "dumbbellMax": None,
+    }}, headers=auth())
+    assert result.status_code == 200
+    assert result.json()["answers"]["equipmentMajor"] == ["kettlebell", "rowing_machine"]
+    assert database["assessment"]["available_equipment"] == {
+        "equipment": "full-gym", "equipmentMajor": ["kettlebell", "rowing_machine"],
+    }
+
+
+def test_explicit_equipment_aliases_normalize_but_typos_and_free_text_never_grant_access(client):
+    http, _, database = client
+    answer = {**ANSWERS, "equipmentMajor": ["dumbbells", "resistance band", "rower"],
+              "equipmentMajorCustom": None}
+    result = http.put("/api/assessment", json={"answers": answer}, headers=auth())
+    assert result.status_code == 200
+    assert database["assessment"]["available_equipment"]["equipmentMajor"] == [
+        "dumbbells", "resistance_bands", "rowing_machine"]
+    for attempted in (["squat rak"], ["magic machine"]):
+        result = http.put("/api/assessment", json={"answers": {
+            **ANSWERS, "equipmentMajor": attempted, "dumbbellMax": None,
+        }}, headers=auth())
+        assert result.status_code == 422
+    assert database["assessment"]["available_equipment"]["equipmentMajor"] == [
+        "dumbbells", "resistance_bands", "rowing_machine"]
+
+
 def test_updates_wait_for_later_regeneration_when_dependent_plans_exist(client):
     http, seen, database = client
     assert http.put("/api/assessment", json={"answers": ANSWERS}, headers=auth()).status_code == 200
@@ -143,6 +177,8 @@ def test_updates_wait_for_later_regeneration_when_dependent_plans_exist(client):
     {"equipment": "dumbbells-mat", "equipmentMajor": ["bench"]},
     {"equipment": "custom", "equipmentCustom": "x", "equipmentMajor": ["none"]},
     {"equipment": "limited", "equipmentMajor": ["dumbbells"], "dumbbellMax": None},
+    {"equipment": "limited", "equipmentMajor": ["unreviewed"]},
+    {"equipment": "full-gym", "equipmentMajor": ["dumbbells"], "dumbbellMax": None},
     {"hybridSplit": "balanced"}, {"cardioLocation": ["outdoor"]},
     {"user_id": OTHER},
 ])

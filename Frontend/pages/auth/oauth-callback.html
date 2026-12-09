@@ -1,0 +1,27 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Google Authentication · Kratos</title>
+  <link rel="stylesheet" href="../../css/main.css">
+  <link rel="stylesheet" href="../../css/pages/auth.css">
+</head>
+<body>
+  <main style="min-height:100vh; display:grid; place-items:center;">
+    <div style="text-align:center; padding:24px;">
+      <h1>Signing you in...</h1>
+      <p id="oauth-status" role="status">
+        Please wait while we verify your Google account.
+      </p>
+      <a id="oauth-retry" href="login.html" hidden>
+        Return to login
+      </a>
+    </div>
+  </main>
+
+  <script type="module" src="../../js/pages/oauth-callback.js"></script>
+</body>
+</html>

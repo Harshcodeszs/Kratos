@@ -38,6 +38,16 @@ import sys
 from urllib.parse import urlsplit
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+    def send_head(self):
+        # A previously cached assessment module must not receive a 304.
+        if "If-Modified-Since" in self.headers:
+            del self.headers["If-Modified-Since"]
+        return super().send_head()
+
     def do_GET(self):
         if urlsplit(self.path).path == "/js/core/config.js":
             source = "\n".join([
@@ -49,7 +59,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             ]).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/javascript; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(source)))
             self.end_headers()
             self.wfile.write(source)
@@ -57,8 +66,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             super().do_GET()
 
 os.chdir(sys.argv[1])
-with http.server.ThreadingHTTPServer(("127.0.0.1", 5500), Handler) as server:
-    print("Serving local frontend at http://127.0.0.1:5500/ (Ctrl+C to stop)", flush=True)
+port = int(os.environ.get("KRATOS_LOCAL_FRONTEND_PORT", "5500"))
+with http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
+    print(f"Serving local frontend at http://127.0.0.1:{port}/ (Ctrl+C to stop)", flush=True)
     server.serve_forever()
 '@
     # Windows PowerShell 5.1 strips quotes inside native -c arguments.

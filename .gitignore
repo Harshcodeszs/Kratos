@@ -19,6 +19,15 @@ __pycache__/
 .coverage.*
 htmlcov/
 
+# Supabase local CLI metadata
+/supabase/.branches/
+/supabase/.temp/
+
+
+# Unused original login video
+/Frontend/assets/videos/loginBG.mov
+
+
 # Local editor and operating-system files.
 .vscode/
 .idea/

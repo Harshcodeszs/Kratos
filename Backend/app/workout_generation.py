@@ -1,4 +1,4 @@
-"""Untrusted AI routine validation; no scheduling or exercise invention."""
+﻿"""Untrusted AI routine validation; no scheduling or exercise invention."""
 
 import json
 import logging
@@ -13,10 +13,27 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 MUSCLES = {"chest", "back", "shoulders", "arms", "legs", "glutes", "calves", "core", "cardio"}
 LIMITATIONS = {"avoid_impact", "avoid_overhead", "avoid_deep_knee_bend", "avoid_floor"}
+
+EXPERIENCE_LEVELS = {
+    "beginner": {"beginner"},
+    "some": {"beginner", "some"},
+    "experienced": {"beginner", "some", "experienced"},
+}
+
+
+def eligible_difficulty(experience: str, difficulty: str) -> bool:
+    return difficulty in EXPERIENCE_LEVELS.get(experience, set())
+FULL_GYM_BASE = {"mat", "dumbbells", "bench", "barbell", "cable", "rack", "pullup", "bike", "treadmill"}
+EQUIPMENT_CODES = FULL_GYM_BASE | {
+    "kettlebell", "leg_press", "smith_machine", "dip_bars",
+    "resistance_bands", "stability_ball", "rowing_machine", "jump_rope",
+}
 logger = logging.getLogger(__name__)
 
 # Only fixed, reviewed labels may reach logs. Never log untrusted values or exceptions.
 REJECTION_CODES = {
+    "Routine exceeds daily set limit": "volume_exceeded",
+    "Exercise exceeds set limit": "volume_exceeded",
     "Confirm physical limitations before generating a workout": "limitations_unconfirmed",
     "Routine exceeds available days": "availability",
     "Unsupported saved equipment": "equipment_unsupported",
@@ -54,6 +71,13 @@ CORRECTION_FEEDBACK = {
     "focus_coverage": "Every target muscle group must be covered by an exercise on that day.",
     "duration_max": "Reduce volume so each day's estimated time stays within the maximum time budget.",
     "goal_coverage": "Cover cardio for conditioning; otherwise cover chest, back and legs across the routine.",
+    "volume_exceeded": (
+    "Reduce training volume to match experience. "
+    "Beginner: max 3 sets per exercise and 14 per session. "
+    "Some experience: max 3 sets per exercise and 18 per session. "
+    "Experienced: max 4 sets per exercise and 22 per session. "
+    "Preserve balanced muscle coverage."
+    ),
 }
 SCHEMA_FEEDBACK = {
     "plan_name": "plan_name must be a string between 3 and 100 characters.",
@@ -165,13 +189,15 @@ class Routine(BaseModel):
 def available_equipment(saved: dict) -> set[str]:
     mode = saved.get("equipment")
     if mode == "full-gym":
-        return {"mat", "dumbbells", "bench", "barbell", "cable", "rack", "pullup", "bike", "treadmill"}
+        return FULL_GYM_BASE | (set(saved.get("equipmentMajor") or []) & (EQUIPMENT_CODES - FULL_GYM_BASE))
     if mode == "dumbbells-mat":
         return {"mat", "dumbbells"}
-    if mode in ("bodyweight", "limited", "custom"):
+    if mode == "bodyweight":
+        return set()
+    if mode in ("limited", "custom"):
         # Never infer arbitrary equipment from a free-text description.
         items = set()
-        items.update(set(saved.get("equipmentMajor") or []) & {"dumbbells", "barbell", "bench", "cable", "rack", "pullup"})
+        items.update(set(saved.get("equipmentMajor") or []) & EQUIPMENT_CODES)
         return items
     raise UnsafeWorkout("Unsupported saved equipment")
 
@@ -212,7 +238,23 @@ def optimize_duration(routine: dict, assessment: dict, catalog: list[dict]) -> d
     by_id = {row["exercise_id"]: row for row in catalog}
     changed = []
     for day in routine["days"]:
-        entries = day["exercises"]
+        entries = [entry.copy() for entry in day["exercises"]]
+
+        for entry in entries:
+            recommended = by_id[entry["exercise_id"]]["recommended_rest_seconds"]
+
+            if entry["rest_seconds"] < recommended:
+                candidate = {**entry, "rest_seconds": recommended}
+                seconds = (
+                    480 + sum(exercise_seconds(e) for e in entries)
+                    - exercise_seconds(entry)
+                    + exercise_seconds(candidate)
+                )
+
+                if seconds <= limit * 60:
+                    entry["rest_seconds"] = recommended
+
+        day = {**day, "exercises": entries}
         total_sets = sum(entry["sets"] for entry in entries)
         available = min(additions, daily_limit - total_sets)
         if (available <= 0 or estimated_minutes(entries) >= lower
@@ -275,6 +317,13 @@ def validate_routine(
 ) -> dict:
     try:
         routine = Routine.model_validate(raw)
+
+        per_exercise, daily_limit = {
+            "beginner": (3, 14),
+            "some": (3, 18),
+            "experienced": (4, 22),
+        }[assessment["experience_level"]]
+
         limitations = assessment["physical_limitations"]
         if limitations is None or not isinstance(limitations, list) or set(limitations) - LIMITATIONS:
             raise UnsafeWorkout("Confirm physical limitations before generating a workout")
@@ -287,6 +336,9 @@ def validate_routine(
         output = {"plan_name": routine.plan_name.strip(), "days": []}
         routine_coverage = set()
         for index, day in enumerate(routine.days, 1):
+            if sum(entry.sets for entry in day.exercises) > daily_limit:
+                raise UnsafeWorkout("Routine exceeds daily set limit")
+
             targets = set(day.target_muscle_groups)
             if len(targets) != len(day.target_muscle_groups) or not targets <= MUSCLES:
                 raise UnsafeWorkout("Invalid muscle-group focus")
@@ -294,6 +346,8 @@ def validate_routine(
             seconds = 8 * 60  # Warm-up and cool-down; never silently omit them.
             exercises = []
             for position, entry in enumerate(day.exercises, 1):
+                if entry.sets > per_exercise:
+                    raise UnsafeWorkout("Exercise exceeds set limit")
                 if entry.exercise_id in seen or entry.exercise_id not in by_id:
                     raise UnsafeWorkout("Unknown or repeated exercise")
                 seen.add(entry.exercise_id)
@@ -305,8 +359,8 @@ def validate_routine(
                     raise UnsafeWorkout("Exercise needs unavailable equipment")
                 if set(exercise["movement_flags"]) & set(limitations):
                     raise UnsafeWorkout("Exercise conflicts with reported limitations")
-                if assessment["experience_level"] == "beginner" and exercise["difficulty_level"] != "beginner":
-                    raise UnsafeWorkout("Exercise exceeds beginner experience")
+                if not eligible_difficulty(assessment["experience_level"], exercise["difficulty_level"]):
+                    raise UnsafeWorkout("Exercise exceeds saved experience")
                 reps = entry.repetitions.strip()
                 seconds += exercise_seconds({
                     "repetitions": reps, "sets": entry.sets, "rest_seconds": entry.rest_seconds,
@@ -358,52 +412,96 @@ def generate(
     if not key:
         logger.warning("Workout diagnostic attempt=%s stage=configuration reason=missing_groq_key", attempt)
         raise WorkoutUnavailable("Workout generation is not configured")
+    alias_to_id = {
+        f"E{index}": row["exercise_id"]
+        for index, row in enumerate(catalog, 1)
+    }
     context = {
         "goal": assessment["fitness_goal"], "experience": assessment["experience_level"],
         "days_available": len(assessment["available_days"]), "duration": assessment["preferred_duration"],
         "limitations": assessment["physical_limitations"],
-        "catalog": [
-            {field: row[field] for field in
-             ("exercise_id", "exercise_name", "muscle_groups", "difficulty_level")}
-            for row in catalog
+       "catalog_columns": [
+    "exercise_id", "exercise_name",
+    "muscle_groups", "difficulty_level"
+],
+ "catalog": [
+            [
+                f"E{index}",
+                row["exercise_name"],
+                row["muscle_groups"],
+                row["difficulty_level"]
+            ]
+            for index, row in enumerate(catalog, 1)
         ],
         "equipment_available": sorted(available_equipment(assessment["available_equipment"])),
     }
     messages = [
-        {"role": "system", "content": (
-                           'Return only a JSON object with exactly these fields, for example: '
-                           '{"plan_name":"Full body plan","days":[{"title":"Full body","target_muscle_groups":'
-                           '["chest"],"exercises":[{"exercise_id":"<catalog ID>","sets":2,'
-                           '"repetitions":"10","rest_seconds":60}]}]}. '
-                           "Use a real provided catalog ID in place of the example placeholder. "
-                           "plan_name and each title must be 3-100 characters; do not add extra fields. "
-                           "Each item in days must be an object with title, target_muscle_groups, "
-                           "and exercises; not a string or array. "
-                           "Each item in exercises must be an object with exercise_id, sets, "
-                           "repetitions, and rest_seconds. "
-                           "Use 1-5 days, no more than the available days; 1-10 exercises per day, all distinct. "
-                           "Choose 1-5 distinct target muscle groups per day from chest, back, shoulders, arms, "
-                           "legs, glutes, calves, core, cardio. Targets are the day's focus, not every muscle "
-                           "trained; each target must be covered by that day's selected exercises. "
-                           "Use only provided catalog IDs; no repeated exercise within a day, unavailable "
-                           "equipment, exercises conflicting with limitations, or non-beginner exercises "
-                           "for a beginner. The provided catalog was prefiltered for equipment, limitations "
-                           "and beginner difficulty; choose only from it. Use 1-4 sets, 30-120 rest_seconds. "
-                           'repetitions is a string: "10" for 6-20 reps, "10 / side" for 6-20 per side, '
-                           'or "30 sec" for 20-60 sec timed work; no other suffixes. '
-                           "Estimate each day as 8 minutes for warm-up and cool-down, plus 45 seconds "
-                           "per exercise transition, plus work per set (3 seconds per rep, doubled for "
-                           "/ side, or the stated timed seconds), plus rest only between sets. "
-                           "Round up to whole minutes; aim for 80-100% of the preferred duration "
-                           "for each day's estimate, while treating preferred duration as the "
-                           "maximum time budget, not a required minimum. Prioritize exercise safety, "
-                           "suitability, and appropriate volume over filling the time budget; "
-                           "a shorter safe routine is acceptable. For conditioning cover cardio; otherwise cover "
-                           "chest, back, and legs across the routine. "
-                           "No dates, medical advice or invented exercises."
-        )},
-        {"role": "user", "content": json.dumps(context)},
-    ]
+    {
+        "role": "system",
+        "content": (
+            "Create a safe, personalized workout routine. "
+            "Return exactly one JSON object, never a root array. "
+            'Required structure: {"plan_name":"Full Body Plan",'
+            '"days":[{"title":"Full Body",'
+            '"target_muscle_groups":["chest"],'
+            '"exercises":[{"exercise_id":"ID","sets":3,'
+            '"repetitions":"10","rest_seconds":60}]}]}. '
+
+            "Catalog rows follow catalog_columns. "
+            "Use actual catalog IDs only. "
+            "The catalog is prefiltered for equipment, "
+            "experience and movement restrictions. "
+
+            "Rules:\n"
+            "- Names and titles: 3-100 characters.\n"
+            "- 1-5 days, within available days.\n"
+            "- 1-10 distinct exercises per day.\n"
+            "- 1-5 distinct target muscle groups per day.\n"
+            "- Every target must be covered by selected exercises.\n"
+            "- Beginner: max 3 sets per exercise, 14 per session.\n"
+            "- Some experience: max 3 sets per exercise, 18 per session.\n"
+            "- Experienced: max 4 sets per exercise, 22 per session.\n"
+            "- Rest: 30-120 seconds between sets.\n"
+            "- Choose appropriate volume based on experience and goal.\n"
+            "- Use longer rest for demanding compound exercises.\n"
+            "- Use appropriate repetitions for strength and isolation exercises.\n"
+            "- Use timed prescriptions for suitable cardio and static exercises.\n"
+            "- Prioritize proper technique over training volume.\n"
+            '- Repetitions: "6" to "20", "6 / side" to '
+            '"20 / side", or "20 sec" to "60 sec".\n'
+            "- Conditioning must cover cardio; other goals "
+            "must cover chest, back and legs across the routine.\n"
+            "- Balance muscle groups across the weekly routine.\n"
+            "- Prefer full-body routines for beginners.\n"
+            "- Choose full-body or split routines based on experience and available days.\n"
+             "- Avoid excessive training of the same muscles on consecutive days.\n"
+             "- Allow adequate muscle recovery between demanding sessions.\n"
+            "- Balance pushing, pulling and lower-body movements.\n"
+
+            "Duration calculation: 480 seconds warm-up/cool-down "
+            "+ 45 seconds per exercise "
+            "+ sets multiplied by work seconds "
+            "+ rest between sets only. "
+            "Work is 3 seconds per rep, doubled for per-side "
+            "reps, or the specified timed seconds. "
+
+            "Aim for 80-100% of preferred duration. "
+            "For 30-minute sessions, consider 3-5 exercises. "
+            "For 45-minute sessions, consider 5-6 exercises. "
+            "For 60-minute sessions, consider 6-8 exercises. "
+            "For 75-minute sessions, consider 7-10 exercises. "
+            "Adjust exercise count based on experience, goal and recovery. "
+            "Do not add unnecessary volume just to fill time. "
+            "Never exceed it. Prioritize safety and appropriate "
+            "volume over duration. Shorter safe routines are acceptable. "
+            "No extra fields, dates, medical advice or invented exercises."
+        )
+    },
+    {
+        "role": "user",
+        "content": json.dumps(context, separators=(",", ":"))
+    },
+]
     for request_number in (1, 2):
         response = None
         body = None
@@ -412,7 +510,7 @@ def generate(
             response = http.post(
                 GROQ_URL, headers={"Authorization": f"Bearer {key}"},
                 json={"model": "openai/gpt-oss-20b", "temperature": 0,
-                      "max_completion_tokens": 8192, "reasoning_effort": "low",
+                      "max_completion_tokens": 3000, "reasoning_effort": "low",
                       "response_format": WORKOUT_RESPONSE_FORMAT, "messages": messages},
                 timeout=12,
             )
@@ -428,12 +526,37 @@ def generate(
                 raise UnsafeWorkout(UNSUITABLE_MESSAGE) from None
         except httpx.HTTPError as exc:
             if isinstance(exc, httpx.HTTPStatusError):
-                logger.warning("Workout diagnostic attempt=%s request=%d stage=groq_http status=%s",
-                               attempt, request_number, exc.response.status_code)
+                if exc.response.status_code == 400:
+                    try:
+                        error_code = exc.response.json().get("error", {}).get("code")
+                    except (ValueError, AttributeError):
+                        error_code = None
+
+                    if error_code == "json_validate_failed":
+                        logger.warning(
+                            "Workout diagnostic attempt=%s request=%d stage=groq_schema",
+                            attempt, request_number
+                        )
+
+                        queue_correction(
+                            messages,
+                            request_number,
+                            "Return exactly one JSON object with plan_name and days. "
+                            "Never return a root array."
+                        )
+                        continue
+
+                logger.warning(
+                    "Workout diagnostic attempt=%s request=%d stage=groq_http status=%s",
+                    attempt, request_number, exc.response.status_code
+                )
             else:
                 reason = "timeout" if isinstance(exc, httpx.TimeoutException) else "transport"
-                logger.warning("Workout diagnostic attempt=%s request=%d stage=groq_transport reason=%s",
-                               attempt, request_number, reason)
+                logger.warning(
+                    "Workout diagnostic attempt=%s request=%d stage=groq_transport reason=%s",
+                    attempt, request_number, reason
+                )
+
             raise WorkoutUnavailable("Workout generation service is unavailable") from exc
         except UnsafeWorkout:
             queue_correction(messages, request_number, feedback)
@@ -482,6 +605,25 @@ def generate(
             queue_correction(messages, request_number, feedback)
             continue
         try:
+            if isinstance(raw, dict) and isinstance(raw.get("days"), list):
+                for day in raw["days"]:
+                    if not isinstance(day, dict):
+                        continue
+
+                    entries = day.get("exercises")
+
+                    if not isinstance(entries, list):
+                        continue
+
+                    for entry in entries:
+                        if isinstance(entry, dict):
+                            alias = entry.get("exercise_id")
+
+                            if isinstance(alias, str):
+                                entry["exercise_id"] = alias_to_id.get(
+                                    alias, alias
+                                )
+
             result = validate_routine(raw, assessment, catalog, attempt)
         except UnsafeWorkout as exc:
             reason = REJECTION_CODES.get(str(exc), "other")
@@ -495,3 +637,4 @@ def generate(
         logger.info("Workout diagnostic attempt=%s request=%d stage=validated status=%s",
                     attempt, request_number, response.status_code)
         return optimize_duration(result, assessment, catalog)
+
