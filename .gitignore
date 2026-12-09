@@ -1,0 +1,36 @@
+# Local environment files; keep shareable examples visible.
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env.sample
+!.env.*.sample
+
+# Dependencies and generated caches.
+.venv/
+venv/
+node_modules/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Local editor and operating-system files.
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs and local database exports.
+*.log
+*.log.*
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.backup
+*.sql.gz

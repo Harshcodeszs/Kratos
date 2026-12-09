@@ -1,0 +1,56 @@
+/* ===== Profile settings (10) ===== */
+.pf{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:20px;align-items:start}
+.pf>*{min-width:0}
+.pf-col{display:grid;gap:20px}
+.pf-card{padding:28px}
+.pf-title{margin-bottom:20px;font-size:15px;font-weight:600;line-height:1.3}
+.pf-field label{font-size:12px;color:var(--muted)}
+.pf-field{margin-bottom:18px}
+.pf-field .input{width:100%;color:inherit;font:inherit;font-size:14px}
+.pf-field .input::placeholder{color:var(--muted)}
+.pf-field .input:focus{outline:none;border-color:var(--coral)}
+.pf-field .input[aria-invalid="true"]{border-color:var(--red)}
+.pf-err{font-size:12px;color:var(--coral)}
+.pf-err--dlg{margin-top:12px}
+
+/* buttons (scoped to this page) */
+.pf .btn,.pf-confirm{color:#fff}
+.pf-btn{display:inline-flex;align-items:center;justify-content:center;height:44px;padding:0 24px;font-size:14px;font-weight:600;transition:background .15s,border-color .15s}
+.pf-btn--outline{background:var(--input);font-weight:500}
+.pf-btn--outline:hover:not(:disabled){background:#343437;border-color:#5A5A5D}
+.pf .btn--primary:hover:not(:disabled){background:#C8363A;border-color:#C8363A}
+.pf .btn:disabled{opacity:.6;cursor:progress}
+.pf .btn:focus-visible,.pf-danger:focus-visible{outline:2px solid var(--coral);outline-offset:2px}
+
+/* ---- plan ---- */
+.pf-pill{display:inline-block;padding:6px 14px;border-radius:var(--radius-pill);background:var(--red-tint);color:var(--coral);font-size:12px}
+.pf-plan{list-style:none;margin:16px 0 20px;padding:0;display:grid;gap:8px;font-size:13px;color:var(--text-soft)}
+.pf-note{margin-top:12px;font-size:12px;color:var(--muted)}
+
+/* ---- notifications ---- */
+.pf-switches{list-style:none;margin:0;padding:0;display:grid;gap:18px}
+.pf-switches li{display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:14px}
+.pf-switches .toggle:disabled{opacity:.6}
+
+/* ---- data ---- */
+.pf-data{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.pf-danger{padding:8px 4px;background:none;border:0;font:inherit;font-size:13px;color:var(--coral);cursor:pointer}
+.pf-danger:hover{text-decoration:underline}
+
+/* ---- delete dialog + error ---- */
+.pf-confirm{width:100%;margin-top:10px;font:inherit;font-size:14px;letter-spacing:.08em;background:var(--input)}
+.pf-confirm:focus{outline:none;border-color:var(--coral)}
+.pf-error{grid-column:1 / -1;max-width:520px}
+.pf-error .muted{margin:-8px 0 18px;font-size:13px}
+
+/* ---- narrower screens ---- */
+@media (max-width:900px){
+  .pf{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:600px){
+  .pf-card{padding:22px 18px}
+  .pf-btn{width:100%}
+  .pf-data{flex-direction:column;align-items:stretch}
+  .pf-danger{align-self:center}
+}
+@media (prefers-reduced-motion:reduce){.pf-btn{transition:none}}

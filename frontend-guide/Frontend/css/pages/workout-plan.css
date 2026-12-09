@@ -1,0 +1,86 @@
+/* ===== Workout plan (06) ===== */
+.wp-main .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.wp-header{align-items:flex-start;gap:20px;margin-bottom:22px}
+.wp-header h1{font-size:28px;font-weight:700;line-height:1.2}
+.wp-header .muted{margin-top:6px;font-size:14px}
+.wp-actions{flex:none;display:flex;gap:12px}
+.wp-btn{display:inline-flex;align-items:center;justify-content:center;height:44px;padding:0 24px;font-size:14px;font-weight:500;color:#fff;transition:background .15s,border-color .15s}
+.wp-btn:hover{background:rgba(255,255,255,.05);border-color:#5A5A5D}
+
+/* day tabs + sync note */
+.wp-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px}
+.wp-tabs{display:flex;flex-wrap:wrap;gap:10px}
+.wp-tab{height:38px;padding:0 20px;border:0;border-radius:var(--radius-pill);background:#2A2A2C;color:var(--text-soft);font:inherit;font-size:13px;cursor:pointer;transition:background .15s,color .15s}
+.wp-tab:hover{background:#363638;color:#fff}
+.wp-tab.is-active{background:var(--red);color:#fff;font-weight:600}
+.wp-tab.is-active:hover{background:var(--red)}
+.wp-sync{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--coral);text-align:right}
+.wp-sync__dot{font-size:9px}
+.wp-variants{display:flex;flex-wrap:wrap;gap:10px}
+#wp-variant-controls:not(:empty){display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:16px}
+.wp-date-label{font-size:13px;color:var(--text-soft)}
+.wp-date-label select{margin-left:8px;min-height:38px;padding:0 10px;background:var(--input);border:1px solid var(--border);border-radius:8px;color:#fff;font:inherit}
+.wp-date-label select:focus-visible{outline:2px solid var(--coral);outline-offset:2px}
+
+/* red banner */
+.wp-banner{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:26px 30px;margin-bottom:16px}
+.wp-banner__title{font-size:28px;font-weight:700;line-height:1.15;outline:none}
+.wp-banner__text p{margin-top:6px;font-size:13px;color:rgba(255,255,255,.92)}
+.wp-banner__text .wp-banner__title+p{margin-top:10px}
+.wp-banner__actions{flex:none;display:flex;gap:12px}
+.wp-banner .btn{display:inline-flex;align-items:center;justify-content:center;height:44px;padding:0 24px;font-size:14px;font-weight:600;white-space:nowrap;transition:background .15s,border-color .15s}
+.btn--white{background:#fff;border-color:#fff;color:#1B1B1C}
+.btn--white:hover{background:#F1E4E4;border-color:#F1E4E4}
+.btn--outline-light{border-color:rgba(255,255,255,.55);color:#fff}
+.btn--outline-light:hover{background:rgba(255,255,255,.12);border-color:#fff}
+.btn:disabled{opacity:.65;cursor:progress}
+
+/* exercises */
+.wp-list{padding:24px 28px 14px}
+.wp-list__head{display:flex;justify-content:space-between;align-items:baseline;gap:16px}
+.card__title{font-size:14px;font-weight:600;color:#fff}
+.wp-list__note{font-size:12px}
+.wp-table{width:100%;margin-top:14px;border-collapse:collapse}
+.wp-table thead th{padding:6px 0 10px;font-size:11px;font-weight:400;text-align:left;color:var(--muted)}
+.wp-table tbody tr{border-top:1px solid var(--border)}
+.wp-table th[scope="row"],.wp-table td{padding:14px 0;vertical-align:middle;text-align:left}
+.wp-table td{padding-right:12px;font-size:13px;color:#fff}
+.wp-table td small{display:block;margin-top:3px;font-size:11px;color:var(--muted)}
+.wp-table th:nth-child(2){width:19%}.wp-table th:nth-child(3){width:16%}.wp-table th:nth-child(4){width:19%}
+.wp-ex{font-weight:400;padding-right:16px}
+.wp-ex__name{display:block;font-size:14px;font-weight:600;color:#fff}
+.wp-ex__cue{display:block;margin-top:3px;font-size:12px;color:var(--muted)}
+.wp-table .pill{background:var(--red-tint);padding:4px 14px}
+
+/* skipped box */
+.wp-skipped{margin:6px 0 14px;padding:16px 20px;border-radius:12px;background:var(--input)}
+.wp-skipped h3{font-size:13px;font-weight:600}
+.wp-skipped p{margin-top:6px;font-size:12px;line-height:1.55;color:var(--text-soft)}
+.wp-skipped .wp-skipped__note{color:var(--coral)}
+
+.wp-error{display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+
+/* focus */
+.wp-btn:focus-visible,.wp-tab:focus-visible,.wp-error .btn:focus-visible{outline:2px solid var(--coral);outline-offset:2px}
+.wp-banner .btn:focus-visible{outline:2px solid #fff;outline-offset:3px}
+
+/* narrower screens */
+@media (max-width:900px){
+  .wp-banner{flex-direction:column;align-items:flex-start}
+  .wp-banner__actions{flex-wrap:wrap}
+}
+@media (max-width:720px){
+  .wp-header{flex-wrap:wrap}
+  .wp-bar{flex-direction:column;align-items:flex-start}
+  .wp-list{padding:20px 18px 8px}
+  .wp-list__head{flex-direction:column;gap:4px}
+  /* each exercise becomes a small card */
+  .wp-table,.wp-table tbody{display:block}
+  .wp-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .wp-table tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 12px;padding:14px 0}
+  .wp-table th[scope="row"]{grid-column:1/-1;padding:0 0 6px}
+  .wp-table td{padding:0}
+  .wp-table td::before{content:attr(data-label);display:block;margin-bottom:3px;font-size:10px;letter-spacing:.04em;color:var(--muted)}
+}
+@media (max-width:420px){.wp-btn{padding:0 18px}.wp-banner__actions .btn{flex:1}}
+@media (prefers-reduced-motion:reduce){.wp-btn,.wp-tab,.wp-banner .btn{transition:none}}
