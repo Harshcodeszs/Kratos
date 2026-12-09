@@ -1,116 +1,163 @@
-# Kratos Athleta — Backend
+# Kratos Athleta
 
-Kratos is a web-based personal fitness guidance system that provides personalized nutrition plans, AI-generated workout routines, adaptive workout scheduling, supplement guidance, and community interaction.
+**A Web-Based Personal Fitness Guidance System**
+
+Kratos Athleta is a web-based fitness guidance system designed to help users manage their fitness journey through personalized nutrition plans, AI-generated workout routines, adaptive scheduling, supplement guidance, and community interaction.
+
+The system combines deterministic fitness calculations, AI-assisted personalization, and structured database management to provide organized fitness guidance based on user assessments and preferences.
+
+## Features
+
+### 1. User Authentication and Profile
+- User registration and login.
+- Supabase authentication.
+- Protected user accounts.
+- Personal profile management.
+- Profile customization and avatar uploads.
+
+### 2. Fitness Assessment
+- Personalized fitness assessment.
+- Fitness goal selection.
+- Experience and activity information.
+- Equipment and workout preferences.
+- Assessment updates and plan regeneration.
+
+### 3. Nutrition Guidance
+- BMR and TDEE calculations.
+- Goal-based calorie recommendations.
+- Macronutrient distribution.
+- Personalized nutrition guidance.
+- AI-generated nutrition explanations.
+
+### 4. AI Workout Generation
+- Personalized workout routines.
+- Exercise selection based on equipment availability.
+- Experience-based exercise recommendations.
+- Movement restriction validation.
+- AI-generated workout instructions.
+- Python-based safety and suitability validation.
+
+### 5. Adaptive Scheduling
+- Personalized workout schedules.
+- Preferred workout days.
+- Session duration preferences.
+- Timezone-aware scheduling.
+- Workout completion tracking.
+- Schedule adjustments based on user availability.
+
+### 6. Supplement Guidance
+- Goal-based supplement recommendations.
+- Supplement information and usage guidance.
+- Assessment-based suitability checks.
+
+### 7. Community
+- Community feed.
+- For You and My Posts.
+- Text and photo posts.
+- Post editing and deletion.
+- Likes and comments.
+- Personal community post history.
+- Private photo storage.
 
 ## Technology Stack
 
-- **Frontend:** Vanilla HTML, CSS, and JavaScript
-- **Backend:** Python FastAPI
-- **Database:** Supabase PostgreSQL
-- **Authentication:** Supabase Auth
-- **Storage:** Supabase Storage
-- **AI Provider:** Groq
-- **AI Model:** OpenAI GPT-OSS 20B
-- **Testing:** Pytest and Node.js
-- **Local Development:** Docker and Supabase CLI
-- **Frontend Deployment:** Vercel
-- **Backend Deployment:** Render
+| Component | Technology |
+|---|---|
+| Frontend | HTML, CSS, JavaScript |
+| Backend | Python FastAPI |
+| Database | Supabase PostgreSQL |
+| Authentication | Supabase Auth |
+| Storage | Supabase Storage |
+| AI Provider | Groq |
+| AI Model | OpenAI GPT-OSS 20B |
+| Testing | Pytest, Node.js |
+| Frontend Hosting | Vercel |
+| Backend Hosting | Render |
 
 ## System Architecture
 
 ```text
-Frontend
-    ↓
+User
+  ↓
+Frontend (HTML, CSS, JavaScript)
+  ↓
 JavaScript Service Layer
-    ↓
-FastAPI REST API
-    ├── Authentication and authorization
-    ├── Input validation
-    ├── Fitness assessment
-    ├── Nutrition calculator
-    ├── AI workout generation
-    │     ├── Groq API (GPT-OSS 20B)
-    │     └── Python output validation
-    ├── Plan regeneration
-    ├── Adaptive scheduling
-    ├── Supplement guidance
-    ├── Profile management
-    └── Community management
-          ↓
-Supabase
-    ├── PostgreSQL
-    ├── Authentication
-    ├── Private storage
-    ├── Stored database routines
-    └── Row-Level Security
+  ↓
+FastAPI Backend
+  ├── Authentication
+  ├── Fitness Assessment
+  ├── Nutrition Calculator
+  ├── AI Workout Generation
+  ├── Adaptive Scheduling
+  ├── Supplement Guidance
+  ├── Profile Management
+  └── Community Management
+        ↓
+   Supabase PostgreSQL
+   Supabase Storage
+
+AI Workout Generation
+        ↓
+     Groq API
+        ↓
+  GPT-OSS 20B
+        ↓
+ Python Validation
+        ↓
+  Validated Workout Plan
 ```
 
-## Folder Structure
+## Repository Structure
 
 ```text
 Kratos/
 ├── Backend/
 │   ├── app/
-│   │   ├── main.py
-│   │   ├── config.py
-│   │   ├── auth.py
-│   │   ├── supabase_client.py
-│   │   ├── assessment.py
-│   │   ├── nutrition.py
-│   │   ├── nutrition_guidance.py
-│   │   ├── workout.py
-│   │   ├── workout_generation.py
-│   │   ├── plan_generation.py
-│   │   ├── schedule.py
-│   │   ├── supplement.py
-│   │   ├── profile.py
-│   │   ├── avatar_storage.py
-│   │   ├── community.py
-│   │   ├── community_storage.py
-│   │   └── community_cleanup.py
 │   ├── migrations/
 │   ├── tests/
 │   ├── requirements.txt
-│   ├── .env
 │   └── readme.md
+│
 ├── Frontend/
 │   ├── css/
 │   ├── js/
 │   └── pages/
-└── docs/
-    ├── PROJECT_PLAN.md
-    ├── WEBSITE_FLOW.md
-    ├── ERD.md
-    ├── FEATURE_TRACKER.md
-    ├── PHASES.md
-    ├── CHECKLIST.md
-    └── MEMORY.md
+│
+├── docs/
+│   ├── PROJECT_PLAN.md
+│   ├── WEBSITE_FLOW.md
+│   ├── ERD.md
+│   ├── FEATURE_TRACKER.md
+│   ├── PHASES.md
+│   ├── CHECKLIST.md
+│   └── MEMORY.md
+│
+└── README.md
 ```
 
-## Running the Backend
+## Getting Started
 
-From the project root:
+### Prerequisites
+
+- Python
+- Node.js
+- Docker
+- Supabase CLI
+- Git
+
+### Backend Setup
 
 ```powershell
 cd Backend
-```
 
-Activate the existing Python virtual environment, then install dependencies:
+python -m venv .venv
 
-```powershell
+.\.venv\Scripts\Activate.ps1
+
 pip install -r requirements.txt
-uvicorn app.main:app --reload
 ```
 
-- **API:** http://localhost:8000
-- **API Documentation:** http://localhost:8000/docs
-- **Health Check:** http://localhost:8000/api/health
-
-Run the frontend separately using VS Code Live Server.
-
-For local database testing, start the configured local Supabase project using Docker and Supabase CLI.
-
-## Environment Variables
+Configure the environment variables in `Backend/.env`:
 
 ```env
 SUPABASE_URL=
@@ -119,221 +166,23 @@ SUPABASE_SERVICE_ROLE_KEY=
 GROQ_API_KEY=
 ```
 
-Configure the appropriate environment variables for local development and production.
+Start the backend:
 
-Never commit environment files or expose private API keys and service-role credentials to the frontend.
+```powershell
+uvicorn app.main:app --reload
+```
 
-## Implemented API Endpoints
+Backend endpoints:
 
-### Authentication and Profile
+- API: `http://localhost:8000`
+- API Documentation: `http://localhost:8000/docs`
+- Health Check: `http://localhost:8000/api/health`
 
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | `/api/health` | Backend health check |
-| GET | `/api/me` | Authenticated user |
-| GET | `/api/me/profile` | Retrieve profile |
-| PATCH | `/api/me` | Update profile |
-| POST | `/api/me/avatar` | Upload profile avatar |
+### Frontend Setup
 
-### Assessment and Plans
+Open the `Frontend` directory using VS Code and launch the application through Live Server.
 
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | `/api/assessment` | Retrieve assessment |
-| PUT | `/api/assessment` | Save assessment |
-| GET | `/api/nutrition-plan` | Retrieve nutrition plan |
-| POST | `/api/nutrition-plan` | Generate nutrition plan |
-| GET | `/api/workout-plan` | Retrieve workout routine |
-| POST | `/api/workout-plan` | Generate workout routine |
-
-### Supplement Guidance
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | `/api/supplements` | Retrieve supplement recommendations |
-
-Additional assessment regeneration, scheduling, and supplement operations are documented in the FastAPI OpenAPI documentation.
-
-### Community
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | `/api/community/posts` | Retrieve community feed |
-| GET | `/api/community/me/posts` | Retrieve own profile posts |
-| GET | `/api/community/posts/{post_id}` | Retrieve individual post |
-| POST | `/api/community/posts` | Create post |
-| POST | `/api/community/photos` | Upload post photo |
-| PATCH | `/api/community/posts/{post_id}` | Edit own post |
-| DELETE | `/api/community/posts/{post_id}` | Delete own post |
-| PUT | `/api/community/posts/{post_id}/like` | Like or unlike post |
-| POST | `/api/community/posts/{post_id}/comments` | Add comment |
-| DELETE | `/api/community/comments/{comment_id}` | Delete own comment |
-
-For the complete API reference, visit `/docs` on the running backend.
-
-## Core Modules
-
-### Authentication and Profile
-
-- Supabase authentication and session management.
-- Backend JWT verification.
-- Account status and role verification.
-- Protected profile operations.
-- Editable personal information and biography.
-- Profile avatar upload and retrieval.
-- Private image storage and signed URLs.
-- Row-Level Security.
-
-### Fitness Assessment
-
-- Collect and validate fitness information.
-- Store one assessment per user.
-- Provide the foundation for personalized plans.
-- Support assessment updates and plan regeneration.
-- Validate assessment compatibility with generated plans.
-
-### Nutrition Calculator
-
-- Deterministic BMR and TDEE calculations.
-- Goal-based calorie adjustments.
-- Macronutrient calculations.
-- AI-generated nutrition explanations.
-- Deterministic fallback guidance.
-- Persistent nutrition plans.
-- Nutrition plan regeneration.
-
-### AI Workout Generation
-
-- Exercise catalog prefiltering.
-- Equipment and movement-restriction compatibility.
-- Experience-based exercise selection.
-- Structured AI generation instructions.
-- Strict JSON Schema structured output.
-- Python safety and suitability validation.
-- Estimated workout duration.
-- Maximum two AI requests per workout generation.
-- Transactional workout persistence.
-
-Existing saved plans are retrieved without additional AI requests.
-
-### Plan Regeneration
-
-- Regenerate plans following assessment updates.
-- Manage active and previous plan generations.
-- Preserve completed workout history.
-- Prevent duplicate completed workouts on the same day.
-- Preserve compatible workout availability preferences.
-- Maintain consistency between assessment and generated plans.
-
-### Adaptive Scheduling
-
-- Deterministic workout scheduling.
-- User-defined workout availability.
-- Session duration preferences.
-- Date-based workout schedules.
-- Workout completion tracking.
-- Schedule adjustment and workout shortening.
-- Timezone-aware scheduling.
-- Integration with regenerated workout plans.
-
-Adaptive scheduling does not require additional AI requests.
-
-### Dashboard
-
-- Integration with personalized fitness data.
-- Nutrition and workout plan access.
-- Workout schedule access.
-- Navigation to core fitness features.
-- Integration with authenticated user information.
-
-### Supplement Guidance
-
-- Rule-based supplement recommendations.
-- Recommendations based on fitness goals and assessment information.
-- Supplement information and usage guidance.
-- Assessment-based suitability checks.
-- Recommendation refresh support.
-- No additional AI requests required.
-
-Supplement recommendations are informational and are not medical prescriptions.
-
-### Community
-
-- For You feed.
-- My Posts feed.
-- Cursor-based feed pagination.
-- Individual post retrieval.
-- Text and photo post creation.
-- Post editing and deletion.
-- Like and unlike functionality.
-- Comment creation.
-- Own-comment deletion.
-- Community posts displayed on personal profiles.
-- Persistent community interactions.
-- Private photo storage.
-- Signed image URLs.
-- Automatic cleanup of expired, unattached photo uploads.
-
-Unsupported community features remain disabled until their backend integration is completed.
-
-## Database Migrations
-
-The database is managed through versioned SQL migrations.
-
-**Latest migration:** `025_community_feed.sql`
-
-| Migration | Purpose |
-|---|---|
-| 017 | Assessment regeneration |
-| 018 | Community profile posts |
-| 019 | Community post creation |
-| 020 | Community photo storage |
-| 021 | Community photo cleanup |
-| 022 | Community post management |
-| 023 | Community interactions |
-| 024 | Community photo cleanup safety |
-| 025 | Community feed and pagination |
-
-### Database Status
-
-- Local Supabase migrations applied through 025.
-- Cloud Supabase migrations applied through 025.
-- Community database routines tested locally.
-- Row-Level Security and ownership restrictions enforced for implemented operations.
-- Production application verification pending.
-
-Future database changes should use new versioned migrations instead of modifying migrations already applied to production.
-
-## Security
-
-- Supabase JWT verification.
-- Protected API endpoints.
-- Account status validation.
-- Resource ownership enforcement.
-- Database Row-Level Security.
-- Restricted database routine permissions.
-- Parameter and input validation.
-- Server-side service-role credentials.
-- Private image storage.
-- Temporary signed image URLs.
-- Image format, file size, and dimension validation.
-- Transactional database operations.
-- Safe cleanup of expired photo uploads.
-- Structured AI output validation.
-
-## Development Rules
-
-- Python controls business logic and validation.
-- AI handles workout personalization and explanations.
-- Never trust unvalidated AI output.
-- Apply deterministic filtering before AI generation.
-- Use AI only when necessary.
-- Never expose service-role keys to the frontend.
-- Enforce authentication and ownership on protected endpoints.
-- Use database migrations for schema changes.
-- Preserve existing functionality when adding features.
-- Run regression tests before committing.
-- Update project documentation after completing each phase.
+Configure the frontend API URL and mock mode according to the selected environment.
 
 ## Testing
 
@@ -351,29 +200,12 @@ cd Frontend
 node --test tests/*.test.mjs
 ```
 
-### Latest Confirmed Results
+Latest confirmed backend result:
 
-| Test Suite | Result |
-|---|---|
-| Backend | 410 passed |
-| Backend warnings | 1 |
-| Backend execution time | 12.31 seconds |
-| Frontend | 31 passed — previous confirmed run |
+- **410 tests passed**
+- 1 warning
 
-The frontend automated test result predates the latest integration changes.
-
-### Community Manual Testing
-
-- [x] For You feed
-- [x] My Posts
-- [x] Text and photo post creation
-- [x] Post editing and deletion
-- [x] Like and unlike
-- [x] Comment creation
-- [x] Own-comment deletion
-- [x] Persistence after refresh
-
-Production testing remains pending.
+The previously confirmed frontend result was 31 passed. A new full frontend regression run is pending.
 
 ## Development Progress
 
@@ -384,92 +216,45 @@ Production testing remains pending.
 | 3 | Fitness Assessment | Completed |
 | 4 | Nutrition Calculator | Completed |
 | 5 | AI Workout Generation | Completed |
-| 6 | Adaptive Scheduling | Completed locally |
+| 6 | Adaptive Scheduling | Implemented locally |
 | 7 | Dashboard and Core MVP | Core implemented |
 | 7.5 | Frontend Finalization | In Progress |
 | 8 | Supporting Features | Partially Completed |
 | 9 | Deployment | Preparing |
 
-### Supporting Features
+## Current Limitations
 
-| Feature | Status |
-|---|---|
-| Supplement guidance | Implemented |
-| Personal profile | Implemented |
-| Community core | Completed locally |
-| Other members' profiles | Pending |
-| Following | Pending |
-| Saved posts | Deferred |
-| Post reporting | Pending |
-| Comment reporting | Deferred |
-| Workout streak sharing | Deferred |
-| Email reminders | Deferred |
-| Admin management | Pending |
+- Production deployment and live application verification are pending.
+- Other members' profiles and Following are unfinished.
+- Saved posts, reporting, and streak sharing are deferred.
+- Administrative functionality requires further integration.
+- Some frontend functionality remains under development.
+- Fitness recommendations rely on user-provided information and do not provide real-time physical activity tracking.
 
-## Deployment
+## Security
 
-### Backend — Render
+- Backend JWT verification.
+- Protected API endpoints.
+- Supabase Row-Level Security.
+- Server-side validation.
+- Resource ownership enforcement.
+- Private storage for user images.
+- Service-role credentials restricted to the backend.
 
-- Configure the backend root directory.
-- Install dependencies from `requirements.txt`.
-- Configure production environment variables.
-- Configure production CORS origins.
+Never commit `.env` files or private API keys.
 
-Start command:
+## Project Documentation
 
-```bash
-uvicorn app.main:app --host 0.0.0.0 --port $PORT
-```
+Additional technical documentation is available in the `docs/` directory.
 
-### Frontend — Vercel
+- [Project Plan](docs/PROJECT_PLAN.md)
+- [Website Flow](docs/WEBSITE_FLOW.md)
+- [Entity Relationship Diagram](docs/ERD.md)
+- [Feature Tracker](docs/FEATURE_TRACKER.md)
+- [Development Phases](docs/PHASES.md)
+- [Project Checklist](docs/CHECKLIST.md)
 
-- Configure the frontend root directory.
-- Configure the production backend API URL.
-- Configure the production Supabase project.
-- Disable mock mode.
-
-### Database — Supabase
-
-- Apply required migrations in sequence.
-- Verify database routines and access permissions.
-- Configure private storage buckets.
-- Keep service-role credentials restricted to the backend.
-
-### Deployment Checklist
-
-- [x] Core backend implementation
-- [x] Local Community integration
-- [x] Backend regression testing
-- [x] Cloud migrations through 025
-- [x] Local Git checkpoint
-- [ ] Merge development branch into main
-- [ ] Deploy backend to Render
-- [ ] Deploy frontend to Vercel
-- [ ] Verify production environment configuration
-- [ ] Verify production authentication
-- [ ] Perform production smoke tests
-
-## Current Development Focus
-
-- Prepare the implemented system for production deployment.
-- Verify cloud authentication, database operations, and storage.
-- Complete frontend UI/UX refinement.
-- Implement remaining Community features.
-- Complete administrative functionality.
-
-## Known Limitations
-
-- Production application behavior has not yet been fully verified.
-- Following and other members' profiles are not yet integrated.
-- Saved posts, reporting, and streak sharing remain unfinished.
-- Administrative functionality is not yet fully integrated.
-- Email reminders are deferred.
-- Exercise catalog expansion remains planned.
-- Latest frontend automated regression testing is pending.
-- Fitness guidance relies on user-provided information rather than wearable devices or real-time physical monitoring.
-- AI-generated recommendations are guidance and do not replace professional medical or fitness advice.
-
-## Architecture Principle
+## Architecture Philosophy
 
 **Python controls the rules.**
 
