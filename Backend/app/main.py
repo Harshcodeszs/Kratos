@@ -29,8 +29,12 @@ app = FastAPI(title="Kratos API", lifespan=lifespan)
 app.include_router(community_router)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5500", "http://127.0.0.1:5500"],
-   allow_methods=["GET", "PATCH", "PUT", "POST", "DELETE"],
+    allow_origins=[
+        "http://localhost:5500",
+        "http://127.0.0.1:5500",
+        "https://kratos-frontend-eta.vercel.app",
+    ],
+    allow_methods=["GET", "PATCH", "PUT", "POST", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
