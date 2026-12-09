@@ -1,84 +1,163 @@
-# Kratos Athleta — Backend
+# Kratos Athleta
 
-Kratos is a web-based fitness guidance system that provides personalized nutrition plans, AI-generated workout routines, and adaptive workout scheduling.
+**A Web-Based Personal Fitness Guidance System**
+
+Kratos Athleta is a web-based fitness guidance system designed to help users manage their fitness journey through personalized nutrition plans, AI-generated workout routines, adaptive scheduling, supplement guidance, and community interaction.
+
+The system combines deterministic fitness calculations, AI-assisted personalization, and structured database management to provide organized fitness guidance based on user assessments and preferences.
+
+## Features
+
+### 1. User Authentication and Profile
+- User registration and login.
+- Supabase authentication.
+- Protected user accounts.
+- Personal profile management.
+- Profile customization and avatar uploads.
+
+### 2. Fitness Assessment
+- Personalized fitness assessment.
+- Fitness goal selection.
+- Experience and activity information.
+- Equipment and workout preferences.
+- Assessment updates and plan regeneration.
+
+### 3. Nutrition Guidance
+- BMR and TDEE calculations.
+- Goal-based calorie recommendations.
+- Macronutrient distribution.
+- Personalized nutrition guidance.
+- AI-generated nutrition explanations.
+
+### 4. AI Workout Generation
+- Personalized workout routines.
+- Exercise selection based on equipment availability.
+- Experience-based exercise recommendations.
+- Movement restriction validation.
+- AI-generated workout instructions.
+- Python-based safety and suitability validation.
+
+### 5. Adaptive Scheduling
+- Personalized workout schedules.
+- Preferred workout days.
+- Session duration preferences.
+- Timezone-aware scheduling.
+- Workout completion tracking.
+- Schedule adjustments based on user availability.
+
+### 6. Supplement Guidance
+- Goal-based supplement recommendations.
+- Supplement information and usage guidance.
+- Assessment-based suitability checks.
+
+### 7. Community
+- Community feed.
+- For You and My Posts.
+- Text and photo posts.
+- Post editing and deletion.
+- Likes and comments.
+- Personal community post history.
+- Private photo storage.
 
 ## Technology Stack
 
-- **Frontend:** Vanilla HTML, CSS, and JavaScript
-- **Backend:** Python FastAPI
-- **Database:** Supabase PostgreSQL
-- **Authentication:** Supabase Auth
-- **AI Provider:** Groq
-- **AI Model:** OpenAI GPT-OSS 20B
-- **Testing:** Pytest and Node.js
+| Component | Technology |
+|---|---|
+| Frontend | HTML, CSS, JavaScript |
+| Backend | Python FastAPI |
+| Database | Supabase PostgreSQL |
+| Authentication | Supabase Auth |
+| Storage | Supabase Storage |
+| AI Provider | Groq |
+| AI Model | OpenAI GPT-OSS 20B |
+| Testing | Pytest, Node.js |
+| Frontend Hosting | Vercel |
+| Backend Hosting | Render |
 
 ## System Architecture
 
 ```text
-Frontend
-    ↓
-Service Layer
-    ↓
-FastAPI REST API
-    ├── Authentication and authorization
-    ├── Input validation
-    ├── Business logic
-    ├── Nutrition calculator
-    └── AI workout generation
-          ↓
-    Groq API (GPT-OSS 20B)
-          ↓
-    Python Output Validation
-          ↓
-Supabase PostgreSQL
+User
+  ↓
+Frontend (HTML, CSS, JavaScript)
+  ↓
+JavaScript Service Layer
+  ↓
+FastAPI Backend
+  ├── Authentication
+  ├── Fitness Assessment
+  ├── Nutrition Calculator
+  ├── AI Workout Generation
+  ├── Adaptive Scheduling
+  ├── Supplement Guidance
+  ├── Profile Management
+  └── Community Management
+        ↓
+   Supabase PostgreSQL
+   Supabase Storage
+
+AI Workout Generation
+        ↓
+     Groq API
+        ↓
+  GPT-OSS 20B
+        ↓
+ Python Validation
+        ↓
+  Validated Workout Plan
 ```
 
-## Folder Structure
+## Repository Structure
 
 ```text
-Backend/
-├── app/
-│   ├── main.py
-│   ├── config.py
-│   ├── auth.py
-│   ├── supabase_client.py
-│   ├── assessment.py
-│   ├── nutrition.py
-│   ├── nutrition_guidance.py
-│   ├── workout.py
-│   └── workout_generation.py
-├── migrations/
-├── tests/
-├── .env
-└── readme.md
-
-docs/
-├── PROJECT_PLAN.md
-├── WEBSITE_FLOW.md
-├── ERD.md
-├── FEATURE_TRACKER.md
-├── PHASES.md
-└── CHECKLIST.md
-
-frontend-guide/
-└── Frontend/
+Kratos/
+├── Backend/
+│   ├── app/
+│   ├── migrations/
+│   ├── tests/
+│   ├── requirements.txt
+│   └── readme.md
+│
+├── Frontend/
+│   ├── css/
+│   ├── js/
+│   └── pages/
+│
+├── docs/
+│   ├── PROJECT_PLAN.md
+│   ├── WEBSITE_FLOW.md
+│   ├── ERD.md
+│   ├── FEATURE_TRACKER.md
+│   ├── PHASES.md
+│   ├── CHECKLIST.md
+│   └── MEMORY.md
+│
+└── README.md
 ```
 
-## Running the Backend
+## Getting Started
+
+### Prerequisites
+
+- Python
+- Node.js
+- Docker
+- Supabase CLI
+- Git
+
+### Backend Setup
 
 ```powershell
 cd Backend
+
+python -m venv .venv
+
 .\.venv\Scripts\Activate.ps1
-uvicorn app.main:app --reload
+
+pip install -r requirements.txt
 ```
 
-- API: `http://localhost:8000`
-- API documentation: `http://localhost:8000/docs`
-- Health check: `http://localhost:8000/api/health`
-
-Run the frontend separately using VS Code Live Server.
-
-## Environment Variables
+Configure the environment variables in `Backend/.env`:
 
 ```env
 SUPABASE_URL=
@@ -87,98 +166,46 @@ SUPABASE_SERVICE_ROLE_KEY=
 GROQ_API_KEY=
 ```
 
-Never commit environment variables or private API keys.
+Start the backend:
 
-## Implemented API Endpoints
+```powershell
+uvicorn app.main:app --reload
+```
 
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | `/api/health` | Backend health check |
-| GET | `/api/me` | Authenticated user |
-| GET | `/api/me/profile` | Retrieve profile |
-| PATCH | `/api/me` | Update profile |
-| GET | `/api/assessment` | Retrieve assessment |
-| PUT | `/api/assessment` | Save assessment |
-| GET | `/api/nutrition-plan` | Retrieve nutrition plan |
-| POST | `/api/nutrition-plan` | Generate nutrition plan |
-| GET | `/api/workout-plan` | Retrieve workout routine |
-| POST | `/api/workout-plan` | Generate workout routine |
+Backend endpoints:
 
-## Core Modules
+- API: `http://localhost:8000`
+- API Documentation: `http://localhost:8000/docs`
+- Health Check: `http://localhost:8000/api/health`
 
-### Authentication and Profile
+### Frontend Setup
 
-- Supabase authentication and session management.
-- Backend JWT verification.
-- Account status and role verification.
-- Protected profile operations.
-- Row-Level Security.
+Open the `Frontend` directory using VS Code and launch the application through Live Server.
 
-### Fitness Assessment
-
-- Collect and validate fitness information.
-- Store one assessment per user.
-- Provide the foundation for personalized plans.
-- Prevent unsafe assessment changes when dependent plans exist.
-
-### Nutrition Calculator
-
-- Deterministic BMR and TDEE calculations.
-- Goal-based calorie adjustments.
-- Macronutrient calculations.
-- AI-generated nutrition explanations.
-- Deterministic fallback guidance.
-- Persistent nutrition plans.
-
-### AI Workout Generation
-
-- Exercise catalog prefiltering.
-- Equipment and movement-restriction compatibility.
-- Experience-based exercise selection.
-- Complete AI generation instructions.
-- Strict JSON Schema structured output.
-- Python safety and suitability validation.
-- Estimated workout duration.
-- Maximum two AI requests per generation.
-- Transactional workout persistence.
-
-Existing saved plans are retrieved without additional AI requests.
-
-## Development Rules
-
-- Python controls business logic and validation.
-- AI handles personalization and explanations.
-- Never trust unvalidated AI output.
-- Apply deterministic filtering before AI generation.
-- The second AI request serves only as a safety net.
-- Never expose service-role keys to the frontend.
-- Enforce authentication and ownership on protected endpoints.
-- Use database migrations for schema changes.
-- Preserve existing functionality when adding features.
-- Run regression tests before committing.
-- Update project documentation after completing each phase.
+Configure the frontend API URL and mock mode according to the selected environment.
 
 ## Testing
 
-Backend:
+### Backend
 
 ```powershell
 cd Backend
-python -m pytest
+python -m pytest -q
 ```
 
-Frontend:
+### Frontend
 
 ```powershell
-cd frontend-guide/Frontend
+cd Frontend
 node --test tests/*.test.mjs
 ```
 
-Latest confirmed automated results:
+Latest confirmed backend result:
 
-- Backend: 155 passed
-- Frontend: 31 passed
-- Total: 186 passed
+- **410 tests passed**
+- 1 warning
+
+The previously confirmed frontend result was 31 passed. A new full frontend regression run is pending.
 
 ## Development Progress
 
@@ -189,33 +216,50 @@ Latest confirmed automated results:
 | 3 | Fitness Assessment | Completed |
 | 4 | Nutrition Calculator | Completed |
 | 5 | AI Workout Generation | Completed |
-| 6 | Adaptive Scheduling | Pending |
-| 7 | Dashboard and Core MVP | Pending |
-| 7.5 | Frontend Finalization | Pending |
-| 8 | Supporting Features | Pending |
-| 9 | Deployment | Pending |
+| 6 | Adaptive Scheduling | Implemented locally |
+| 7 | Dashboard and Core MVP | Core implemented |
+| 7.5 | Frontend Finalization | In Progress |
+| 8 | Supporting Features | Partially Completed |
+| 9 | Deployment | Preparing |
 
-## Current Development Focus
+## Current Limitations
 
-Implement adaptive scheduling using deterministic Python logic without unnecessary AI requests.
+- Production deployment and live application verification are pending.
+- Other members' profiles and Following are unfinished.
+- Saved posts, reporting, and streak sharing are deferred.
+- Administrative functionality requires further integration.
+- Some frontend functionality remains under development.
+- Fitness recommendations rely on user-provided information and do not provide real-time physical activity tracking.
 
-Complete core MVP functionality before final UI/UX refinement.
+## Security
 
-## Known Limitations
+- Backend JWT verification.
+- Protected API endpoints.
+- Supabase Row-Level Security.
+- Server-side validation.
+- Resource ownership enforcement.
+- Private storage for user images.
+- Service-role credentials restricted to the backend.
 
-- Workout regeneration is deferred.
-- Exercise catalog expansion is planned.
-- Remaining live security verification is documented.
-- Password recovery requires further verification.
-- Supporting features are not yet integrated with the backend.
-- Some frontend pages still use mock data.
+Never commit `.env` files or private API keys.
 
-## Architecture Principle
+## Project Documentation
 
-Python controls the rules.
+Additional technical documentation is available in the `docs/` directory.
 
-AI handles personalization.
+- [Project Plan](docs/PROJECT_PLAN.md)
+- [Website Flow](docs/WEBSITE_FLOW.md)
+- [Entity Relationship Diagram](docs/ERD.md)
+- [Feature Tracker](docs/FEATURE_TRACKER.md)
+- [Development Phases](docs/PHASES.md)
+- [Project Checklist](docs/CHECKLIST.md)
 
-Supabase manages persistent data.
+## Architecture Philosophy
 
-Frontend handles presentation.
+**Python controls the rules.**
+
+**AI handles personalization.**
+
+**Supabase manages persistent data.**
+
+**Frontend handles presentation.**
