@@ -99,26 +99,28 @@ export function mountSidebar(active,{admin=false,locked=false,setup=null,base=''
   if (!USE_MOCK && !admin && !locked &&
       setup !== 'complete' && lockPlan === null) {
 
-    const options = {
-      admin, locked, setup, base, total,
-      user, assessmentHref
-    };
+  const options = {
+    admin, locked, setup, base, total,
+    user, assessmentHref
+  };
 
-    mountSidebar(active, {...options, lockPlan: true});
-
-    api('/assessment')
-      .then(result => {
-        mountSidebar(active, {
-          ...options,
-          lockPlan: !result.answers
-        });
-      })
-      .catch(() => {
-        // Keep features locked if verification fails.
+  api('/assessment')
+    .then(result => {
+      mountSidebar(active, {
+        ...options,
+        lockPlan: !result.answers
       });
+    })
+    .catch(() => {
+      // Fail closed: keep plan features locked if verification fails.
+      mountSidebar(active, {
+        ...options,
+        lockPlan: true
+      });
+    });
 
-    return;
-  }
+  return;
+}
 
   const el=document.getElementById('sidebar');
   const setupMode=locked||setup==='complete';
@@ -186,3 +188,4 @@ export async function refreshReportBadge(){
     nameLink(el,open?count:''); // the link has its own aria-label, so the count is added there too
   }catch{ el.hidden=true; nameLink(el,''); }
 }
+
