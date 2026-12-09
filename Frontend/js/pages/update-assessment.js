@@ -113,9 +113,16 @@ function readForm() {
   setError('ua-days', days.length ? '' : 'Pick at least one training day.');
   if (!days.length && !firstBad) firstBad = $('.ua-day');
   if (firstBad) { firstBad.focus(); return {}; }
+  const selectedSession = $('input[name="session"]:checked');
+
+if (!selectedSession) {
+  toast('Please select a session length.');
+  $('input[name="session"]')?.focus();
+  return {};
+}
   Object.assign(answers, {
     sex: $('#ua-sex').value, activity: $('#ua-activity').value, goal: $('#ua-goal').value, experience: $('#ua-experience').value,
-    equipment: $('#ua-equipment').value, days, session: Number($('input[name="session"]:checked').value),
+    equipment: $('#ua-equipment').value, days, session: Number(selectedSession.value),
   });
   return {answers};
 }

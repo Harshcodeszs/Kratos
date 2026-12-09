@@ -402,7 +402,21 @@ export async function getAssessmentAnswers() {
     await wait(250);
     return clone({answers: server().assessment});
   }
-  return api('/assessment');
+
+  const result = await api('/assessment');
+  if (!result.answers) return result;
+
+  const a = result.answers;
+
+  return {
+    ...result,
+    answers: {
+      ...a,
+      height: a.heightCm,
+      weight: a.weightKg,
+      session: Number(a.sessionMinutes)
+    }
+  };
 }
 /**
  * "Rebuild plans": save the new answers, then recalculate nutrition targets, build a new workout plan and move the schedule to match.
@@ -436,18 +450,12 @@ const saved = await saveAssessment({
 
 onStage?.('nutrition', 'active');
 
-const nutrition = await api('/nutrition-plan');
-if (!nutrition.plan) {
-  await api('/nutrition-plan', {method: 'POST'});
-}
+await api('/nutrition-plan', {method: 'POST'});
 
 onStage?.('nutrition', 'done');
 onStage?.('workout', 'active');
 
-const workout = await api('/workout-plan');
-if (!workout.plan) {
-  await api('/workout-plan', {method: 'POST'});
-}
+await api('/workout-plan', {method: 'POST'});
 
 const [currentNutrition, currentWorkout] = await Promise.all([
   api('/nutrition-plan'),

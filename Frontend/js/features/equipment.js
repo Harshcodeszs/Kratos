@@ -72,7 +72,12 @@ export function confirmationOptions(items) {
 export function confirmedEquipment(answers, text, selected) {
   const allowed = new Set(recognizeEquipment(text).map(item => item.code).filter(Boolean));
   const extras = answers.equipment === 'full-gym';
-  const codes = [...new Set((answers.equipmentMajor ?? []).filter(code => code !== 'none'))];
+  const codes = [...new Set(
+  (answers.equipmentMajor ?? []).filter(code =>
+    code !== 'none' &&
+    (!extras || !FULL_GYM_BASE.includes(code))
+  )
+)];
   for (const code of selected) {
     if (allowed.has(code) && (!extras || !FULL_GYM_BASE.includes(code)) && !codes.includes(code)) codes.push(code);
   }
