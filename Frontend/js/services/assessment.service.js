@@ -5,6 +5,7 @@ import {api} from '../core/api.js';
 import {getSession} from '../core/auth.js';
 import {pruneAnswers} from '../features/assessment-steps.js';
 import {recognizeEquipment, confirmationOptions} from '../features/equipment.js';
+import {FULL_GYM_BASE} from '../features/equipment.js';
 
 // Draft = {answers, plan?}. Where a person can resume is worked out from the answers themselves (see features/assessment-steps.js).
 // `plan` is only present once the plan has been created, which is also what unlocks the workspace.
@@ -50,7 +51,29 @@ export async function clearDraft() {
 
 export async function saveAssessment(answers) {
   if (USE_MOCK) throw new Error('Use createPlan for the mock preview.');
-  const result = await api('/assessment', {method: 'PUT', body: JSON.stringify({answers: pruneAnswers(answers)})});
+
+  const payload = {...pruneAnswers(answers)};
+
+  if (payload.equipment === 'full-gym') {
+    const extras = [...new Set(
+      (payload.equipmentMajor ?? []).filter(
+        code => !FULL_GYM_BASE.includes(code) && code !== 'none'
+      )
+    )];
+
+    payload.equipmentMajor = extras.length ? extras : ['none'];
+    delete payload.dumbbellMax;
+
+    if (!extras.includes('custom')) {
+      delete payload.equipmentMajorCustom;
+    }
+  }
+
+  const result = await api('/assessment', {
+    method: 'PUT',
+    body: JSON.stringify({answers: payload})
+  });
+
   await clearDraft();
   return result;
 }
