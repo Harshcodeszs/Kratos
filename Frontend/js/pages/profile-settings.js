@@ -64,7 +64,8 @@ function comingSoon(label) {
 
 function render() {
   const p = profile;
-  $('#pf').innerHTML = `
+ $('#pf').innerHTML = `
+    ${publicCardHtml(p)}
     <div class="pf-col">
       <section class="card pf-card" aria-labelledby="acc-title">
         <h2 class="pf-title" id="acc-title">Account details</h2>
@@ -87,7 +88,7 @@ function render() {
             <a href="../auth/forgot-password.html">request a password reset link</a>.</p>`}
         </form>
       </section>
-      ${publicCardHtml(p)}
+
     </div>
 
     <div class="pf-col">
