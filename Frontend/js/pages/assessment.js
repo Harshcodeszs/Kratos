@@ -6,7 +6,7 @@ import {requireAuth, getSession} from '../core/auth.js';
 import {USE_MOCK} from '../core/config.js';
 import {mountSidebar} from '../components/sidebar.js';
 import {toast} from '../components/toast.js';
-import {loadDraft, saveDraft, interpretCustomText, createPlan, saveAssessment} from '../services/assessment.service.js';
+import {clearDraft, loadDraft, saveDraft, interpretCustomText, createPlan, saveAssessment} from '../services/assessment.service.js';
 import {DAYS, flowFor, frontierIndex, isAnswered, validateStep, validateCustom, pruneAnswers, summarize, isComplete, formatPlan, equipmentBranchReset} from '../features/assessment-steps.js';
 import {confirmedEquipment, confirmationOptions, equipmentOptions} from '../features/equipment.js';
 
@@ -18,6 +18,7 @@ let current = 'age';         // id of the step on screen
 let focusCustom = false;     // set by "Edit my answer" so the text box is focused when we land back on the source step
 let plan = null;             // exists once "Create my plan & unlock" has finished; this is what unlocks the workspace
 let saved = false;
+let revision = null;
 let dirty = false;
 let editing = false;         // true while changing an answer from the review screen: Save returns to the review
 let building = false;        // true while the calibrating checklist is running
@@ -320,8 +321,9 @@ async function startBuild() {
     button.disabled = true;
     button.textContent = 'Saving…';
     try {
-      const result = await saveAssessment(answers);
+      const result = await saveAssessment(answers, {expectedRevision: revision});
       answers = result.answers;
+      revision = result.revision;
       saved = true;
       dirty = false;
       go('saved');
@@ -331,6 +333,13 @@ async function startBuild() {
         : 'We couldn’t save your assessment. Your draft is still on this device; try again.');
       button.disabled = false;
       button.textContent = 'Save assessment';
+      if (error?.code === 'STALE_ASSESSMENT' && !$('#reload-assessment')) {
+        button.after(el('button', {
+          id: 'reload-assessment', type: 'button', class: 'btn btn--ghost',
+          text: 'Discard draft and load saved answers',
+          onclick: async () => { await clearDraft(); location.reload(); },
+        }));
+      }
     } finally { building = false; }
     return;
   }
@@ -362,7 +371,7 @@ async function loadUnderstanding(s) {
       const {items} = await interpretCustomText({kind: s.kind, text});
       entry = {text, items};
       remember({understood: {...answers.understood, [s.textKey]: entry}});
-      saveDraft({answers});
+      saveDraft({answers, revision});
     } catch {
       entry = {text, items: null}; // not cached: we'll try again next time
     }
@@ -491,7 +500,7 @@ async function onSubmit(e) {
   };
   remember(res.patch);
   $('#next').disabled = true;
-  try { await saveDraft({answers}); }
+  try { await saveDraft({answers, revision}); }
   catch {
     $('#next').disabled = false;
     toast('Your browser cannot save this draft. Check storage settings before continuing.');
@@ -509,7 +518,7 @@ async function onConfirm(s) {
       $$('input[name="confirmed-equipment"]:checked').map(input => input.value));
   }
   remember(patch);
-  await saveDraft({answers});
+  await saveDraft({answers, revision});
   go(nextAfter(s.id));
 }
 
@@ -522,7 +531,7 @@ async function onBack() {
   const res = collect(flow[indexOf(current)], {strict: false}); // keep whatever is valid, never block going back
   if (res?.patch) {
     remember(res.patch);
-    try { await saveDraft({answers}); }
+    try { await saveDraft({answers, revision}); }
     catch { toast('Your draft could not be saved on this device.'); }
   }
   if (res?.patch) dirty = true;
@@ -549,7 +558,7 @@ $('#step-form').addEventListener('change', (e) => {
   if (e.target.name === 'answer' && e.target.type !== 'text') { $('#choice')?.removeAttribute('data-invalid'); $('#answer-error').hidden = true; }
 });
 try {
-  ({answers = {}, plan = null, saved = false, dirty = false} = await loadDraft());
+  ({answers = {}, plan = null, saved = false, dirty = false, revision = null} = await loadDraft());
   flow = flowFor(answers);
   current = resolveStart();
   if (location.hash !== `#${current}`) history.replaceState(null, '', `#${current}`);

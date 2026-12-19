@@ -177,7 +177,7 @@ export async function confirmRestore({scheduleId, revision}) {
  *  reminders: {email, scheduleChanges}, streak: {current}}
  * A day with `short: null` is a rest day. "n of m workouts done" is worked out from `days` by the page.
  */
-export async function getSchedule({initialize = true} = {}) {
+export async function getSchedule({initialize = true, assessmentRevision} = {}) {
   if (USE_MOCK) {
     if (!server) {
       const [{answers}, profile] = await Promise.all([getAssessmentAnswers(), getProfile()]);
@@ -189,13 +189,14 @@ export async function getSchedule({initialize = true} = {}) {
     }
     return clone(server);
   }
+  const query = assessmentRevision == null ? '' : `?assessmentRevision=${encodeURIComponent(assessmentRevision)}`;
   let data;
   try {
-    data = await api('/schedule');
+    data = await api(`/schedule${query}`);
   } catch (error) {
     if (!initialize || error.status !== 409 || !['SCHEDULE_HORIZON_INCOMPLETE', 'SCHEDULE_NOT_INITIALIZED'].includes(error.code)) throw error;
-    await api('/schedule/initialize', {method: 'POST'});
-    data = await api('/schedule');
+    await api(`/schedule/initialize${query}`, {method: 'POST'});
+    data = await api(`/schedule${query}`);
   }
   realRoutine = data.routine;
   return realSchedule(data);

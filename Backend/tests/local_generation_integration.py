@@ -1,11 +1,11 @@
-﻿"""Explicit local-only end-to-end check for migration 017 and the API cutover.
+﻿"""Explicit local-only end-to-end check for the versioned plan lifecycle.
 
 Run from ``Backend``::
 
     .venv\\Scripts\\python.exe tests\\local_generation_integration.py
 
 Creates a scratch database inside the existing ``kratos-schedule-lab`` cluster,
-clones the current local schema from ``postgres`` (001-014), applies 015-017,
+clones the current local schema from ``postgres`` (001-014), applies 015-017 and 027,
 starts a transient PostgREST container against the scratch database, then
 drives the real FastAPI app. Groq and the auth server are replaced with local
 stand-ins; every database read/write goes through PostgREST and PostgreSQL.
@@ -40,7 +40,7 @@ HOST_PORT = 54499
 BASE_URL = f"http://127.0.0.1:{HOST_PORT}"
 JWT_SECRET = "super-secret-jwt-token-with-at-least-32-characters-long"
 MIGRATIONS = ("015_exercise_training_metadata.sql", "016_supplement_guidance.sql",
-              "017_assessment_regeneration.sql")
+              "017_assessment_regeneration.sql", "027_assessment_rebuild_retries.sql")
 
 
 def run(command, *, input_bytes=None, ok=True):
@@ -291,6 +291,25 @@ def main():
         body = response.json()
         check(body["status"] == "draft" and body["plan"], f"nutrition draft: {body}")
         first_nutrition = body["plan"]["id"]
+        psql(f"""
+        insert into public.supplement_recommendation(assessment_id, supplement_id)
+        select '{assessment_id}', supplement_id from public.supplement order by supplement_id limit 1;
+        """)
+        assessment = client.get("/api/assessment", headers=headers).json()
+        revision = assessment["revision"]
+        unchanged = {
+            "answers": {key: value for key, value in assessment["answers"].items()
+                        if key != "physicalLimitations"},
+            "expectedRevision": revision,
+        }
+        response = client.put("/api/assessment", json=unchanged, headers=headers)
+        check(response.status_code == 200 and response.json()["revision"] == revision,
+              f"unchanged save altered revision: {response.text}")
+        body = client.get("/api/nutrition-plan", headers=headers).json()
+        check(body["status"] == "draft" and body["plan"]["id"] == first_nutrition,
+              f"unchanged save discarded the draft: {body}")
+        check(scalar(f"select count(*) from public.supplement_recommendation where assessment_id = '{assessment_id}';") == "1",
+              "unchanged save removed supplement guidance")
         body = client.get("/api/workout-plan", headers=headers).json()
         check(body == {"plan": None, "status": "draft"}, f"workout draft read: {body}")
 
@@ -322,6 +341,8 @@ def main():
         revision = scalar(f"select revision from public.fitness_assessment "
                           f"where assessment_id = '{assessment_id}';")
         check(revision == "2", f"revision did not bump: {revision}")
+        check(scalar(f"select count(*) from public.supplement_recommendation where assessment_id = '{assessment_id}';") == "0",
+              "assessment edit retained stale supplement guidance")
         body = client.get("/api/nutrition-plan", headers=headers).json()
         check(body == {"plan": None, "status": "regeneration_required"},
               f"nutrition after edit: {body}")
@@ -345,12 +366,12 @@ def main():
         second_plan = body["plan"]["id"]
         check(second_plan != first_plan, "workout plan was reused")
 
-        print("7. availability is carried forward and old future work is cancelled")
+        print("7. newly selected availability is used and old future work is cancelled")
         response = client.post("/api/schedule/initialize", headers=headers)
         check(response.status_code == 200, f"schedule reinit: {response.text}")
         body = client.get("/api/schedule", headers=headers).json()
-        check(body["availability"]["days"] == ["mon", "wed"],
-              f"carried availability: {body['availability']}")
+        check(body["availability"]["days"] == ["tue", "thu"],
+              f"updated availability: {body['availability']}")
         active = scalar(f"""select count(*) from public.plan_generation
                             where assessment_id='{assessment_id}' and state='active';""")
         stale = scalar(f"""select count(*) from public.plan_generation

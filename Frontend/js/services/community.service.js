@@ -2,7 +2,7 @@
 import {USE_MOCK} from '../core/config.js';
 import {MOCK} from '../mock/mock-data.js';
 import {api} from '../core/api.js';
-import {currentPublicProfile, tenureOf, coverCssOf, followListsOf, setFollowEdge, onProfileChange} from './profile.service.js'; // mock only: the person's own picture, bio, tenure and the follow lists
+import {currentPublicProfile, tenureOf, coverCssOf, followListsOf, setFollowEdge, onProfileChange, COVER_PRESETS} from './profile.service.js';
 import {addMockReport, getHiddenContent} from './admin.service.js'; // mock only: reports and removals are shared with the admin pages (kratos_admin_reports)
 
 
@@ -87,10 +87,9 @@ export async function getFeed({tab, cursor = null}) {
  *   postCount, posts: [post]}}                           // posts: every visible post of theirs, newest first, in the same shape as getFeed() posts
  * Rejects (Error 'NOT_FOUND') for an unknown member. Posts an admin removed are left out.
  * Mock: follow lists come from MOCK.memberProfiles plus whatever the person changed (localStorage `kratos_follow_graph:<email>`).
- * TODO: backend: GET /community/authors/:authorId/profile?include=followers,following,posts -> {profile}. Page the lists and posts when they get long.
- * Only public fields: never an email or any private data.
+ * Real mode returns community-visible details and one page of read-only posts.
  */
-export async function getMemberProfile(userId) {
+export async function getMemberProfile(userId, {cursor} = {}) {
   if (USE_MOCK) {
     await wait(250);
     const s = server();
@@ -116,8 +115,18 @@ export async function getMemberProfile(userId) {
       postCount: posts.length, posts,
     }});
   }
-  // TODO: backend: GET /community/authors/:authorId/profile?include=followers,following,posts -> {profile}. 404 when the member does not exist or was deleted.
-  return api(`/community/authors/${userId}/profile?include=followers,following,posts`);
+  const query = cursor ? `?${new URLSearchParams({cursor})}` : '';
+  const {profile, posts, nextCursor} = await api(`/community/authors/${encodeURIComponent(userId)}/profile${query}`);
+  return {
+    profile: {
+      ...profile,
+      coverCss: coverCssOf(Object.hasOwn(COVER_PRESETS, profile.coverBg) ? profile.coverBg : null),
+      tenure: tenureOf(profile.trainingSince),
+      mine: false,
+      posts: posts.map(post => ({...post, author: profile.name, authorAvatar: profile.avatar, topic: 'Community'})),
+    },
+    nextCursor,
+  };
 }
 
 export async function getMyCommunityProfilePosts() {

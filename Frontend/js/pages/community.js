@@ -55,8 +55,7 @@ const redraw = (sel) => (view === 'post' ? renderPost(sel) : renderFeed(sel));
 // ---------- shared pieces ----------
 // A name or picture that opens the member's profile page (profile.html?id=<authorId>). The picture link is for mouse and touch only
 // (the name next to it is the keyboard and screen reader one). Without an author id (should not happen) the name is plain text.
-const canOpenProfile = (aid) =>
-  !!aid && (USE_MOCK || aid === getSession()?.id);
+const canOpenProfile = (aid) => Boolean(aid);
 const profileHref = (aid) => `profile.html?id=${encodeURIComponent(aid)}`;
 const whoName = (name, aid) => (canOpenProfile(aid) ? `<a class="cm-who-btn" href="${esc(profileHref(aid))}" aria-label="View ${esc(name)}’s profile">${esc(name)}</a>` : esc(name));
 const whoAvatar = (name, src, aid, pid, cls) => (canOpenProfile(aid)

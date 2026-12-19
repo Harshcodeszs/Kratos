@@ -71,9 +71,10 @@ def signed_url(http, project_url: str, publishable_key: str, token: str, path: s
     response = http.post(_url(project_url, "sign", path), json={"expiresIn": 900},
                          headers=_headers(publishable_key, token))
     response.raise_for_status()
-    relative = response.json().get("signedURL", "")
+    result = response.json()
+    relative = result.get("signedURL") if isinstance(result, dict) else None
     expected = f"/object/sign/{BUCKET}/{quote(path, safe='/')}?"
-    if not relative.startswith(expected):
+    if not isinstance(relative, str) or not relative.startswith(expected):
         raise ValueError("Invalid Storage response")
     return f"{project_url.rstrip('/')}/storage/v1{relative}"
 

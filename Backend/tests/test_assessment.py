@@ -38,9 +38,15 @@ def client():
                 return httpx.Response(200, json=[database["assessment"]] if database["assessment"] else [])
             values = __import__("json").loads(request.content)
             if request.method == "POST":
-                database["assessment"] = {"assessment_id": str(uuid4()), **values}
+                database["assessment"] = {"assessment_id": str(uuid4()), "revision": 1, **values}
                 return httpx.Response(201, json=[database["assessment"]])
-            database["assessment"].update(values)
+            row = database["assessment"]
+            if database.pop("concurrent_save", False):
+                row.update(fitness_goal="cutting", revision=row["revision"] + 1)
+            if "revision" in request.url.params and request.url.params["revision"] != f"eq.{row['revision']}":
+                return httpx.Response(200, json=[])
+            if any(row.get(key) != value for key, value in values.items()):
+                row.update(values, revision=row["revision"] + 1)
             return httpx.Response(200, json=[database["assessment"]])
         if request.url.path.endswith(("/nutrition_plan", "/workout_plan")):
             return httpx.Response(200, json=[{"id": "already-generated"}] if database["dependent"] else [])
@@ -69,17 +75,17 @@ def test_limitations_update_allowed_even_when_plans_exist(client):
     http, seen, database = client
     assert http.put("/api/assessment", json={"answers": ANSWERS}, headers=auth()).status_code == 200
     result = http.patch("/api/assessment/limitations",
-                        json={"physicalLimitations": ["avoid_impact"]}, headers=auth())
+                        json={"physicalLimitations": ["avoid_impact"], "expectedRevision": 1}, headers=auth())
     assert result.status_code == 200
     assert result.json()["physicalLimitations"] == ["avoid_impact"]
     assert seen[-1].method == "PATCH"
     assert __import__("json").loads(seen[-1].content) == {"physical_limitations": ["avoid_impact"]}
     assert http.patch("/api/assessment/limitations",
-                      json={"physicalLimitations": ["unknown"]}, headers=auth()).status_code == 422
+                       json={"physicalLimitations": ["unknown"], "expectedRevision": 2}, headers=auth()).status_code == 422
     # Plans may exist; the regeneration trigger stales them, not the edit gate.
     database["dependent"] = True
     result = http.patch("/api/assessment/limitations",
-                        json={"physicalLimitations": []}, headers=auth())
+                        json={"physicalLimitations": [], "expectedRevision": 2}, headers=auth())
     assert result.status_code == 200
     assert result.json()["physicalLimitations"] == []
 
@@ -103,7 +109,7 @@ def test_put_creates_only_own_complete_erdbound_assessment(client):
     http, seen, database = client
     result = http.put("/api/assessment", json={"answers": ANSWERS}, headers=auth())
     assert result.status_code == 200
-    assert result.json() == {"answers": ANSWERS}
+    assert result.json() == {"answers": ANSWERS, "revision": 1}
     assert database["assessment"]["user_id"] == USER
     write = [r for r in seen if r.method == "POST"][0]
     assert write.headers["authorization"] == "Bearer valid"
@@ -119,13 +125,50 @@ def test_put_updates_existing_assessment_without_changing_identity(client):
     http, seen, _ = client
     assert http.put("/api/assessment", json={"answers": ANSWERS}, headers=auth()).status_code == 200
     changed = {**ANSWERS, "goal": "maintenance", "days": ["sun"]}
-    result = http.put("/api/assessment", json={"answers": changed}, headers=auth())
+    result = http.put("/api/assessment", json={"answers": changed, "expectedRevision": 1}, headers=auth())
     assert result.status_code == 200
     assert result.json()["answers"] == changed
     writes = [r for r in seen if r.method == "PATCH"]
     assert len(writes) == 1
     assert writes[0].url.params["user_id"] == f"eq.{USER}"
+    assert writes[0].url.params["revision"] == "eq.1"
     assert "user_id" not in __import__("json").loads(writes[0].content)
+
+
+def test_identical_resubmission_keeps_revision_and_stale_changes_do_not_write(client):
+    http, seen, _ = client
+    http.put("/api/assessment", json={"answers": ANSWERS}, headers=auth())
+    changed = {**ANSWERS, "goal": "maintenance"}
+    assert http.put("/api/assessment", json={"answers": changed, "expectedRevision": 1}, headers=auth()).json()["revision"] == 2
+    retry = http.put("/api/assessment", json={"answers": changed, "expectedRevision": 2}, headers=auth())
+    assert retry.json()["revision"] == 2
+    for envelope in ({"expectedRevision": 1}, {}):
+        response = http.put("/api/assessment", json={"answers": ANSWERS, **envelope}, headers=auth())
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "STALE_ASSESSMENT"
+    assert sum(r.method == "PATCH" for r in seen) == 2
+
+
+def test_concurrent_save_between_read_and_patch_returns_conflict(client):
+    http, _, database = client
+    http.put("/api/assessment", json={"answers": ANSWERS}, headers=auth())
+    database["concurrent_save"] = True
+    response = http.put("/api/assessment", json={
+        "answers": {**ANSWERS, "goal": "maintenance"}, "expectedRevision": 1,
+    }, headers=auth())
+    assert response.status_code == 409
+    assert database["assessment"]["fitness_goal"] == "cutting"
+
+
+def test_stale_movement_limits_do_not_replace_current_restrictions(client):
+    http, _, database = client
+    http.put("/api/assessment", json={"answers": ANSWERS}, headers=auth())
+    database["assessment"].update(physical_limitations=["avoid_floor"], revision=2)
+    response = http.patch("/api/assessment/limitations", json={
+        "physicalLimitations": [], "expectedRevision": 1,
+    }, headers=auth())
+    assert response.status_code == 409
+    assert database["assessment"]["physical_limitations"] == ["avoid_floor"]
 
 
 def test_categorized_equipment_is_saved_without_rewriting_legacy_answers(client):
@@ -137,7 +180,7 @@ def test_categorized_equipment_is_saved_without_rewriting_legacy_answers(client)
     result = http.put("/api/assessment", json={"answers": {
         **ANSWERS, "equipment": "full-gym", "equipmentMajor": ["kettlebell", "rowing_machine"],
         "dumbbellMax": None,
-    }}, headers=auth())
+    }, "expectedRevision": 1}, headers=auth())
     assert result.status_code == 200
     assert result.json()["answers"]["equipmentMajor"] == ["kettlebell", "rowing_machine"]
     assert database["assessment"]["available_equipment"] == {
@@ -167,7 +210,7 @@ def test_updates_are_allowed_when_dependent_plans_exist(client):
     assert http.put("/api/assessment", json={"answers": ANSWERS}, headers=auth()).status_code == 200
     database["dependent"] = True
     changed = {**ANSWERS, "goal": "maintenance"}
-    result = http.put("/api/assessment", json={"answers": changed}, headers=auth())
+    result = http.put("/api/assessment", json={"answers": changed, "expectedRevision": 1}, headers=auth())
     assert result.status_code == 200
     assert result.json()["answers"] == changed
     assert sum(r.method == "PATCH" for r in seen) == 1

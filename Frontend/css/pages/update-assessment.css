@@ -65,3 +65,9 @@
   .ua-day{height:40px;font-size:11px}
 }
 @media (prefers-reduced-motion:reduce){.ua-day,.ua-seg__item span,.ua-btn{transition:none}}
+.ua-equipment-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: .5rem .75rem;
+}
+#ua-resume[hidden] { display: none; }

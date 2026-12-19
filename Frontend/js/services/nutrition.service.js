@@ -15,17 +15,34 @@ function sharePercents(kcals) {
   return floors;
 }
 
-/** "About +200 kcal for lean gain": the gap between the daily target and what the body burns (TDEE). */
-function targetNote(goalKey, calories, tdee) {
-  const gap = Math.round(Math.abs(calories - tdee) / 10) * 10;
-  if (goalKey === 'lean-bulk') return `About +${gap} kcal for lean bulking`;
-  if (goalKey === 'cutting') return `About −${gap} kcal for cutting`;
-  return 'About the same as your daily energy use';
+const GOAL_GUIDE = {
+  'lean-bulk': {balance: 'Surplus', label: 'lean bulking',
+    explanation: 'For lean bulking, this surplus provides extra energy to support muscle gain alongside strength training.'},
+  cutting: {balance: 'Deficit', label: 'cutting',
+    explanation: 'For cutting, this deficit is intended to support gradual weight loss.'},
+  conditioning: {balance: 'Maintenance', label: 'conditioning',
+    explanation: 'For conditioning, matching your estimated daily energy use is a starting point to help fuel conditioning sessions.'},
+  maintenance: {balance: 'Maintenance', label: 'maintenance',
+    explanation: 'This target matches your estimated daily energy use as a starting point for maintaining your weight.'},
+};
+
+function targetGuide(goalKey, calories, tdee) {
+  // Saved calorie values have two decimal places. Compare hundredths to avoid
+  // floating-point artifacts while still showing a small nonzero difference.
+  const difference = (Math.round(calories * 100) - Math.round(tdee * 100)) / 100;
+  const balance = difference < 0 ? 'Deficit' : difference > 0 ? 'Surplus' : 'Maintenance';
+  const goal = GOAL_GUIDE[goalKey];
+  let goalExplanation = 'Your saved target is a starting estimate for your fitness goal.';
+  if (goal) {
+    goalExplanation = balance === goal.balance ? goal.explanation
+      : `Kratos usually pairs ${goal.label} with a ${goal.balance.toLowerCase()} target. Your saved target is a ${balance.toLowerCase()} target.`;
+  }
+  return {balance, difference, goalExplanation};
 }
 
 /**
  * Everything the nutrition screen shows. Expected shape (the page only reads these fields):
- * {goal: {key, label, level}, bmr, tdee, calories, targetNote,
+ * {goal: {key, label, level}, bmr, tdee, calories, targetGuide: {balance, difference, goalExplanation},
  *  macros: [{key: 'protein'|'carbs'|'fats', label, grams, kcal, percent}],
  *  guidance: {lead, body, note}, disclaimer,
  *  meals: [{name, desc, kcal}], mealsNote, pdf: {workoutSummary}}
@@ -45,8 +62,13 @@ export async function generateNutritionPlan() {
 
 export async function getNutritionPlan() {
   if (USE_MOCK) {
+    const {bmr, tdee, calories, protein, carbs, fat} = MOCK.targets;
+    const {goal, ...details} = structuredClone(MOCK.nutrition);
     return {
-      plan: structuredClone(MOCK.nutritionPlan),
+      plan: {...present({
+        goal: {...goal, key: 'lean-bulk'},
+        plan: {bmr, tdee, daily_calories: calories, protein, carbohydrates: carbs, fat},
+      }), ...details},
       status: 'active',
     };
   }
@@ -67,7 +89,7 @@ function present(result) {
   const percents = sharePercents(kcals);
   return {
     goal: result.goal, bmr: p.bmr, tdee: p.tdee, calories: p.daily_calories,
-    targetNote: targetNote(result.goal.key, p.daily_calories, p.tdee),
+    targetGuide: targetGuide(result.goal.key, p.daily_calories, p.tdee),
     macros: rows.map(([key, label, grams], i) => ({key, label, grams, kcal: kcals[i], percent: percents[i]})),
     guidance: {lead: 'A starting estimate, not a strict rule.', body: p.explanation, note: ''},
     disclaimer: 'Estimates only. Consult a qualified professional for medical or dietary needs.',

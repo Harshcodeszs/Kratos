@@ -7,10 +7,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app import profile
+from app import community, profile
 from app.supabase_client import SupabaseREST
 
 USER = str(uuid4())
+MEMBER = str(uuid4())
+
+
+def member_path(member_id=MEMBER):
+    return f"/api/community/authors/{member_id}/profile"
 
 SAMPLE = {
     "postCount": 1,
@@ -29,6 +34,134 @@ SAMPLE = {
 }
 
 
+def test_member_requires_authentication(client):
+    http, requests, _ = client
+    assert http.get(member_path()).status_code == 401
+    assert requests == []
+
+
+@pytest.mark.parametrize(("status", "code", "expected"), [
+    (400, "P0002", 404), (404, "PGRST202", 503), (403, "42501", 403),
+])
+def test_member_rpc_failure_is_sanitized(client, monkeypatch, status, code, expected):
+    http, _, state = client
+    monkeypatch.setattr(community, "avatar_write_key", lambda _: "service-test-key")
+    state.update(status=status, member_payload={"code": code, "message": "private details"})
+    response = http.get(member_path(), headers={"Authorization": "Bearer valid"})
+    assert response.status_code == expected
+    assert "private details" not in response.text
+
+
+def test_member_only_signs_owned_paths_and_returns_allowlisted_fields(client, monkeypatch):
+    http, requests, state = client
+    avatar = f"{MEMBER}/{uuid4()}.webp"
+    mismatch = f"{USER}/{uuid4()}.webp"
+    post_id = str(uuid4())
+    created = "2026-12-09T10:00:00+00:00"
+    state["member_payload"] = {
+        "profile": {"id": MEMBER, "name": "Member", "bio": "Training", "coverBg": "night",
+                    "trainingSince": "2025-04", "avatarPath": avatar, "postCount": 11,
+                    "email": "private@example.test", "fitnessAssessment": {"weight": 70}},
+        "posts": [{"id": post_id, "authorId": MEMBER, "caption": "A visible post",
+                   "imagePath": mismatch, "createdAt": created}],
+        "nextCursor": {"id": post_id, "createdAt": created},
+    }
+    monkeypatch.setattr(community, "avatar_write_key", lambda _: "service-test-key")
+    monkeypatch.setattr(community.avatar_storage, "signed_url", lambda *args: "https://signed.example/avatar")
+    monkeypatch.setattr(community.community_storage, "signed_url", lambda *args: pytest.fail("Cross-owner path signed"))
+    response = http.get(member_path(), headers={"Authorization": "Bearer valid"},
+                        params={"cursor": f"{created}|{post_id}"})
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    result = response.json()
+    assert result["profile"] == {"id": MEMBER, "name": "Member", "bio": "Training",
+                                 "coverBg": "night", "trainingSince": "2025-04",
+                                 "avatar": "https://signed.example/avatar", "postCount": 11}
+    assert result["posts"][0]["image"] is None
+    assert result["posts"][0]["text"] == "A visible post"
+    assert result["nextCursor"] == f"{created}|{post_id}"
+    assert avatar not in response.text and mismatch not in response.text
+    rpc = requests[-1]
+    assert rpc.headers["authorization"] == "Bearer service-test-key"
+    assert json.loads(rpc.content) == {"p_viewer_id": USER, "p_member_id": MEMBER,
+                                      "p_cursor_at": created, "p_cursor_id": post_id}
+
+
+def test_invalid_member_cursor_never_calls_the_privileged_rpc(client):
+    http, requests, _ = client
+    response = http.get(member_path(), headers={"Authorization": "Bearer valid"}, params={"cursor": "bad"})
+    assert response.status_code == 422
+    assert not any("/rpc/" in request.url.path for request in requests)
+
+
+@pytest.mark.parametrize("signing_works", [True, False])
+def test_member_post_media_is_optional_even_for_an_authorized_path(client, monkeypatch, signing_works):
+    http, _, state = client
+    photo = f"{MEMBER}/{uuid4()}.webp"
+    state["member_payload"] = {
+        "profile": {"id": MEMBER, "name": "Member", "postCount": 1},
+        "posts": [{"id": str(uuid4()), "authorId": MEMBER, "caption": "Keep this post", "imagePath": photo}],
+        "nextCursor": None,
+    }
+    monkeypatch.setattr(community, "avatar_write_key", lambda _: "service-test-key")
+
+    def sign(*args):
+        assert args[-1] == photo
+        if not signing_works:
+            raise httpx.ConnectError("Storage unavailable")
+        return "https://signed.example/photo"
+
+    monkeypatch.setattr(community.community_storage, "signed_url", sign)
+    response = http.get(member_path(), headers={"Authorization": "Bearer valid"})
+    assert response.status_code == 200
+    post = response.json()["posts"][0]
+    assert post["text"] == "Keep this post"
+    assert post["image"] == ({"src": "https://signed.example/photo", "alt": "Community post photo"} if signing_works else None)
+
+
+@pytest.mark.parametrize("storage_response", [[], {"signedURL": 7}])
+def test_malformed_member_avatar_response_keeps_the_profile_visible(client, monkeypatch, storage_response):
+    http, _, state = client
+    state["member_payload"] = {
+        "profile": {"id": MEMBER, "name": "Member", "avatarPath": f"{MEMBER}/{uuid4()}.webp"},
+        "posts": [],
+        "nextCursor": None,
+    }
+    state["avatar_signature"] = storage_response
+    monkeypatch.setattr(community, "avatar_write_key", lambda _: "service-test-key")
+    response = http.get(member_path(), headers={"Authorization": "Bearer valid"})
+    assert response.status_code == 200
+    assert response.json()["profile"]["name"] == "Member"
+    assert response.json()["profile"]["avatar"] is None
+
+
+@pytest.mark.parametrize("signing_configured", [True, False])
+def test_own_profile_photo_signing_does_not_hide_the_post(client, monkeypatch, signing_configured):
+    http, _, state = client
+    path = f"{USER}/{uuid4()}.webp"
+    state["payload"] = {**SAMPLE, "posts": [{**SAMPLE["posts"][0], "imagePath": path}]}
+
+    def key(_):
+        if not signing_configured:
+            raise community.HTTPException(503, "Signing unavailable")
+        return "test-key"
+
+    def sign(_http, _url, _key, _token, photo_path):
+        assert photo_path == path
+        return "https://signed.example/photo"
+
+    monkeypatch.setattr(community, "avatar_write_key", key)
+    monkeypatch.setattr(community.community_storage, "signed_url", sign)
+    response = http.get("/api/community/me/posts", headers={"Authorization": "Bearer valid"})
+    assert response.status_code == 200
+    post = response.json()["posts"][0]
+    assert post["caption"] == SAMPLE["posts"][0]["caption"]
+    if signing_configured:
+        assert post["image"]["src"] == "https://signed.example/photo"
+    else:
+        assert post["image"] is None
+
+
 @pytest.fixture
 def client():
     requests = []
@@ -43,6 +176,9 @@ def client():
 
     def respond(request):
         requests.append(request)
+
+        if "/object/sign/profile-avatars/" in request.url.path:
+            return httpx.Response(200, json=state["avatar_signature"])
 
         if request.url.path.endswith("/app_user"):
             return httpx.Response(200, json=[row])
@@ -78,6 +214,9 @@ def client():
                 state["status"],
                 json=state.get("feed_payload"),
             )
+
+        if request.url.path.endswith("/rpc/read_community_member_profile"):
+            return httpx.Response(state["status"], json=state.get("member_payload"))
 
         interaction_rpcs = {
             "update_community_post",

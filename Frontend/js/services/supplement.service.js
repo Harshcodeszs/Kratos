@@ -1,10 +1,11 @@
-// supplement data layer. Pages call these functions; swap mock for real API here.
+// Supplement catalog and self-reported screening requests.
 import {USE_MOCK} from '../core/config.js';
 import {MOCK} from '../mock/mock-data.js';
 import {api} from '../core/api.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const clone = (x) => structuredClone(x);
+const education = {status: 'educational_only', tag: 'Educational only'};
 
 /**
  * The guide list (08). Expected shape (the page only reads these fields):
@@ -18,10 +19,9 @@ export async function getSupplementGuide() {
     const g = MOCK.supplementGuide;
     return clone({
       goal: g.goal, banner: g.banner, checklist: g.checklist,
-      items: g.items.map(({id, name, tag, why, safety}) => ({id, name, tag, why, safety})),
+      items: g.items.map(({id, name, why, safety}) => ({id, name, why, safety, ...education})),
     });
   }
-  // TODO: backend/AI: GET /supplements -> the shape above. The AI/server picks which supplements to show from the saved assessment (goal, diet, health answers).
   return api('/supplements');
 }
 
@@ -38,24 +38,17 @@ export async function getSupplement({id}) {
     const s = g.items.find((x) => x.id === id);
     if (!s) throw new Error('NOT_FOUND');
     return clone({
-      id: s.id, name: s.name, tag: s.tag, goal: g.goal,
-      whatItIs: s.whatItIs, why: s.whyUse, how: s.how, safety: s.safetyList, clinician: s.clinician,
+      id: s.id, name: s.name, ...education, goal: g.goal,
+      whatItIs: s.whatItIs, why: s.whyUse, safety: s.safetyList, clinician: s.clinician,
       optionalNote: g.optionalNote, disclaimer: g.disclaimer,
     });
   }
-  // TODO: backend/AI: GET /supplements/:id -> the shape above (404 for an unknown id). Content should be reviewed text, not free-form AI output.
   return api(`/supplements/${encodeURIComponent(id)}`);
 }
 
-export async function refreshSupplementRecommendations({
-  proteinGapVerified,
-  creatineRelevantVerified,
-}) {
+export async function refreshSupplementRecommendations({expectedRevision, needs, safety}) {
   return api('/supplements/refresh', {
     method: 'POST',
-    body: JSON.stringify({
-      protein_gap_verified: proteinGapVerified,
-      creatine_relevant_verified: creatineRelevantVerified,
-    }),
+    body: JSON.stringify({expectedRevision, needs, safety}),
   });
 }

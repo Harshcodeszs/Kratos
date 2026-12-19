@@ -428,7 +428,7 @@ if (USE_MOCK) {
   });
 }
 
-function showGenerate(assessment) {
+function showGenerate(assessment, assessmentRevision) {
   if (!assessment) {
     $('#wp-panel').innerHTML = `
       <section class="card wp-empty">
@@ -582,7 +582,8 @@ function showGenerate(assessment) {
 
     try {
       if (limitations !== null) {
-        await saveWorkoutLimitations(limitations);
+        const saved = await saveWorkoutLimitations(limitations, assessmentRevision);
+        assessmentRevision = saved.revision;
 
         const confirmed = document.createElement('p');
         confirmed.className = 'muted';
@@ -592,14 +593,8 @@ function showGenerate(assessment) {
         form.replaceWith(confirmed);
       }
 
-      await generateWorkoutPlan();
-location.reload();
-
-      plan = result.plan;
-      activeId = plan.days[0].id;
-
-      $('#wp-panel').innerHTML = originalPanel;
-      render();
+      await generateWorkoutPlan(assessmentRevision);
+      location.reload();
 
     } catch (error) {
       message.textContent = error.status === 422
@@ -656,7 +651,8 @@ if (!USE_MOCK && plan && response.status === 'draft') {
     }
     render();
   } else {
-    showGenerate((await getWorkoutAssessment()).answers);
+    const assessment = await getWorkoutAssessment();
+    showGenerate(assessment.answers, assessment.revision);
   }
   if (USE_MOCK && new URLSearchParams(location.search).get('shorten') === '1') {
     history.replaceState(null, '', location.pathname);

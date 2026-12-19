@@ -1,5 +1,5 @@
 // Athlete profile page: banner, picture, name, bio, "Working out for...", followers and following, then the member's posts.
-// Own profile: profile.html (or ?id=<your id>): Edit profile + Account settings. Another member: profile.html?id=u2: Follow / Following.
+// Own profile: profile.html (or ?id=<your id>). Other members use the same layout in read-only mode.
 // Data comes from services/community.service.js (getMemberProfile, toggleFollowUser, likePost, addComment) and services/profile.service.js (updateMyProfile, uploadAvatar).
 import {$, esc} from '../core/utils.js';
 import {USE_MOCK} from '../core/config.js';
@@ -20,17 +20,20 @@ import {
 } from '../services/community.service.js';
 import {getPublicProfile, updateMyProfile, uploadAvatar, coverCssOf, isCoverValid, tenureOf, COVER_PRESETS, BIO_MAX, AVATAR_TYPES} from '../services/profile.service.js';
 
-requireAuth(); // TODO: backend: also enforce this on the server
+requireAuth();
 
-const me = USE_MOCK ? await getPublicProfile() : getSession(); // real profile loads inside load(), so failures render a retry state
+const me = USE_MOCK ? await getPublicProfile() : getSession() ?? {};
 const requestedId = new URLSearchParams(location.search).get('id');
-if (!USE_MOCK && requestedId && requestedId !== me.id) location.replace('profile.html');
-const profileId = USE_MOCK ? requestedId || me.id : me.id;
+const profileId = requestedId === null ? me.id : USE_MOCK ? requestedId || me.id : requestedId.toLowerCase();
 const isOwn = profileId === me.id;
+const readOnlyMember = !USE_MOCK && !isOwn;
+const MEMBER_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 mountSidebar(isOwn ? 'view-profile' : 'community', {user: {name: getSession()?.name || me.name}});
 
 const root = $('#ap');
 let profile = null;
+let memberCursor = null;
+let memberRequest = 0;
 const openThreads = new Set();
 const pendingLikes = new Set();
 const pendingComments = new Set();
@@ -40,58 +43,83 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 const href = (id) => `profile.html?id=${encodeURIComponent(id)}`;
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
+function memberSessionCurrent() {
+  if (me.id && getSession()?.id === me.id) return true;
+  profile = null;
+  root.innerHTML = '';
+  location.replace(getSession()?.id ? href(profileId) : '../auth/login.html');
+  return false;
+}
+
+const memberUnavailable = error => error?.status === 404;
+
 // ---------- loading ----------
 async function load({silent = false} = {}) {
+  if (!USE_MOCK && !me.id) return;
+  if (readOnlyMember && !memberSessionCurrent()) return;
+  const request = readOnlyMember ? ++memberRequest : null;
   if (!silent) {
     root.setAttribute('aria-busy', 'true');
     root.innerHTML = '<p class="ap-state" role="status">Loading profile…</p>';
   }
   try {
     if (USE_MOCK) {
-  profile = (await getMemberProfile(profileId)).profile;
-} else {
-  profile = await getPublicProfile();
+      profile = (await getMemberProfile(profileId)).profile;
+    } else if (readOnlyMember) {
+      if (!MEMBER_ID.test(profileId)) {
+        renderError(true);
+        return;
+      }
+      const result = await getMemberProfile(profileId);
+      if (request !== memberRequest || !memberSessionCurrent()) return;
+      profile = {...result.profile, mine: false};
+      memberCursor = result.nextCursor;
+    } else {
+      profile = await getPublicProfile();
+      const result = await getMyCommunityProfilePosts();
+      const formatDate = value => {
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? 'Recently' : date.toLocaleDateString();
+      };
 
-  const result = await getMyCommunityProfilePosts();
-
-  const formatDate = (value) => {
-    const date = new Date(value);
-    return Number.isNaN(date.getTime())
-      ? 'Recently'
-      : date.toLocaleDateString();
-  };
-
-  profile.postCount = result.postCount;
-  profile.posts = result.posts.map((p) => ({
-    id: p.id,
-    author: profile.name,
-    authorAvatar: profile.avatar,
-    when: formatDate(p.createdAt),
-    topic: 'Community',
-    text: p.caption || '',
-  image: p.image ?? null,
-  imagePath: p.imagePath,
-    streak: p.streak,
-    edited: p.edited,
-    likes: p.likes,
-    liked: p.liked,
-    mine: true,
-    comments: (p.comments || []).map((c) => ({
-      id: c.id,
-      authorId: c.authorId,
-      author: c.author,
-      text: c.text,
-      when: formatDate(c.createdAt),
-    })),
-  }));
-}
+      profile.postCount = result.postCount;
+      profile.posts = result.posts.map(p => ({
+        id: p.id,
+        author: profile.name,
+        authorAvatar: profile.avatar,
+        when: formatDate(p.createdAt),
+        topic: 'Community',
+        text: p.caption || '',
+        image: p.image ?? null,
+        imagePath: p.imagePath,
+        streak: p.streak,
+        edited: p.edited,
+        likes: p.likes,
+        liked: p.liked,
+        mine: true,
+        comments: (p.comments || []).map(c => ({
+          id: c.id,
+          authorId: c.authorId,
+          author: c.author,
+          text: c.text,
+          when: formatDate(c.createdAt),
+        })),
+      }));
+    }
     document.title = `${profile.name} · Kratos`;
     render();
   } catch (err) {
+    if (readOnlyMember) {
+      if (request !== memberRequest || !memberSessionCurrent()) return;
+      profile = null;
+      memberCursor = null;
+      renderError(memberUnavailable(err));
+      return;
+    }
     if (silent) { toast('We couldn’t refresh this profile.'); return; }
     renderError(err?.message === 'NOT_FOUND');
   } finally {
-    root.setAttribute('aria-busy', 'false');
+    if (!readOnlyMember || request === memberRequest) root.setAttribute('aria-busy', 'false');
   }
 }
 
@@ -102,7 +130,7 @@ function renderError(notFound) {
       <h1 class="ap-empty__title">${notFound ? 'We couldn’t find that member' : 'We couldn’t load this profile'}</h1>
       <p class="muted">${notFound ? 'They may have left the community, or the link is wrong.' : 'Check your connection and try again.'}</p>
       <div class="ap-actions ap-actions--center">
-        <a class="btn ap-btn" href="${USE_MOCK ? 'community.html' : 'profile-settings.html'}">Back to ${USE_MOCK ? 'community' : 'settings'}</a>
+        <a class="btn ap-btn" href="${USE_MOCK || readOnlyMember ? 'community.html' : 'profile-settings.html'}">Back to ${USE_MOCK || readOnlyMember ? 'community' : 'settings'}</a>
         ${notFound ? '' : '<button class="btn btn--primary ap-btn" type="button" id="ap-retry">Try again</button>'}
       </div>
     </div>`;
@@ -117,7 +145,7 @@ function heroHtml(p) {
     : (p.mine ? '<p class="ap-tenure ap-tenure--empty">Add when you started working out</p>' : '');
   const actions = p.mine
     ? '<button class="btn btn--primary ap-btn" type="button" id="ap-edit">Edit profile</button><a class="btn ap-btn" href="profile-settings.html">Account settings</a>'
-    : `<button class="btn ap-btn${p.isFollowing ? '' : ' btn--primary'}" type="button" id="ap-follow" aria-pressed="${p.isFollowing}" aria-label="Follow ${esc(p.name)}">${p.isFollowing ? 'Following' : 'Follow'}</button>`;
+    : USE_MOCK ? `<button class="btn ap-btn${p.isFollowing ? '' : ' btn--primary'}" type="button" id="ap-follow" aria-pressed="${p.isFollowing}" aria-label="Follow ${esc(p.name)}">${p.isFollowing ? 'Following' : 'Follow'}</button>` : '';
   return `
     ${p.mine ? '' : '<a class="ap-back" href="community.html"><span aria-hidden="true">←</span> Community</a>'}
     <section class="card ap-hero" aria-labelledby="ap-name">
@@ -125,13 +153,13 @@ function heroHtml(p) {
       <div class="ap-body">
         ${avatarHtml({name: p.name, src: p.avatar, className: 'ap-ava', max: 2})}
         <div class="ap-id"><h1 id="ap-name">${esc(p.name)}</h1>${tenure}</div>
-        <div class="ap-actions">${actions}</div>
+        ${actions ? `<div class="ap-actions">${actions}</div>` : ''}
         <p class="ap-bio${p.bio ? '' : ' is-empty'}">${p.bio ? esc(p.bio) : (p.mine ? 'Add a short bio so people know who you are.' : 'No bio yet.')}</p>
         ${USE_MOCK ? `<ul class="ap-stats" aria-label="Profile numbers">
           <li class="ap-stat"><strong>${Number(p.postCount)}</strong> ${p.postCount === 1 ? 'post' : 'posts'}</li>
           <li class="ap-stat"><button class="ap-stat-btn" type="button" id="ap-followers" aria-haspopup="dialog"><strong aria-live="polite">${Number(p.followerCount)}</strong> ${p.followerCount === 1 ? 'follower' : 'followers'}</button></li>
           <li class="ap-stat"><button class="ap-stat-btn" type="button" id="ap-following" aria-haspopup="dialog"><strong>${Number(p.followingCount)}</strong> following</button></li>
-        </ul>` : ''}
+        </ul>` : readOnlyMember ? `<p class="ap-stats ap-stat">${plural(Number(p.postCount), 'post')}</p>` : ''}
       </div>
     </section>`;
 }
@@ -140,15 +168,17 @@ function render(focusSel) {
   root.innerHTML = `<div id="ap-hero">${heroHtml(profile)}</div>
     <section class="ap-feed" aria-labelledby="ap-feed-title">
   <div class="ap-feed__header">
-  <h2 class="ap-feed__title" id="ap-feed-title">
+  <h2 class="ap-feed__title" id="ap-feed-title"${readOnlyMember ? ' tabindex="-1"' : ''}>
     ${profile.mine ? 'Your posts' : `Posts by ${esc(profile.name)}`}
   </h2>
   ${profile.mine ? '<button class="btn btn--primary ap-btn" type="button" id="ap-new-post">+ Create post</button>' : ''}
 </div>
   <div class="ap-posts" id="ap-posts"></div>
+  ${readOnlyMember ? '<div class="ap-actions" id="ap-member-pagination"></div><p id="ap-member-page-status" class="muted" role="status"></p>' : ''}
 </section>`;
   paintCover();
   renderPosts();
+  if (readOnlyMember) renderMemberPagination();
 
     const openComposer = (event) => {
     openPostDialog({
@@ -163,6 +193,45 @@ function render(focusSel) {
   $('#ap-new-post')?.addEventListener('click', openComposer);
   $('#ap-create-post')?.addEventListener('click', openComposer);
   if (focusSel) $(focusSel)?.focus();
+}
+
+function renderMemberPagination() {
+  $('#ap-member-pagination').innerHTML = memberCursor
+    ? '<button class="btn ap-btn" id="ap-member-more" type="button">Load more posts</button>' : '';
+  $('#ap-member-more')?.addEventListener('click', loadMoreMemberPosts);
+}
+
+async function loadMoreMemberPosts({currentTarget: button}) {
+  if (button.disabled || !memberCursor || !memberSessionCurrent()) return;
+  const request = memberRequest;
+  button.disabled = true;
+  button.textContent = 'Loading posts…';
+  const status = $('#ap-member-page-status');
+  status.textContent = 'Loading more posts…';
+  try {
+    const result = await getMemberProfile(profileId, {cursor: memberCursor});
+    if (request !== memberRequest || !memberSessionCurrent()) return;
+    const seen = new Set(profile.posts.map(post => post.id));
+    const added = result.profile.posts.filter(post => !seen.has(post.id));
+    profile.posts.push(...added);
+    memberCursor = result.nextCursor;
+    renderPosts();
+    renderMemberPagination();
+    status.textContent = added.length ? `${plural(added.length, 'more post')} loaded.` : 'No more posts.';
+    (added.length ? $(`#ap-post-link-${added[0].id}`) : $('#ap-feed-title'))?.focus();
+  } catch (error) {
+    if (request !== memberRequest || !memberSessionCurrent()) return;
+    if (memberUnavailable(error) || error?.status === 401 || error?.status === 403) {
+      profile = null;
+      memberCursor = null;
+      renderError(memberUnavailable(error));
+      return;
+    }
+    status.textContent = 'We couldn’t load more posts. Try again.';
+    button.textContent = 'Retry loading posts';
+    button.disabled = false;
+    button.focus();
+  }
 }
 /** The banner. The CSS value comes from the service (a preset or a checked image link) and is set as a custom property, never written into HTML. */
 function paintCover() {
@@ -486,7 +555,7 @@ function postHtml(p) {
 
       ${p.streak ? `<p class="cm-badge">${Number(p.streak)}-session streak</p>` : ''}
 
-      <div class="cm-post__bar">
+      ${readOnlyMember ? `<div class="cm-post__bar"><a class="cm-pill cm-pill--quiet" id="ap-post-link-${id}" href="community.html#post-${encodeURIComponent(p.id)}">View post</a></div>` : `<div class="cm-post__bar">
       ${p.mine ? `
   <button class="cm-pill" type="button"
     data-act="edit-post" data-id="${id}">
@@ -521,7 +590,7 @@ function postHtml(p) {
         </button>
       </div>
 
-      ${open ? threadHtml(p) : ''}
+      ${open ? threadHtml(p) : ''}`}
     </article>`;
 }
 
@@ -720,6 +789,7 @@ function deleteOwnPost(id, trigger) {
 
 // ---------- events ----------
 root.addEventListener('click', (e) => {
+  if (readOnlyMember) return;
   const b = e.target.closest('button');
   if (!b) return;
 
@@ -745,13 +815,29 @@ root.addEventListener('click', (e) => {
     renderPosts(`[data-act="comments"][data-id="${id}"]`);
   }
 });
-root.addEventListener('submit', (e) => { if (e.target.matches('.cm-cform')) { e.preventDefault(); sendComment(e.target); } });
-root.addEventListener('input', (e) => { if (e.target.matches('.cm-cform input')) drafts.set(e.target.closest('form').dataset.id, e.target.value); });
+root.addEventListener('submit', (e) => { if (!readOnlyMember && e.target.matches('.cm-cform')) { e.preventDefault(); sendComment(e.target); } });
+root.addEventListener('input', (e) => { if (!readOnlyMember && e.target.matches('.cm-cform input')) drafts.set(e.target.closest('form').dataset.id, e.target.value); });
 
 load();
 if (!USE_MOCK) {
-  window.addEventListener('pageshow', (event) => { if (event.persisted) load({silent: true}); });
+  if (readOnlyMember) {
+    window.addEventListener('storage', event => {
+      if (event.key === 'kratos_auth' || event.key === null) memberSessionCurrent();
+    });
+    window.addEventListener('pagehide', event => {
+      if (event.persisted) {
+        memberRequest++;
+        root.innerHTML = '';
+        profile = null;
+        memberCursor = null;
+      }
+    });
+  }
+  window.addEventListener('pageshow', (event) => { if (event.persisted) load({silent: !readOnlyMember}); });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') load({silent: true});
+    if (document.visibilityState !== 'visible') return;
+    // Keep loaded pages and keyboard focus when the viewer returns to this tab.
+    if (readOnlyMember) memberSessionCurrent();
+    else load({silent: true});
   });
 }

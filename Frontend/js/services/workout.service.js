@@ -90,17 +90,20 @@ export async function getWorkoutPlanWithSchedule() {
   return result;
 }
 
-let generating = null;
-/** Reuses an in-flight request so repeated clicks cannot send another Groq job. */
-export function generateWorkoutPlan() {
-  if (generating) return generating;
-  generating = api('/workout-plan', {method: 'POST'}).finally(() => { generating = null; });
-  return generating;
+const generationRequests = new Map();
+/** Reuse in-flight requests only when they target the same assessment revision. */
+export function generateWorkoutPlan(assessmentRevision) {
+  if (!generationRequests.has(assessmentRevision)) {
+    const query = assessmentRevision == null ? '' : `?assessmentRevision=${encodeURIComponent(assessmentRevision)}`;
+    generationRequests.set(assessmentRevision, api(`/workout-plan${query}`, {method: 'POST'})
+      .finally(() => generationRequests.delete(assessmentRevision)));
+  }
+  return generationRequests.get(assessmentRevision);
 }
 
 export const getWorkoutAssessment = () => api('/assessment');
-export const saveWorkoutLimitations = (physicalLimitations) =>
-  api('/assessment/limitations', {method: 'PATCH', body: JSON.stringify({physicalLimitations})});
+export const saveWorkoutLimitations = (physicalLimitations, expectedRevision) =>
+  api('/assessment/limitations', {method: 'PATCH', body: JSON.stringify({physicalLimitations, expectedRevision})});
 
 /**
  * "Shorten workout": AI trims one day's session to the minutes the person has. Only that day changes; the weekly plan stays.

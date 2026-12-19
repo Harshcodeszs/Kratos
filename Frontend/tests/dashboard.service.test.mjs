@@ -4,9 +4,14 @@ import {readFile} from 'node:fs/promises';
 import {SourceTextModule, SyntheticModule, createContext} from 'node:vm';
 
 const source = await readFile(new URL('../js/services/dashboard.service.js', import.meta.url), 'utf8');
+const activePair = {
+  status: 'active',
+  plan: {days: []},
+  nutrition: {calories: 2200, goal: {label: 'Maintenance'}, macros: []},
+};
 
 async function dashboardFor({saved = true, answers = {}, nutrition = null, plan = null,
-  nutritionError = null, workoutError = null, schedule = null,
+  status = null, nutritionError = null, workoutError = null, schedule = null,
   scheduleError = null, occurrence = null, occurrenceError = null} = {}) {
   const calls = [];
   const deps = {
@@ -22,15 +27,16 @@ async function dashboardFor({saved = true, answers = {}, nutrition = null, plan 
     '../core/auth.js': {getSession: () => ({id: 'sam'})},
     './assessment.service.js': {loadDraft: async () => ({saved, answers})},
     './nutrition.service.js': {getNutritionPlan: async () => {
+      calls.push('/nutrition-plan');
       if (nutritionError) throw nutritionError;
-      return nutrition;
+      return {plan: nutrition, status};
     }},
     './workout.service.js': {
       getWorkoutPlan: async () => {
+        calls.push('/workout-plan');
         if (workoutError) throw workoutError;
-        return {plan};
+        return {plan, status};
       },
-      getWorkoutPlanWithSchedule: async () => ({plan, schedule, scheduleUnavailable: Boolean(scheduleError)}),
     },
     './schedule.service.js': {
       getSchedule: async (options) => {
@@ -72,7 +78,7 @@ test('saved assessment without generated plans requests generation, not a ready 
   assert.equal(data.state, 'setup');
   assert.equal(data.workoutPlan, null);
   assert.equal(data.targets, null);
-  assert.deepEqual(calls, ['/me']);
+  assert.deepEqual(calls, ['/me', '/nutrition-plan', '/workout-plan']);
 });
 
 test('an assessment draft remains resumable rather than masquerading as a saved assessment', async () => {
@@ -81,12 +87,13 @@ test('an assessment draft remains resumable rather than masquerading as a saved 
   assert.equal(data.started, true);
 });
 
-test('missing workout but existing nutrition still shows real nutrition targets', async () => {
-  const {data} = await dashboardFor({nutrition: {
+test('draft nutrition is not displayed as an active target', async () => {
+  const {data, calls} = await dashboardFor({status: 'draft', nutrition: {
     calories: 2100, goal: {label: 'Maintenance'}, macros: [],
   }});
   assert.equal(data.state, 'setup');
-  assert.equal(data.targets.calories, 2100);
+  assert.equal(data.targets, null);
+  assert.deepEqual(calls, ['/me', '/nutrition-plan', '/workout-plan']);
 });
 
 test('plan API errors do not masquerade as missing plans', async () => {
@@ -94,12 +101,20 @@ test('plan API errors do not masquerade as missing plans', async () => {
   await assert.rejects(dashboardFor({workoutError: new Error('workout offline')}), /workout offline/);
 });
 
-test('a generated workout alone remains usable without a nutrition plan', async () => {
-  const {data, calls} = await dashboardFor({plan: {days: []}, schedule: {
+test('draft workout is not displayed and does not trigger a schedule read', async () => {
+  const {data, calls} = await dashboardFor({status: 'draft', plan: {days: []}});
+  assert.equal(data.state, 'setup');
+  assert.equal(data.workoutPlan, null);
+  assert.equal(data.schedule, null);
+  assert.deepEqual(calls, ['/me', '/nutrition-plan', '/workout-plan']);
+});
+
+test('an active pair shows plans and reads the schedule without initializing it', async () => {
+  const {data, calls} = await dashboardFor({...activePair, schedule: {
     today: '2026-12-08', days: [], nextUp: null, streak: {current: 0, best: 2}, weekLabel: '7–13 Dec',
   }});
   assert.equal(data.state, 'ready');
-  assert.equal(data.targets, null);
+  assert.equal(data.targets.calories, 2200);
   assert.equal(data.next, null);
   assert.equal(data.scheduleUnavailable, false);
   assert.equal(calls.at(-1)[0], 'schedule');
@@ -107,9 +122,7 @@ test('a generated workout alone remains usable without a nutrition plan', async 
 });
 
 test('a failed schedule read leaves saved plans visible without pretending the streak is zero', async () => {
-  const {data} = await dashboardFor({plan: {days: []}, nutrition: {
-    calories: 2200, goal: {label: 'Maintenance'}, macros: [],
-  }, scheduleError: new Error('offline')});
+  const {data} = await dashboardFor({...activePair, scheduleError: new Error('offline')});
   assert.equal(data.state, 'ready');
   assert.equal(data.workoutPlan.days.length, 0);
   assert.equal(data.targets.calories, 2200);
@@ -120,7 +133,7 @@ test('a failed schedule read leaves saved plans visible without pretending the s
 
 test('an uninitialized schedule is distinct from a temporary schedule outage', async () => {
   const {data} = await dashboardFor({
-    plan: {days: []},
+    ...activePair,
     scheduleError: Object.assign(new Error('Initialize first'), {
       status: 409, code: 'SCHEDULE_NOT_INITIALIZED',
     }),
@@ -132,14 +145,14 @@ test('an uninitialized schedule is distinct from a temporary schedule outage', a
 
 test('schedule authorization failures cannot be disguised as a temporary outage', async () => {
   await assert.rejects(dashboardFor({
-    plan: {days: []},
+    ...activePair,
     scheduleError: Object.assign(new Error('Account unavailable'), {status: 403}),
   }), /Account unavailable/);
 });
 
 test('upcoming occurrence authorization failures are not silently hidden', async () => {
   await assert.rejects(dashboardFor({
-    plan: {days: []}, schedule: {
+    ...activePair, schedule: {
       today: '2026-12-08', days: [], weekLabel: '7–13 Dec',
       nextUp: {scheduleId: 'owned', title: 'Push', whenLabel: 'Today'},
     },
@@ -148,7 +161,7 @@ test('upcoming occurrence authorization failures are not silently hidden', async
 });
 
 test('today remains marked on a rest day and missed sessions are not upcoming', async () => {
-  const {data} = await dashboardFor({plan: {days: []}, schedule: {
+  const {data} = await dashboardFor({...activePair, schedule: {
     today: '2026-12-08', weekLabel: '7–13 Dec', nextUp: null,
     days: [
       {name: 'Mon', title: 'Push', routineDayId: 'push', iso: '2026-12-07', status: 'missed', done: false},

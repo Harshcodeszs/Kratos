@@ -72,6 +72,24 @@ def setup(monkeypatch):
             app.dependency_overrides.clear()
 
 
+def test_stale_assessment_revision_cannot_start_workout_generation(setup):
+    client, state = setup
+    response = client.post("/api/workout-plan?assessmentRevision=2", headers=HEADERS)
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "STALE_ASSESSMENT"
+    assert state["calls"] == 0
+    assert not state["backend"].rpc_calls
+
+
+def test_workout_generation_identifies_unconfirmed_movement_restrictions(setup):
+    client, state = setup
+    state["backend"].assessment["physical_limitations"] = None
+    response = client.post("/api/workout-plan?assessmentRevision=1", headers=HEADERS)
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "MOVEMENT_RESTRICTIONS_REQUIRED"
+    assert state["calls"] == 0
+
+
 def test_first_generation_persists_then_repeat_and_get_skip_ai(setup):
     client, state = setup
     first = client.post("/api/workout-plan", headers=HEADERS)

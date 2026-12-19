@@ -130,10 +130,11 @@ def signed_url(http, project_url, publishable_key, token, path):
     )
     response.raise_for_status()
 
-    relative = response.json().get("signedURL", "")
+    result = response.json()
+    relative = result.get("signedURL") if isinstance(result, dict) else None
     expected = f"/object/sign/{BUCKET}/{quote(path, safe='/')}?"
 
-    if not relative.startswith(expected):
+    if not isinstance(relative, str) or not relative.startswith(expected):
         raise ValueError("Invalid Storage response")
 
     return f"{project_url.rstrip('/')}/storage/v1{relative}"

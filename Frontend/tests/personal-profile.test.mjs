@@ -5,7 +5,7 @@ import {SourceTextModule, SyntheticModule, createContext} from 'node:vm';
 
 const source = await readFile(new URL('../js/services/profile.service.js', import.meta.url), 'utf8');
 
-async function profileService(responses) {
+async function profileService(responses, updateEmail = async () => ({})) {
   const calls = [];
   const deps = {
     '../core/config.js': {USE_MOCK: false},
@@ -16,8 +16,9 @@ async function profileService(responses) {
         ? responses[path](options) : responses[path];
     }},
     '../core/auth.js': {getSession: () => ({id: 'owner', name: 'Sam Lee'})},
-    './assessment.service.js': {compatibleAnswers: () => true},
-    './auth.service.js': {updateEmail: async () => ({}), updatePassword: async () => ({})},
+    './assessment.service.js': {compatibleAnswers: () => true, saveAssessment: () => assert.fail('Unexpected assessment save')},
+    './schedule.service.js': {getSchedule: () => assert.fail('Unexpected schedule read')},
+    './auth.service.js': {updateEmail, updatePassword: async () => ({})},
   };
   const context = createContext({Date, Intl, structuredClone, Object, URL, URLSearchParams,
     localStorage: {getItem: () => null}});
@@ -74,4 +75,50 @@ test('real upload sends raw original bytes rather than multipart data', async ()
   assert.equal(uploaded.path, 'owner/new.webp');
   assert.equal(calls[0].options.body, file);
   assert.equal(calls[0].options.headers['Content-Type'], 'image/png');
+});
+
+test('fitness summary maps the real assessment fields and displays days in training-week order', async () => {
+  const {service, calls} = await profileService({'/assessment': {revision: 14, answers: {
+    goal:'lean-bulk', experience:'beginner', weightKg:75, heightCm:175, activity:'moderate',
+    days:['fri', 'mon', 'wed'], sessionMinutes:60, equipment:'dumbbells-mat',
+  }}});
+  const summary = await service.getFitnessSummary();
+  assert.deepEqual(JSON.parse(JSON.stringify(summary)), {
+    label:'Lean bulking · Beginner', body:'75 kg · 175 cm · Moderately active',
+    schedule:'Mon, Wed, Fri · 60 minutes', equipment:'Dumbbells and mat',
+  });
+  assert.deepEqual(calls, [{path:'/assessment', options:undefined}]);
+});
+
+test('email failure returns already-saved account details without changing confirmed email', async () => {
+  const updated = {...saved, name:'Samuel Lee'};
+  const {service, calls} = await profileService({'/me': updated}, async () => {
+    throw Object.assign(new Error('Request failed'), {code:'EMAIL_TAKEN'});
+  });
+  const result = await service.saveAccount({...updated, email:'taken@example.test'}, saved);
+  assert.deepEqual(JSON.parse(calls[0].options.body), {name:'Samuel Lee'});
+  assert.equal(result.detailsSaved, true);
+  assert.equal(result.name, 'Samuel Lee');
+  assert.equal(result.email, saved.email);
+  assert.equal(result.emailError, 'EMAIL_TAKEN');
+});
+
+test('an email-only save does not write details and keeps the confirmed address when pending', async () => {
+  const {service, calls} = await profileService({}, async email => {
+    assert.equal(email, 'new@example.test');
+    return {pendingVerification:true};
+  });
+  const result = await service.saveAccount({...saved, email:'new@example.test'}, saved);
+  assert.equal(calls.length, 0);
+  assert.equal(result.detailsSaved, false);
+  assert.equal(result.pendingEmail, true);
+  assert.equal(result.email, saved.email);
+});
+
+test('a details save never requests an untouched email that differs from the latest confirmed address', async () => {
+  const {service} = await profileService({'/me': {...saved, name:'Samuel Lee', email:'confirmed@example.test'}},
+    () => assert.fail('Unexpected email change request'));
+  const result = await service.saveAccount({name:'Samuel Lee', timezone:'UTC'}, saved);
+  assert.equal(result.email, 'confirmed@example.test');
+  assert.equal(result.detailsSaved, true);
 });

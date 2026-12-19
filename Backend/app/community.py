@@ -5,7 +5,7 @@ import httpx
 from datetime import datetime
 from fastapi import Query
 from . import avatar_storage
-from fastapi import APIRouter, Depends, HTTPException, File, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, File, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictStr
 from starlette.concurrency import run_in_threadpool
 
@@ -59,37 +59,15 @@ def get_my_posts(
     ):
         raise HTTPException(502, "Invalid community response")
 
+    cache = {}
     for post in result["posts"]:
         if not isinstance(post, dict):
             raise HTTPException(502, "Invalid community response")
 
-        post["image"] = None
-        path = post.get("imagePath")
-
-        if not isinstance(path, str) or not path:
-            continue
-
-        try:
-            photo_id = str(
-                UUID(path.split("/")[-1].removesuffix(".webp"))
-            )
-
-            if path != f"{user_id}/{photo_id}.webp":
-                continue
-
-            key = avatar_write_key(settings)
-
-            url = community_storage.signed_url(
-                rest.http, rest.url, key, key, path
-            )
-
-            post["image"] = {
-                "src": url,
-                "alt": "Photo shared with this post",
-            }
-
-        except (httpx.HTTPError, ValueError):
-            continue
+        url = sign_community_image(
+            rest, settings, user_id, post.get("imagePath"), community_storage, cache
+        )
+        post["image"] = {"src": url, "alt": "Photo shared with this post"} if url else None
 
     return result
 
@@ -577,6 +555,105 @@ def format_community_date(value):
         ).strftime("%b %d, %Y")
     except (ValueError, TypeError, AttributeError):
         return ""
+
+
+@router.get("/community/authors/{member_id}/profile")
+def get_member_profile(
+    member_id: UUID,
+    response: Response,
+    cursor: str | None = Query(None, max_length=150),
+    account: tuple[str, str, dict] = Depends(current_profile),
+    rest: SupabaseREST = Depends(get_rest),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    response.headers["Cache-Control"] = "private, no-store"
+    payload = {
+        "p_viewer_id": account[1],
+        "p_member_id": str(member_id),
+        "p_cursor_at": None,
+        "p_cursor_id": None,
+    }
+    if cursor is not None:
+        try:
+            timestamp, post_id = cursor.split("|")
+            timestamp = datetime.fromisoformat(timestamp)
+            if timestamp.utcoffset() is None:
+                raise ValueError("Timezone required")
+            payload.update(p_cursor_at=timestamp.isoformat(), p_cursor_id=str(UUID(post_id)))
+        except ValueError:
+            raise HTTPException(422, "Invalid member post cursor") from None
+
+    key = avatar_write_key(settings)
+    try:
+        result = SupabaseREST(rest.url, key, rest.http).rpc(
+            "read_community_member_profile", key, payload
+        )
+    except httpx.HTTPStatusError as exc:
+        try:
+            error = exc.response.json()
+        except ValueError:
+            error = {}
+        code = error.get("code") if isinstance(error, dict) else None
+        if code == "P0002":
+            raise HTTPException(404, "Member unavailable") from None
+        if code == "42501":
+            raise HTTPException(403, "Access denied") from None
+        raise HTTPException(503, "Member profile service unavailable") from None
+    except httpx.HTTPError:
+        raise HTTPException(503, "Member profile service unavailable") from None
+    except ValueError:
+        raise HTTPException(502, "Invalid member profile response") from None
+
+    member = result.get("profile") if isinstance(result, dict) else None
+    if not isinstance(member, dict) or member.get("id") != str(member_id):
+        raise HTTPException(502, "Invalid member profile response")
+    posts = result.get("posts")
+    if not isinstance(posts, list) or len(posts) > 10 or any(
+        not isinstance(post, dict) or post.get("authorId") != str(member_id) or not post.get("id")
+        for post in posts
+    ):
+        raise HTTPException(502, "Invalid member posts response")
+
+    next_cursor = result.get("nextCursor")
+    if next_cursor is not None:
+        try:
+            timestamp = datetime.fromisoformat(next_cursor["createdAt"])
+            if timestamp.utcoffset() is None:
+                raise ValueError("Timezone required")
+            next_cursor = f"{timestamp.isoformat()}|{UUID(next_cursor['id'])}"
+        except (KeyError, ValueError, TypeError, AttributeError):
+            raise HTTPException(502, "Invalid member post cursor response") from None
+
+    cache = {}
+    cards = []
+    for post in posts:
+        photo = sign_community_image(
+            rest, settings, member_id, post.get("imagePath"), community_storage, cache
+        )
+        cards.append({
+            "id": post["id"],
+            "when": format_community_date(post.get("createdAt")),
+            "text": post.get("caption") or "",
+            "image": {"src": photo, "alt": "Community post photo"} if photo else None,
+            "edited": post.get("edited", False),
+            "streak": post.get("streak"),
+        })
+    return {
+        "profile": {
+            "id": str(member_id),
+            "name": member.get("name"),
+            "avatar": sign_community_image(
+                rest, settings, member_id, member.get("avatarPath"), avatar_storage, cache
+            ),
+            "bio": member.get("bio"),
+            "coverBg": member.get("coverBg"),
+            "trainingSince": member.get("trainingSince"),
+            "postCount": member.get("postCount"),
+        },
+        "posts": cards,
+        "nextCursor": next_cursor,
+    }
+
 
 @router.get("/community/posts")
 def get_community_feed(

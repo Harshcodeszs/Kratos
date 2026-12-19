@@ -12,6 +12,7 @@ from uuid import uuid4
 import httpx
 from fastapi import HTTPException
 
+from .assessment import stale_assessment
 from .profile import get_settings
 from .supabase_client import SupabaseREST, TrustedGeneration
 
@@ -173,11 +174,14 @@ def ensure_draft(
 ) -> dict:
     """Resume the current draft or open a new one; never returns an active pair."""
     generation = current_generation(rest, token, assessment["assessment_id"])
-    if generation and generation["state"] == "draft":
-        if is_current(generation, assessment):
-            return generation
-        # The assessment trigger supersedes drafts; this only covers drift.
-        abandon_generation(user_id, generation["generation_id"], trusted)
+    if generation:
+        if generation["assessment_revision"] > assessment["revision"]:
+            raise stale_assessment()
+        if generation["state"] == "draft":
+            if is_current(generation, assessment):
+                return generation
+            # The assessment trigger normally supersedes older drafts.
+            abandon_generation(user_id, generation["generation_id"], trusted)
     try:
         return trusted.begin({
             "p_user_id": user_id,

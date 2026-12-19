@@ -25,6 +25,9 @@ for (const [phrase, code] of Object.entries({
 
 const normalize = text => text.toLowerCase().trim().replace(/[-–—]/g, ' ')
   .replace(/\s+/g, ' ').replace(/^(?:a|an|the|my|some)\s+/, '');
+export const canonicalEquipmentCode = code => typeof code === 'string'
+  ? aliases.get(normalize(code.replaceAll('_', ' '))) ?? code
+  : code;
 function distance(a, b) {
   const row = Array.from({length: b.length + 1}, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {

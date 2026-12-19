@@ -12,7 +12,7 @@ export const ROUTES = {
   admin: '../admin/overview.html', // admins skip the assessment and the user dashboard
 };
 
-async function supabase(path, {method = 'GET', body, token, code = 'REQUEST_FAILED'} = {}) {
+async function supabase(path, {method = 'GET', body, token, code = 'REQUEST_FAILED', errors = {}} = {}) {
   let response;
   try {
     response = await fetch(authURL(path), {
@@ -23,7 +23,11 @@ async function supabase(path, {method = 'GET', body, token, code = 'REQUEST_FAIL
     throw fail('NETWORK', 'Could not reach authentication service');
   }
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw fail(code, 'Authentication request failed');
+  if (!response.ok) {
+    const providerCode = result?.error_code ?? result?.code;
+    const mapped = Object.hasOwn(errors, providerCode) ? errors[providerCode] : code;
+    throw Object.assign(fail(mapped, 'Authentication request failed'), {status: response.status});
+  }
   return result;
 }
 
@@ -163,22 +167,33 @@ export async function logout() {
 export async function updateEmail(email) {
   const token = await getAccessToken();
   if (!token) throw fail('UNAUTHORIZED', 'Please log in');
-  await supabase('/user', {method: 'PUT', token, body: {email}, code: 'EMAIL_UPDATE_FAILED'});
-  return {pendingVerification: true};
+  const user = await supabase('/user', {
+    method: 'PUT', token, body: {email}, code: 'EMAIL_UPDATE_FAILED',
+    errors: {email_exists: 'EMAIL_TAKEN', user_already_exists: 'EMAIL_TAKEN'},
+  });
+  return {pendingVerification: user.email?.toLowerCase() !== email.toLowerCase()};
 }
 
 export async function updatePassword(current, next) {
   const token = await getAccessToken();
-  const email = getSession()?.email;
-  if (!token || !email) throw fail('UNAUTHORIZED', 'Please log in');
+  if (!token) throw fail('UNAUTHORIZED', 'Please log in');
+  const identity = await supabase('/user', {token, code: 'PASSWORD_VERIFY_FAILED'});
+  if (!identity.id || !identity.email) throw fail('PASSWORD_VERIFY_FAILED', 'Could not verify your account');
   const verified = await supabase('/token?grant_type=password', {
-    method: 'POST', body: {email, password: current}, code: 'WRONG_PASSWORD',
+    method: 'POST', body: {email: identity.email, password: current}, code: 'PASSWORD_VERIFY_FAILED',
+    errors: {invalid_credentials: 'WRONG_PASSWORD'},
   });
   // Password reauthentication issues a separate refresh session. Revoke
   // only that new session before proceeding, never the active app session.
-  if (!verified.access_token) throw fail('WRONG_PASSWORD', 'Could not verify password');
+  if (!verified.access_token || verified.access_token === token) {
+    throw fail('PASSWORD_VERIFY_FAILED', 'Could not verify password');
+  }
   await supabase('/logout?scope=local', {method: 'POST', token: verified.access_token});
-  await supabase('/user', {method: 'PUT', token, body: {password: next}, code: 'WEAK_PASSWORD'});
+  if (verified.user?.id !== identity.id) throw fail('PASSWORD_VERIFY_FAILED', 'Could not verify your account');
+  await supabase('/user', {
+    method: 'PUT', token, body: {password: next}, code: 'PASSWORD_UPDATE_FAILED',
+    errors: {weak_password: 'WEAK_PASSWORD', same_password: 'SAME_PASSWORD'},
+  });
   // Other refresh sessions are revoked, though already-issued access JWTs can live until expiry.
   await supabase('/logout?scope=others', {method: 'POST', token}).catch(() => {});
   return {ok: true};
