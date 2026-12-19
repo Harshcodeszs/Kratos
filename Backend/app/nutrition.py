@@ -2,14 +2,15 @@
 
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from collections.abc import Iterator
+from typing import Annotated
 
 import httpx
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
-from .assessment import owned_rows, upstream_error
+from .assessment import owned_rows, require_revision, upstream_error
 from .nutrition_guidance import explain
 from .plan_generation import (
-    activate_generation, active_generation, current_generation, ensure_draft,
+    activate_generation, active_generation, ensure_draft,
     generation_failure, get_trusted_generation, read_status, readable_generation,
     saved_plan,
 )
@@ -126,10 +127,12 @@ def finish_pair(
 def read_nutrition(
     account: tuple[str, str, dict] = Depends(current_profile),
     rest: SupabaseREST = Depends(get_rest),
+    assessment_revision: Annotated[int | None, Query(alias="assessmentRevision", ge=1)] = None,
 ) -> dict:
     token, user_id, _ = account
     try:
         assessments = owned_rows(rest, token, user_id)
+        require_revision(assessments[0] if assessments else None, assessment_revision)
         if not assessments:
             return {"plan": None, "status": None}
         assessment = assessments[0]
@@ -152,12 +155,14 @@ def generate_nutrition(
     rest: SupabaseREST = Depends(get_rest),
     trusted: TrustedGeneration = Depends(get_trusted_generation),
     guidance: tuple[str | None, httpx.Client] = Depends(get_guidance),
+    assessment_revision: Annotated[int | None, Query(alias="assessmentRevision", ge=1)] = None,
 ) -> dict:
     if submission is not None:
         raise HTTPException(422, detail="Nutrition targets are derived only from the saved assessment")
     token, user_id, _ = account
     try:
         assessments = owned_rows(rest, token, user_id)
+        require_revision(assessments[0] if assessments else None, assessment_revision)
         if not assessments:
             raise HTTPException(409, detail="Save your assessment first")
         assessment = assessments[0]
@@ -188,7 +193,7 @@ def generate_nutrition(
         except httpx.HTTPStatusError as exc:
             # A concurrent request may have written the same draft first.
             try:
-                generation = current_generation(rest, token, assessment["assessment_id"])
+                generation = readable_generation(rest, token, assessment)
                 plan = saved_plan(rest, token, "nutrition_plan", "nutrition_id",
                                   generation, assessment["assessment_id"])
             except httpx.HTTPError:
@@ -200,7 +205,7 @@ def generate_nutrition(
         except httpx.HTTPError:
             raise HTTPException(503, detail="Nutrition service unavailable") from None
         try:
-            generation = current_generation(rest, token, assessment["assessment_id"])
+            generation = readable_generation(rest, token, assessment)
             if generation:
                 plan = saved_plan(rest, token, "nutrition_plan", "nutrition_id",
                                   generation, assessment["assessment_id"])

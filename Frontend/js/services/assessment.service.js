@@ -4,8 +4,7 @@ import {MOCK} from '../mock/mock-data.js';
 import {api} from '../core/api.js';
 import {getSession} from '../core/auth.js';
 import {pruneAnswers} from '../features/assessment-steps.js';
-import {recognizeEquipment, confirmationOptions} from '../features/equipment.js';
-import {FULL_GYM_BASE} from '../features/equipment.js';
+import {canonicalEquipmentCode, recognizeEquipment, confirmationOptions, FULL_GYM_BASE} from '../features/equipment.js';
 
 // Draft = {answers, plan?}. Where a person can resume is worked out from the answers themselves (see features/assessment-steps.js).
 // `plan` is only present once the plan has been created, which is also what unlocks the workspace.
@@ -33,13 +32,14 @@ export async function loadDraft() {
   try { draft = JSON.parse(sessionStorage.getItem(draftKey()) || 'null'); }
   catch { try { sessionStorage.removeItem(draftKey()); } catch { /* storage unavailable */ } }
   return {answers: draft?.answers ?? saved.answers ?? {}, plan: null,
+    revision: draft ? draft.revision ?? null : saved.revision ?? null,
     saved: saved.answers !== null, dirty: Boolean(draft)};
 }
 
 export async function saveDraft(draft) {
   if (USE_MOCK) { localStorage.setItem(draftKey(), JSON.stringify(draft)); return draft; }
   if (!getSession()?.id) throw new Error('Sign in before saving a draft.');
-  try { sessionStorage.setItem(draftKey(), JSON.stringify({answers: draft.answers})); }
+  try { sessionStorage.setItem(draftKey(), JSON.stringify({answers: draft.answers, revision: draft.revision})); }
   catch { throw Object.assign(new Error('Could not save draft in this browser session'), {code: 'DRAFT_UNAVAILABLE'}); }
   return draft;
 }
@@ -49,32 +49,34 @@ export async function clearDraft() {
   try { sessionStorage.removeItem(draftKey()); } catch { /* already saved remotely */ }
 }
 
-export async function saveAssessment(answers) {
+const API_FIELDS = [
+  'age', 'sex', 'heightCm', 'weightKg', 'activity', 'goal', 'experience', 'sessionMinutes',
+  'days', 'equipment', 'equipmentCustom', 'equipmentMajor', 'equipmentMajorCustom',
+  'dumbbellMax', 'preferredTime',
+];
+
+export async function saveAssessment(answers, {expectedRevision, keepDraft = false} = {}) {
   if (USE_MOCK) throw new Error('Use createPlan for the mock preview.');
 
-  const payload = {...pruneAnswers(answers)};
-
-  if (payload.equipment === 'full-gym') {
-    const extras = [...new Set(
-      (payload.equipmentMajor ?? []).filter(
-        code => !FULL_GYM_BASE.includes(code) && code !== 'none'
-      )
-    )];
-
-    payload.equipmentMajor = extras.length ? extras : ['none'];
-    delete payload.dumbbellMax;
-
-    if (!extras.includes('custom')) {
-      delete payload.equipmentMajorCustom;
+  const normalized = {...answers};
+  if (Array.isArray(answers.equipmentMajor)) {
+    const selected = [...new Set(answers.equipmentMajor.map(canonicalEquipmentCode))];
+    normalized.equipmentMajor = selected;
+    if (answers.equipment === 'full-gym') {
+      const extras = selected.filter(code => !FULL_GYM_BASE.includes(code) && code !== 'none');
+      normalized.equipmentMajor = extras.length ? extras : ['none'];
     }
   }
+  const pruned = pruneAnswers(normalized);
+  const payload = Object.fromEntries(API_FIELDS.filter(key => pruned[key] !== undefined)
+    .map(key => [key, pruned[key]]));
 
   const result = await api('/assessment', {
     method: 'PUT',
-    body: JSON.stringify({answers: payload})
+    body: JSON.stringify({answers: payload, expectedRevision})
   });
 
-  await clearDraft();
+  if (!keepDraft) await clearDraft();
   return result;
 }
 

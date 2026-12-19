@@ -29,7 +29,7 @@ export const OPTIONS = {
   activity: [['sedentary', 'Mostly sitting'], ['light', 'Lightly active'], ['moderate', 'Moderately active'], ['very', 'Very active']],
   goal: [['lean-bulk', 'Lean bulking'], ['cutting', 'Cutting'], ['conditioning', 'Conditioning'], ['maintenance', 'Maintenance']],
   experience: [['beginner', 'Beginner'], ['some', 'Some experience'], ['experienced', 'Experienced']],
-  equipment: [['full-gym', 'Full gym'], ['limited', 'Limited gym equipment'], ['dumbbells-mat', 'Dumbbells and mat'], ['bodyweight', 'Bodyweight only']],
+  equipment: [['full-gym', 'Full gym'], ['limited', 'Limited gym equipment'], ['dumbbells-mat', 'Dumbbells and mat'], ['bodyweight', 'Bodyweight only'], ['custom', 'Custom equipment']],
   session: [30, 45, 60, 75],
   days: [['mon', 'Mon'], ['tue', 'Tue'], ['wed', 'Wed'], ['thu', 'Thu'], ['fri', 'Fri'], ['sat', 'Sat'], ['sun', 'Sun']],
 };
@@ -310,20 +310,19 @@ export async function getProfile() {
 }
 
 /**
- * Save name and email. Resolves {name, email} (trimmed; the email is lower case).
+ * Save changed account details, then request email verification separately.
  * Rejects with code 'INVALID' (empty name or bad email), 'EMAIL_TAKEN' (another account uses it; mock: taken@example.com always does) or 'STORAGE_FULL'.
  * Mock: an account made on the signup or Google screen is updated in `kratos_mock_accounts`, so the new name and email are what the next login returns, and the
  * profile details, follow lists and assessment draft that belong to the old email move to the new one. The demo accounts (alex, admin) are fixed data:
  * their edit lasts until they log in again. The PAGE updates the session (core/auth.js setSession) with the returned values.
- * TODO: backend: PATCH /me {name, email} -> {name, email}. A changed email should be confirmed from a link sent to the new address.
  */
-export async function saveAccount({name, email, timezone}) {
+export async function saveAccount({name, email, timezone}, current) {
   if (USE_MOCK) {
     await wait(400);
     const cleanName = String(name ?? '').trim();
-    const cleanEmail = String(email ?? '').trim().toLowerCase();
-    if (!cleanName || !EMAIL_RE.test(cleanEmail)) throw fail('INVALID');
     const was = identity();
+    const cleanEmail = String(email ?? was.email).trim().toLowerCase();
+    if (!cleanName || !EMAIL_RE.test(cleanEmail)) throw fail('INVALID');
     const oldEmail = was.email.toLowerCase();
     const saved = savedAccounts();
     if (cleanEmail === 'taken@example.com' || (cleanEmail !== oldEmail && [...MOCK.accounts, ...saved].some((a) => a.email === cleanEmail))) throw fail('EMAIL_TAKEN');
@@ -333,20 +332,29 @@ export async function saveAccount({name, email, timezone}) {
       try { localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(saved)); } catch { throw fail('STORAGE_FULL'); }
     }
     moveAccountData(oldEmail, cleanEmail);
-    if (i === -1) Object.assign(server(), {name: cleanName, email: cleanEmail}); // a demo account has no saved record: this page visit only
-    return {name: cleanName, email: cleanEmail};
+    Object.assign(server(), {name: cleanName, email: cleanEmail, timezone});
+    return {name: cleanName, email: cleanEmail, timezone, detailsSaved: true};
   }
-  // TODO: backend: PATCH /me {name, email} -> {name, email}. A changed email should be confirmed from a link sent to the new address.
-const saved = await api('/me', {
-  method: 'PATCH',
-  body: JSON.stringify({name, timezone})
-});
-
-const pendingEmail = email.trim().toLowerCase() !== saved.email.toLowerCase()
-  ? (await updateEmail(email.trim())).pendingVerification
-  : false;
-
-return {...saved, pendingEmail};}
+  const ownerId = getSession()?.id;
+  const previous = current ?? await api('/me');
+  const changes = Object.fromEntries(Object.entries({name, timezone})
+    .filter(([key, value]) => value !== previous[key]));
+  const detailsSaved = Object.keys(changes).length > 0;
+  const saved = detailsSaved
+    ? await api('/me', {method: 'PATCH', body: JSON.stringify(changes)})
+    : {name: previous.name, timezone: previous.timezone, email: previous.email};
+  const result = {...saved, detailsSaved};
+  if (email === undefined || getSession()?.id !== ownerId) return result;
+  const requestedEmail = email.trim().toLowerCase();
+  if (requestedEmail === saved.email.toLowerCase()) return result;
+  try {
+    const {pendingVerification} = await updateEmail(requestedEmail);
+    return {...result, pendingEmail: pendingVerification, email: pendingVerification ? saved.email : requestedEmail};
+  } catch (error) {
+    // Name and timezone may already be saved even if Auth couldn't accept the request.
+    return {...result, emailError: error.status === 429 ? 'RATE_LIMITED' : error.code ?? 'EMAIL_UPDATE_FAILED'};
+  }
+}
 
 /** Change the password. Resolves {ok: true}. Rejects with code 'WRONG_PASSWORD' (mock: the current one is Password1) or 'WEAK_PASSWORD'. */
 export async function changePassword({current, next}) {
@@ -374,24 +382,6 @@ export async function saveNotification({key, on}) {
 return {notificationsEnabled: saved.notificationsEnabled};
 }
 
-/** "Send me the file": start a data export. Resolves {email}, the address the download link goes to. */
-export async function requestExport() {
-  if (USE_MOCK) { await wait(600); return {email: identity().email}; }
-  // TODO: backend: POST /me/export -> {email}. Build the file in the background (account details, plans, posts) and email a download link that expires.
-  return api('/me/export', {method: 'POST'});
-}
-
-/** Permanently delete the account. `confirm` must be the word DELETE. Resolves {ok: true}. */
-export async function deleteAccount({confirm}) {
-  if (USE_MOCK) {
-    await wait(700);
-    if (confirm !== 'DELETE') throw fail('INVALID');
-    return {ok: true};
-  }
-  // TODO: backend: DELETE /me {confirm: 'DELETE'} -> {ok: true}. Remove plans, history and posts (or keep what the law requires), end every session.
-  return api('/me', {method: 'DELETE', body: JSON.stringify({confirm})});
-}
-
 /**
  * The saved answers, for the Update assessment screen. Expected shape:
  * {answers: {age, sex, height, weight, activity, goal, experience, days: ['mon', ...], session, equipment}}
@@ -410,20 +400,43 @@ export async function getAssessmentAnswers() {
 
   return {
     ...result,
-    answers: {
-      ...a,
-      height: a.heightCm,
-      weight: a.weightKg,
-      session: Number(a.sessionMinutes)
-    }
+    answers: assessmentFormValues(a),
   };
+}
+
+export async function getFitnessSummary() {
+  const {answers} = await getAssessmentAnswers();
+  return answers ? summarize(answers) : null;
+}
+
+const assessmentFormValues = a => ({
+  ...a, height: a.heightCm, weight: a.weightKg, session: a.sessionMinutes,
+});
+const planPath = (kind, revision) => `/${kind}-plan?assessmentRevision=${encodeURIComponent(revision)}`;
+const readPlanPair = revision => Promise.all(['nutrition', 'workout']
+  .map(kind => api(planPath(kind, revision))));
+
+export async function canResumeRebuild(revision) {
+  if (USE_MOCK || !Number.isInteger(revision)) return false;
+  const [nutrition, workout] = await readPlanPair(revision);
+  if ([nutrition.status, workout.status].some(status => [null, 'draft', 'regeneration_required'].includes(status))) {
+    return true;
+  }
+  if (nutrition.status !== 'active' || workout.status !== 'active') return false;
+  try {
+    await getSchedule({initialize: false, assessmentRevision: revision});
+    return false;
+  } catch (error) {
+    if (['SCHEDULE_NOT_INITIALIZED', 'SCHEDULE_HORIZON_INCOMPLETE'].includes(error.code)) return true;
+    throw error;
+  }
 }
 /**
  * "Rebuild plans": save the new answers, then recalculate nutrition targets, build a new workout plan and move the schedule to match.
  * onStage(stage, 'active' | 'done'): stages are 'nutrition', 'workout', 'schedule'. Resolves {plan} (the new summary, same shape as getProfile().plan).
  * Past workouts, posts and the streak must not change. Rejects with code 'INVALID' (mock: fewer than 1 or more than 6 training days).
  */
-export async function rebuildPlans({answers}, {onStage} = {}) {
+export async function rebuildPlans({answers, revision}, {onStage, onSaved} = {}) {
   if (USE_MOCK) {
     if (!answers.days.length || answers.days.length > 6) throw fail('INVALID');
     for (const [name, ms] of [['nutrition', 700], ['workout', 1100], ['schedule', 800]]) {
@@ -435,46 +448,31 @@ export async function rebuildPlans({answers}, {onStage} = {}) {
     try { localStorage.setItem(ANSWERS_KEY, JSON.stringify(answers)); } catch { /* storage blocked: only this page visit remembers it */ }
     return {plan: summarize(answers)};
   }
-  // TODO: backend/AI: POST /me/assessment/rebuild {answers} -> {plan}. Slow job: recalculate nutrition targets, build the workout plan, update the schedule.
-  // Keep the old plans until the new ones are ready, so a failure leaves everything as it was.
- const current = await api('/assessment');
+  if (!Number.isInteger(revision)) throw fail('STALE_ASSESSMENT');
+  const saved = answers ? await saveAssessment({
+    ...answers, heightCm: answers.height, weightKg: answers.weight, sessionMinutes: answers.session,
+  }, {expectedRevision: revision, keepDraft: true}) : await api('/assessment');
+  if (!saved.answers || !Number.isInteger(saved.revision) || (!answers && saved.revision !== revision)) {
+    throw fail('STALE_ASSESSMENT');
+  }
+  revision = saved.revision;
+  onSaved?.(revision);
 
-const saved = await saveAssessment({
-  ...current.answers,
-  ...answers,
-  heightCm: answers.height,
-  weightKg: answers.weight,
-  sessionMinutes: answers.session,
-  preferredTime: current.answers.preferredTime
-});
-
-onStage?.('nutrition', 'active');
-
-await api('/nutrition-plan', {method: 'POST'});
-
-onStage?.('nutrition', 'done');
-onStage?.('workout', 'active');
-
-await api('/workout-plan', {method: 'POST'});
-
-const [currentNutrition, currentWorkout] = await Promise.all([
-  api('/nutrition-plan'),
-  api('/workout-plan')
-]);
-
-if (
-  currentNutrition.status !== 'active' ||
-  currentWorkout.status !== 'active'
-) {
-  throw fail('PLAN_REGENERATION_REQUIRED');
-}
-
-onStage?.('workout', 'done');
-onStage?.('schedule', 'active');
-
-await getSchedule();
-
-onStage?.('schedule', 'done');
-
-return {plan: summarize(saved.answers)};
+  const [nutrition, workout] = await readPlanPair(revision);
+  onStage?.('nutrition', 'active');
+  if (!nutrition.plan) await api(planPath('nutrition', revision), {method: 'POST'});
+  onStage?.('nutrition', 'done');
+  onStage?.('workout', 'active');
+  if (nutrition.status !== 'active' || !nutrition.plan || workout.status !== 'active' || !workout.plan) {
+    await api(planPath('workout', revision), {method: 'POST'});
+    const pair = await readPlanPair(revision);
+    if (!pair.every(item => item.status === 'active' && item.plan)) {
+      throw fail('PLAN_REGENERATION_REQUIRED');
+    }
+  }
+  onStage?.('workout', 'done');
+  onStage?.('schedule', 'active');
+  await getSchedule({assessmentRevision: revision});
+  onStage?.('schedule', 'done');
+  return {plan: summarize(assessmentFormValues(saved.answers))};
 }

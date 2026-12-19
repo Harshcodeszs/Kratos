@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {SourceTextModule, SyntheticModule, createContext} from 'node:vm';
 
-test('signed-in real user can reach own profile without enabling social pages', async () => {
+test('signed-in real user can reach profile and community while admin remains deferred', async () => {
   const source = await readFile(new URL('../js/core/auth.js', import.meta.url), 'utf8');
   const storage = {getItem: (key) => key === 'kratos_auth'
     ? JSON.stringify({user: {id: 'owner'}, access_token: 'token'}) : null,
@@ -24,6 +24,9 @@ test('signed-in real user can reach own profile without enabling social pages', 
   module.namespace.requireAuth();
   assert.equal(location.href, '');
   location.pathname = '/pages/app/community.html';
+  module.namespace.requireAuth();
+  assert.equal(location.href, '');
+  location.pathname = '/pages/admin/reported-posts.html';
   module.namespace.requireAuth();
   assert.equal(location.href, '../app/profile-settings.html');
 });

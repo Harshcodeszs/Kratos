@@ -1,47 +1,76 @@
-// Nutrition plan (05). UI only: data comes from services/nutrition.service.js (mock for now).
+// Nutrition plan (05). Read saved targets through services/nutrition.service.js.
 import {$, esc} from '../core/utils.js';
 import {requireAuth, getSession} from '../core/auth.js';
 import {mountSidebar} from '../components/sidebar.js';
 import {openPdfModal} from '../components/pdf-modal.js';
-import {getNutritionPlan} from '../services/nutrition.service.js';
+import {getNutritionPlan, generateNutritionPlan} from '../services/nutrition.service.js';
 import {downloadPlanPdf} from '../services/plan.service.js';
 import {USE_MOCK} from '../core/config.js';
-import {generateNutritionPlan} from '../services/nutrition.service.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
 
 mountSidebar('nutrition', {user: {name: getSession()?.name || 'Alex Morgan'}});
 
-const kcal = (n) => `${Number(n).toLocaleString('en-US', {
+const whole = (n) => Number(n).toLocaleString('en-US', {
   maximumFractionDigits: 0
-})} kcal`;
+});
+const kcal = (n) => `${whole(n)} kcal`;
+const BALANCES = ['Deficit', 'Maintenance', 'Surplus'];
+const MACRO_GUIDE = {
+  protein: {purpose: 'Helps repair and build muscle.', foods: 'Eggs, chicken, fish, tofu, or beans.'},
+  carbs: {purpose: 'Provide energy for exercise and everyday activity.', foods: 'Rice, oats, bread, potatoes, or fruit.'},
+  fats: {purpose: 'Provide energy and help your body absorb certain vitamins.', foods: 'Nuts, olive oil, avocado, or fish.'},
+};
 
 let plan = null;
 
-function stat(id, label, value, note, extra = '') {
+function statValue(value) {
+  return `<p class="stat__value">${whole(value)} <span class="stat__unit">kcal/day</span></p>`;
+}
+
+function stat(id, label, term, value, note) {
   return `
-    <section class="card stat ${extra}" aria-labelledby="${id}">
+    <section class="card stat" aria-labelledby="${id}">
       <h2 class="stat__label" id="${id}">${esc(label)}</h2>
-      <p class="stat__value">${kcal(value)}</p>
+      <p class="stat__term">${esc(term)}</p>
+      ${statValue(value)}
       <p class="stat__note">${esc(note)}</p>
     </section>`;
 }
 
 function renderStats(p) {
+  const {balance, difference} = p.targetGuide;
+  const magnitude = Math.abs(difference);
+  const amount = magnitude < 1 ? 'Less than 1' : whole(magnitude);
+  const comparison = difference === 0
+    ? '0 kcal/day difference — matches your estimated daily energy use.'
+    : `${amount} kcal/day ${difference < 0 ? 'below' : 'above'} your estimated daily energy use.`;
   $('#nutri-stats').innerHTML =
-    stat('stat-bmr', 'BMR', p.bmr, 'Energy needed at rest') +
-    stat('stat-tdee', 'TDEE', p.tdee, 'Estimated daily energy use') +
-    stat('stat-target', 'Daily target', p.calories, p.targetNote, 'card--red stat--target');
+    stat('stat-bmr', 'Resting energy', 'BMR · Basal metabolic rate', p.bmr, 'The estimated energy your body uses at rest to keep basic functions going.') +
+    stat('stat-tdee', 'Daily energy use', 'TDEE · Total daily energy expenditure', p.tdee, 'The estimated energy your body uses in a day, including movement and exercise.') +
+    `<section class="card card--red stat stat--target" aria-labelledby="stat-target">
+      <div class="stat__heading">
+        <h2 class="stat__label" id="stat-target">Your daily calorie target</h2>
+        <span class="stat__balance">${esc(balance)}</span>
+      </div>
+      ${statValue(p.calories)}
+      <ul class="stat__scale" role="list" aria-label="Calorie balance">
+        ${BALANCES.map(label => `<li${label === balance ? ' aria-current="true"' : ''}>${label}</li>`).join('')}
+      </ul>
+      <p class="stat__note">${esc(comparison)}</p>
+    </section>`;
 }
 
 function renderBalance(p) {
   $('#card-balance').innerHTML = `
-    <h2 class="card__title" id="balance-title">Your daily balance</h2>
-    <p class="muted card__sub">${kcal(p.calories)} split across three macros.</p>
+    <h2 class="card__title" id="balance-title">Your daily nutrition targets</h2>
+    <p class="card__sub">Your ${kcal(p.calories)} target is split across three nutrients called macros.</p>
     <div class="macros">${p.macros.map((m) => `
       <div class="macro macro--${esc(m.key)}">
         <div class="macro__top"><span>${esc(m.label)}</span><span>${Math.round(Number(m.grams))} g · ${kcal(m.kcal)} · ${Number(m.percent)}%</span></div>
         <div class="progress" role="img" aria-label="${esc(m.label)} is ${Number(m.percent)}% of your daily calories"><div class="progress__bar" style="width:${Math.min(100, Math.max(0, Number(m.percent)))}%"></div></div>
+        <p class="macro__purpose">${esc(MACRO_GUIDE[m.key].purpose)}</p>
+        <p class="macro__examples"><strong>Food examples:</strong> ${esc(MACRO_GUIDE[m.key].foods)}</p>
       </div>`).join('')}
     </div>`;
 }
@@ -51,10 +80,15 @@ function renderMean(p) {
   $('#card-mean').innerHTML = `
     <h2 class="card__title" id="mean-title">What these numbers mean</h2>
     <div class="mean__copy">
-      <p>${esc(g.lead)}</p>
-      <p>${esc(g.body)}</p>
-      <p>${esc(g.note)}</p>
+      <div><h3>Calorie target</h3><p>A suggested amount of energy to get from food and drinks each day.</p></div>
+      <div><h3>Resting energy vs. daily energy use</h3><p>Resting energy covers basic body functions. Daily energy use also includes movement and exercise.</p></div>
+      <div><h3>For ${esc(p.goal.label.toLowerCase())}</h3><p>${esc(p.targetGuide.goalExplanation)}</p></div>
     </div>
+    ${g.lead || g.body || g.note ? `
+      <div class="mean__notes">
+        <h3>Plan notes</h3>
+        <div class="mean__copy">${[g.lead, g.body, g.note].filter(Boolean).map(text => `<p>${esc(text)}</p>`).join('')}</div>
+      </div>` : ''}
     <p class="mean__disclaimer">${esc(p.disclaimer)}</p>`;
 }
 
@@ -110,7 +144,7 @@ try {
 
   if (plan && result.status === 'active') {
     render(plan);
-  } else if (plan && result.statuss === 'draft') {
+  } else if (plan && result.status === 'draft') {
     $('#nutri').setAttribute('aria-busy', 'false');
     $('#nutri').innerHTML = `
       <section class="card nutri-empty">

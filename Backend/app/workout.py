@@ -2,14 +2,15 @@
 
 from collections.abc import Iterator
 import logging
+from typing import Annotated
 from uuid import uuid4
 
 import httpx
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
-from .assessment import owned_rows, upstream_error
+from .assessment import owned_rows, require_revision, stale_assessment, upstream_error
 from .plan_generation import (
-    abandon_generation, activate_generation, active_generation, current_generation,
+    abandon_generation, activate_generation, active_generation,
     ensure_draft, generation_failure, get_trusted_generation, read_status,
     readable_generation, saved_plan,
 )
@@ -84,10 +85,12 @@ def response(plan: dict, generation: dict | None) -> dict:
 def read_workout(
     account: tuple[str, str, dict] = Depends(current_profile),
     rest: SupabaseREST = Depends(get_rest),
+    assessment_revision: Annotated[int | None, Query(alias="assessmentRevision", ge=1)] = None,
 ) -> dict:
     token, user_id, _ = account
     try:
         rows = owned_rows(rest, token, user_id)
+        require_revision(rows[0] if rows else None, assessment_revision)
         if not rows:
             return {"plan": None, "status": None}
         assessment = rows[0]
@@ -107,6 +110,7 @@ def generate_workout(
     rest: SupabaseREST = Depends(get_rest),
     trusted: TrustedGeneration = Depends(get_trusted_generation),
     groq: tuple[str | None, httpx.Client] = Depends(get_workout_groq),
+    assessment_revision: Annotated[int | None, Query(alias="assessmentRevision", ge=1)] = None,
 ) -> dict:
     if submission is not None:
         raise HTTPException(422, detail="Workout plans use only the saved assessment")
@@ -116,6 +120,7 @@ def generate_workout(
     limitation_excluded = experience_excluded = 0
     try:
         rows = owned_rows(rest, token, user_id)
+        require_revision(rows[0] if rows else None, assessment_revision)
         if not rows:
             raise HTTPException(409, detail="Save your assessment first")
         assessment = rows[0]
@@ -127,7 +132,10 @@ def generate_workout(
                 raise HTTPException(503, detail="Workout plan is unavailable")
             return response(read_saved(rest, token, plan), active)
         if assessment.get("physical_limitations") is None:
-            raise HTTPException(409, detail="Confirm physical limitations before generating a workout")
+            raise HTTPException(409, detail={
+                "code": "MOVEMENT_RESTRICTIONS_REQUIRED",
+                "message": "Confirm your movement restrictions on the Workout Plan page.",
+            })
         if assessment.get("age", 0) < 18:
             raise HTTPException(422, detail="Personalized workouts are currently available to adults only")
         generation = ensure_draft(rest, token, user_id, assessment, trusted)
@@ -185,12 +193,13 @@ def generate_workout(
         except httpx.HTTPStatusError as exc:
             # A concurrent request may have saved this draft first.
             try:
-                generation = current_generation(rest, token, assessment["assessment_id"])
+                recovered = readable_generation(rest, token, assessment)
                 plan = saved_plan(rest, token, "workout_plan", "workout_plan_id",
-                                  generation, assessment["assessment_id"])
+                                  recovered, assessment["assessment_id"])
             except httpx.HTTPError:
                 plan = None
             if plan:
+                generation = recovered
                 if generation.get("nutrition_id"):
                     active = activate_generation(user_id, generation["generation_id"], trusted)
                     if active:
@@ -206,7 +215,9 @@ def generate_workout(
             raise generation_failure(exc) from None
         if saved.get("assessment_id") != assessment["assessment_id"]:
             raise HTTPException(503, detail="Workout save returned unexpected assessment")
-        generation = current_generation(rest, token, assessment["assessment_id"])
+        generation = readable_generation(rest, token, assessment)
+        if not generation:
+            raise stale_assessment()
         if generation and generation.get("nutrition_id"):
             active = activate_generation(user_id, generation["generation_id"], trusted)
             if active:

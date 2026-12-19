@@ -2,14 +2,15 @@
 
 from collections.abc import Iterator
 from datetime import date, timedelta
+from typing import Annotated
 from uuid import UUID
 import logging
 import re
 
 import httpx
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
-from .assessment import owned_rows, upstream_error
+from .assessment import owned_rows, require_revision, upstream_error
 from .completion_rules import streak
 from .plan_generation import require_active_generation
 from .profile import current_profile, get_rest, get_settings
@@ -42,8 +43,9 @@ def get_trusted_schedule() -> Iterator[TrustedSchedule]:
         yield TrustedSchedule(settings.project_url, key, client)
 
 
-def schedule_context(token, user_id, rest, trusted):
+def schedule_context(token, user_id, rest, trusted, assessment_revision=None):
     assessments = owned_rows(rest, token, user_id)
+    require_revision(assessments[0] if assessments else None, assessment_revision)
     if not assessments:
         raise HTTPException(409, detail="Save your assessment first")
     assessment = assessments[0]
@@ -93,31 +95,35 @@ def schedule_context(token, user_id, rest, trusted):
     return plan_id, sorted(days, key=lambda d: d["day_order"]), prefs[0], today, rows
 
 
-def prior_preference(rest, token, assessment_id, plan_id):
-    """Preserve availability the person last confirmed on a prior plan."""
-    try:
+def prior_availability(rest, token, assessment, plan_id, routine_count):
+    """Use the latest prior preference only when assessment days didn't change."""
+    page_size = 50
+    offset = 0
+    current_days = assessment["available_days"]
+    while True:
         generations = rest.get("plan_generation", token, {
-            "select": "generation_id,workout_plan_id,version",
-            "assessment_id": f"eq.{assessment_id}",
+            "select": "workout_plan_id,assessment_snapshot",
+            "assessment_id": f"eq.{assessment['assessment_id']}",
             "workout_plan_id": "not.is.null",
-            "order": "version.desc", "limit": 10,
+            "order": "version.desc", "limit": page_size, "offset": offset,
         })
-    except httpx.HTTPError:
-        return None
-    for generation in generations:
-        other = generation.get("workout_plan_id")
-        if not other or other == plan_id:
-            continue
-        try:
+        for generation in generations:
+            other = generation.get("workout_plan_id")
+            if not other or other == plan_id:
+                continue
             preferences = rest.get("schedule_preference", token, {
-                "select": "workout_plan_id,available_days,session_minutes,revision",
+                "select": "workout_plan_id,available_days",
                 "workout_plan_id": f"eq.{other}", "limit": 2,
             })
-        except httpx.HTTPError:
-            return None
-        if len(preferences) == 1 and preferences[0].get("workout_plan_id") == other:
-            return preferences[0]
-    return None
+            if len(preferences) == 1 and preferences[0].get("workout_plan_id") == other:
+                prior_days = (generation.get("assessment_snapshot") or {}).get("available_days")
+                available = preferences[0]["available_days"]
+                if isinstance(prior_days, list) and set(prior_days) == set(current_days) and len(available) >= routine_count:
+                    return available
+                return current_days
+        if len(generations) < page_size:
+            return current_days
+        offset += page_size
 
 
 def schedule_failure(exc):
@@ -170,14 +176,32 @@ def missed_candidates(token, plan, today, rest):
             and monday.isoformat() <= row["scheduled_date"] < today.isoformat()]
 
 
-def schedule_streak(token, plan, today, rest):
-    rows = rest.get("workout_schedule", token, {
-        "select": "scheduled_date,schedule_type,status",
-        "workout_plan_id": f"eq.{plan}", "status": "neq.cancelled",
-        "scheduled_date": f"lte.{today.isoformat()}", "order": "scheduled_date.asc",
-    })
+def schedule_streak(token, user_id, today, rest):
+    # A regenerated plan can contain a rest day for the previous plan's
+    # completion date. Count that completion once, even across versions.
+    by_day = {}
+    offset = 0
+    page_size = 500
     try:
-        return streak(rows, today)
+        while True:
+            rows = rest.get("workout_schedule", token, {
+                "select": "scheduled_date,schedule_type,status,workout_plan!inner(fitness_assessment!inner(user_id))",
+                "workout_plan.fitness_assessment.user_id": f"eq.{user_id}",
+                "status": "neq.cancelled",
+                "scheduled_date": f"lte.{today.isoformat()}",
+                "order": "scheduled_date.asc,schedule_id.asc", "limit": page_size, "offset": offset,
+            })
+            for row in rows:
+                if row["status"] == "cancelled":
+                    continue
+                day = row["scheduled_date"]
+                priority = (row["status"] == "completed", row["schedule_type"] == "workout",
+                            row["status"] == "missed")
+                if day not in by_day or priority > by_day[day][0]:
+                    by_day[day] = (priority, row)
+            if len(rows) < page_size:
+                return streak([row for _, row in by_day.values()], today)
+            offset += page_size
     except (ValueError, KeyError, TypeError):
         raise HTTPException(409, detail="Schedule history needs review") from None
 
@@ -185,15 +209,16 @@ def schedule_streak(token, plan, today, rest):
 @router.get("/schedule")
 def get_schedule(account: tuple[str, str, dict] = Depends(current_profile),
                  rest: SupabaseREST = Depends(get_rest),
-                 trusted: TrustedSchedule = Depends(get_trusted_schedule)):
+                 trusted: TrustedSchedule = Depends(get_trusted_schedule),
+                 assessment_revision: Annotated[int | None, Query(alias="assessmentRevision", ge=1)] = None):
     token, user_id, _ = account
     try:
-        plan, routine, pref, today, rows = schedule_context(token, user_id, rest, trusted)
+        plan, routine, pref, today, rows = schedule_context(token, user_id, rest, trusted, assessment_revision)
         return {"workoutPlanId": plan, "today": today.isoformat(), "revision": pref["revision"],
                 "availability": {"days": pref["available_days"], "sessionMinutes": pref["session_minutes"]},
                 "routine": routine, "occurrences": rows,
                 "missedCandidates": missed_candidates(token, plan, today, rest),
-                "streak": schedule_streak(token, plan, today, rest)}
+                "streak": schedule_streak(token, user_id, today, rest)}
     except httpx.HTTPStatusError as exc:
         schedule_failure(exc)
     except httpx.HTTPError as exc:
@@ -256,12 +281,14 @@ def initialize_schedule(
     account: tuple[str, str, dict] = Depends(current_profile),
     rest: SupabaseREST = Depends(get_rest),
     trusted: TrustedSchedule = Depends(get_trusted_schedule),
+    assessment_revision: Annotated[int | None, Query(alias="assessmentRevision", ge=1)] = None,
 ) -> dict:
     if submission is not None:
         raise HTTPException(422, detail="Schedule uses only the saved workout and availability")
     token, user_id, _ = account
     try:
         assessments = owned_rows(rest, token, user_id)
+        require_revision(assessments[0] if assessments else None, assessment_revision)
         if not assessments:
             raise HTTPException(409, detail="Save your assessment first")
         assessment = assessments[0]
@@ -282,14 +309,7 @@ def initialize_schedule(
         if len(preferences) == 1:
             available = preferences[0]["available_days"]
         else:
-            previous = prior_preference(
-                rest, token, assessment["assessment_id"], plan_id
-            )
-            available = (
-                previous["available_days"]
-                if previous and len(previous["available_days"]) >= len(days)
-                else assessment["available_days"]
-            )
+            available = prior_availability(rest, token, assessment, plan_id, len(days))
 
         if len(available) < len(days):
             raise HTTPException(
@@ -468,7 +488,7 @@ def get_occurrence(schedule_id: UUID, account=Depends(current_profile),
                     rest: SupabaseREST = Depends(get_rest),
                     trusted: TrustedSchedule = Depends(get_trusted_schedule)):
     try:
-        plan, day, pref, _, row, _, entries = shortening_context(
+        _, day, pref, _, row, _, entries = shortening_context(
             schedule_id, account, rest, trusted, allow_completed=True)
         result = {"occurrence": row, "routine": day, "revision": pref["revision"],
                   "exercises": entries, "shortened": bool(row.get("shortened_from_id"))}
@@ -482,7 +502,7 @@ def get_occurrence(schedule_id: UUID, account=Depends(current_profile),
             result["completion"] = {
                 "duration_minutes": logs[0]["duration"],
                 "completed_at": logs[0]["completed_at"],
-                "streak": schedule_streak(account[0], plan,
+                "streak": schedule_streak(account[0], account[1],
                                           date.fromisoformat(row["scheduled_date"]), rest),
             }
         return result
@@ -528,7 +548,7 @@ def complete_occurrence(schedule_id: UUID, body: dict = Body(...),
             "p_schedule_id": str(schedule_id), "p_expected_revision": body["revision"],
             "p_duration_minutes": body["durationMinutes"],
         })
-        return {**result, "streak": schedule_streak(token, plan, today, rest)}
+        return {**result, "streak": schedule_streak(token, user_id, today, rest)}
     except httpx.HTTPStatusError as exc:
         schedule_failure(exc)
     except httpx.HTTPError as exc:

@@ -114,11 +114,13 @@ class Answers(BaseModel):
 class Submission(BaseModel):
     model_config = ConfigDict(extra="forbid")
     answers: Answers
+    expectedRevision: Annotated[StrictInt, Field(ge=1)] | None = None
 
 
 class LimitationsUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     physicalLimitations: Annotated[list[str], Field(max_length=4)]
+    expectedRevision: Annotated[StrictInt, Field(ge=1)]
 
     @field_validator("physicalLimitations")
     @classmethod
@@ -151,13 +153,17 @@ def save_limitations(
         rows = owned_rows(rest, token, user_id)
         if not rows:
             raise HTTPException(409, detail="Save your assessment first")
+        require_revision(rows[0], submission.expectedRevision)
         assessment_id = rows[0]["assessment_id"]
         changed = rest.patch("fitness_assessment", token, {
             "assessment_id": f"eq.{assessment_id}", "user_id": f"eq.{user_id}",
+            "revision": f"eq.{submission.expectedRevision}",
         }, {"physical_limitations": submission.physicalLimitations})
+        if not changed:
+            raise stale_assessment()
         if len(changed) != 1 or changed[0].get("user_id") != user_id:
             raise HTTPException(403, detail="Assessment update denied")
-        return {"physicalLimitations": changed[0]["physical_limitations"]}
+        return {"physicalLimitations": changed[0]["physical_limitations"], "revision": changed[0]["revision"]}
     except httpx.HTTPError as exc:
         raise upstream_error(exc) from None
 
@@ -169,6 +175,22 @@ def owned_rows(rest: SupabaseREST, token: str, user_id: str) -> list[dict]:
     if len(rows) > 1 or any(row.get("user_id") != user_id for row in rows):
         raise HTTPException(403, detail="Assessment access denied")
     return rows
+
+
+def require_revision(assessment: dict | None, expected: int | None) -> None:
+    if expected is not None and (not assessment or assessment["revision"] != expected):
+        raise stale_assessment()
+
+
+def stale_assessment() -> HTTPException:
+    return HTTPException(409, detail={
+        "code": "STALE_ASSESSMENT",
+        "message": "Your assessment changed. Reload it before trying again.",
+    })
+
+
+def assessment_response(row: dict) -> dict:
+    return {"answers": as_answers(row), "revision": row["revision"]}
 
 
 def upstream_error(exc: httpx.HTTPError) -> HTTPException:
@@ -195,7 +217,7 @@ def read_assessment(
         rows = owned_rows(rest, token, user_id)
     except httpx.HTTPError as exc:
         raise upstream_error(exc) from None
-    return {"answers": as_answers(rows[0]) if rows else None}
+    return assessment_response(rows[0]) if rows else {"answers": None}
 
 
 @router.put("/assessment")
@@ -208,12 +230,25 @@ def save_assessment(
     try:
         existing = owned_rows(rest, token, user_id)
         values = submission.answers.database_values()
+        expected = submission.expectedRevision
         if existing:
-            rows = rest.patch("fitness_assessment", token, {"user_id": f"eq.{user_id}"}, values)
+            if expected is None:
+                raise stale_assessment()
+            require_revision(existing[0], expected)
+            rows = rest.patch("fitness_assessment", token, {
+                "user_id": f"eq.{user_id}",
+                "assessment_id": f"eq.{existing[0]['assessment_id']}",
+                "revision": f"eq.{expected}",
+            }, values)
+            if not rows:
+                raise stale_assessment()
         else:
+            require_revision(None, expected)
             rows = rest.post("fitness_assessment", token, {"user_id": user_id, **values})
     except httpx.HTTPError as exc:
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 409:
+            raise stale_assessment() from None
         raise upstream_error(exc) from None
     if len(rows) != 1 or rows[0].get("user_id") != user_id:
         raise HTTPException(403, detail="Assessment save denied")
-    return {"answers": as_answers(rows[0])}
+    return assessment_response(rows[0])

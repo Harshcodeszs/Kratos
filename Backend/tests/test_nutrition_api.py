@@ -51,6 +51,14 @@ def client():
 HEADERS = {"Authorization": "Bearer valid"}
 
 
+def test_stale_assessment_revision_cannot_start_nutrition_generation(client):
+    http, state = client
+    response = http.post("/api/nutrition-plan?assessmentRevision=2", headers=HEADERS)
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "STALE_ASSESSMENT"
+    assert not state["backend"].rpc_calls
+
+
 def test_get_requires_saved_assessment_and_does_not_generate(client):
     http, state = client
     assert http.get("/api/nutrition-plan", headers=HEADERS).json() == {"plan": None, "status": None}

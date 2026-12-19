@@ -141,6 +141,17 @@ def test_initialize_plans_remaining_week_then_next_week_without_ai(setup):
     ]
 
 
+@pytest.mark.parametrize(("method", "path"), [
+    ("GET", "/api/schedule"), ("POST", "/api/schedule/initialize"),
+])
+def test_schedule_requests_for_a_stale_assessment_do_not_write(setup, method, path):
+    client, state = setup
+    response = client.request(method, f"{path}?assessmentRevision=99")
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "STALE_ASSESSMENT"
+    assert state["calls"] == []
+
+
 def test_missing_preference_is_recoverable_without_mutating_existing_history(setup):
     client, state = setup
     completed = {"schedule_id": str(uuid4()), "scheduled_date": "2026-12-02",
@@ -278,11 +289,27 @@ def test_regeneration_carries_forward_previous_availability(setup, monkeypatch):
     previous = str(uuid4())
     state["generations"].append({
         "generation_id": str(uuid4()), "assessment_id": ASSESSMENT, "version": 0,
-        "state": "stale", "assessment_revision": 1, "workout_plan_id": previous})
+        "state": "stale", "assessment_revision": 1, "workout_plan_id": previous,
+        "assessment_snapshot": {"available_days": list(reversed(state["assessment"]["available_days"]))}})
     state["preferences"] = [{"workout_plan_id": previous, "available_days": ["thu", "sat", "sun"],
                              "session_minutes": 60, "revision": 1}]
     assert client.post("/api/schedule/initialize").status_code == 200
     assert captured["available"] == ["thu", "sat", "sun"]
+
+
+def test_regeneration_uses_edited_days_even_when_old_preference_fits(setup):
+    client, state = setup
+    previous = str(uuid4())
+    state["generations"].append({
+        "generation_id": str(uuid4()), "assessment_id": ASSESSMENT, "version": 0,
+        "state": "stale", "assessment_revision": 1, "workout_plan_id": previous,
+        "assessment_snapshot": {"available_days": ["thu", "sat", "sun"]},
+    })
+    state["preferences"] = [{"workout_plan_id": previous, "available_days": ["thu", "sat", "sun"],
+                             "session_minutes": 60, "revision": 1}]
+    assert client.post("/api/schedule/initialize").status_code == 200
+    entries = state["calls"][-1][1]["p_days"]
+    assert next(row["scheduled_date"] for row in entries if row["routine_day_id"]) == "2026-12-04"
 
 def test_regeneration_falls_back_to_assessment_availability(setup):
     client, state = setup
@@ -810,4 +837,18 @@ def test_schedule_streak_excludes_cancelled_and_keeps_missed_history(setup):
     assert result.json()["streak"] == {"current": 1, "best": 1}
     history_call = state["history_params"][0]
     assert history_call["status"] == "neq.cancelled"
-    assert history_call["workout_plan_id"] == f"eq.{PLAN}"
+    assert history_call["workout_plan.fitness_assessment.user_id"] == f"eq.{USER}"
+
+
+def test_schedule_streak_keeps_prior_completions_when_dates_overlap_after_rebuild(setup):
+    client, state = setup
+    _completion_fixture(state)
+    previous = str(uuid4())
+    state["history"] = [
+        {"workout_plan_id": previous, "scheduled_date": "2026-12-02", "schedule_type": "workout", "status": "completed"},
+        {"workout_plan_id": previous, "scheduled_date": "2026-12-03", "schedule_type": "workout", "status": "completed"},
+        {"workout_plan_id": PLAN, "scheduled_date": "2026-12-03", "schedule_type": "rest", "status": "planned"},
+    ]
+    response = client.get("/api/schedule")
+    assert response.status_code == 200
+    assert response.json()["streak"] == {"current": 2, "best": 2}

@@ -189,6 +189,19 @@ def test_ensure_draft_maps_stale_assessment_failure():
     assert detail(exc)["code"] == "STALE_ASSESSMENT"
 
 
+def test_older_request_does_not_abandon_the_newer_revisions_draft():
+    backend = GenerationBackend(USER, assessment(revision=2))
+    backend.begin({
+        "p_user_id": USER, "p_assessment_id": ASSESSMENT,
+        "p_request_id": str(uuid4()), "p_revision": 2,
+    })
+    exc = http_error(lambda: pg.ensure_draft(
+        GenerationRest(backend), "token", USER, assessment(), GenerationTrusted(backend)))
+    assert detail(exc)["code"] == "STALE_ASSESSMENT"
+    assert backend.generations[0]["state"] == "draft"
+    assert backend.rpc_calls == ["begin"]
+
+
 def test_abandon_generation_suppresses_upstream_errors():
     class Down:
         def abandon(self, payload):

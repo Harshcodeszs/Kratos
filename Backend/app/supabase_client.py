@@ -155,7 +155,7 @@ class TrustedSupplement:
 
     def refresh(self, payload: dict) -> int:
         response = self.http.post(
-            f"{self.url}/rest/v1/rpc/refresh_supplement_recommendations",
+            f"{self.url}/rest/v1/rpc/refresh_supplement_guidance",
             json=payload,
             headers={
                 "apikey": self.key,
