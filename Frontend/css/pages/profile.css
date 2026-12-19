@@ -489,3 +489,7 @@
 .ap .cm-cform {
   margin-top: 12px;
 }
+
+#pf > .pf-public {
+    grid-column: 1 / -1;
+}
