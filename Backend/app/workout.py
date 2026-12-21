@@ -2,11 +2,14 @@
 
 from collections.abc import Iterator
 import logging
-from typing import Annotated
-from uuid import uuid4
+from datetime import datetime, timezone
+from math import ceil
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
 
 import httpx
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, ConfigDict, Field
 
 from .assessment import owned_rows, require_revision, stale_assessment, upstream_error
 from .plan_generation import (
@@ -18,11 +21,20 @@ from .profile import current_profile, get_rest, get_settings
 from .supabase_client import SupabaseREST, TrustedGeneration
 from .workout_generation import (
     UnsafeWorkout, WorkoutUnavailable, available_equipment, eligible_difficulty,
-    estimated_minutes, generate,
+    estimated_minutes, generate, validate_regeneration,
 )
 
 router = APIRouter(prefix="/api")
 logger = logging.getLogger(__name__)
+
+
+class WorkoutRegeneration(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["fresh", "split", "refresh"]
+    requestId: UUID
+    expectedAssessmentRevision: Annotated[int, Field(strict=True, ge=1)]
+    expectedWorkoutPlanId: UUID
 
 
 def get_workout_groq() -> Iterator[tuple[str | None, httpx.Client]]:
@@ -79,6 +91,28 @@ def read_saved(rest: SupabaseREST, token: str, plan: dict) -> dict:
 
 def response(plan: dict, generation: dict | None) -> dict:
     return {"plan": plan, "status": generation["state"] if generation else None}
+
+
+def workout_catalog(rest, token, assessment):
+    all_rows = rest.get("exercise", token, {"select": "*"})
+    reviewed = [
+        row for row in all_rows
+        if row.get("muscle_groups") and row.get("difficulty_level")
+        and isinstance(row.get("required_equipment"), list)
+        and isinstance(row.get("movement_flags"), list)
+        and row.get("exercise_type") in {"compound", "isolation", "cardio", "stability", "mobility"}
+        and type(row.get("recommended_rest_seconds")) is int
+        and 30 <= row["recommended_rest_seconds"] <= 120
+    ]
+    equipment = available_equipment(assessment["available_equipment"])
+    equipped = [row for row in reviewed if set(row["required_equipment"]) <= equipment]
+    restrictions = set(assessment["physical_limitations"])
+    compatible = [row for row in equipped if not set(row["movement_flags"]) & restrictions]
+    eligible = [row for row in compatible if eligible_difficulty(assessment["experience_level"], row["difficulty_level"])]
+    return eligible, (
+        len(all_rows) - len(eligible), len(all_rows) - len(reviewed),
+        len(reviewed) - len(equipped), len(equipped) - len(compatible), len(compatible) - len(eligible),
+    )
 
 
 @router.get("/workout-plan")
@@ -149,33 +183,9 @@ def generate_workout(
             return response(read_saved(rest, token, plan), generation)
 
         attempt = uuid4().hex
-        all_catalog = rest.get("exercise", token, {"select": "*"})
-        reviewed_catalog = [
-            row for row in all_catalog
-            if row.get("muscle_groups") and row.get("difficulty_level")
-            and isinstance(row.get("required_equipment"), list)
-            and isinstance(row.get("movement_flags"), list)
-                        and row.get("exercise_type") in {
-                "compound", "isolation", "cardio", "stability", "mobility"
-            }
-            and type(row.get("recommended_rest_seconds")) is int
-            and 30 <= row["recommended_rest_seconds"] <= 120
-        ]
-        equipment = available_equipment(assessment["available_equipment"])
-        equipment_catalog = [
-            row for row in reviewed_catalog
-            if set(row["required_equipment"]) <= equipment
-        ]
-        limitations = set(assessment["physical_limitations"])
-        compatible = [row for row in equipment_catalog if not set(row["movement_flags"]) & limitations]
-        limitation_excluded = len(equipment_catalog) - len(compatible)
-        catalog = [row for row in compatible if eligible_difficulty(
-            assessment["experience_level"], row["difficulty_level"]
-        )]
-        experience_excluded = len(compatible) - len(catalog)
-        metadata_excluded = len(all_catalog) - len(reviewed_catalog)
-        equipment_excluded = len(reviewed_catalog) - len(equipment_catalog)
-        eligible_count, excluded_count = len(catalog), len(all_catalog) - len(catalog)
+        catalog, exclusions = workout_catalog(rest, token, assessment)
+        excluded_count, metadata_excluded, equipment_excluded, limitation_excluded, experience_excluded = exclusions
+        eligible_count = len(catalog)
         logger.info(
             "Workout diagnostic attempt=%s stage=catalog eligible=%d excluded=%d "
             "metadata_excluded=%d equipment_excluded=%d limitation_excluded=%d experience_excluded=%d",
@@ -240,3 +250,134 @@ def generate_workout(
         raise HTTPException(422, detail=str(exc)) from None
     except httpx.HTTPError as exc:
         raise upstream_error(exc) from None
+
+
+def regeneration_block(result):
+    state, availability = result["state"], result["availability"]
+    status, code, message, until = {
+        "daily_limit": (429, "REGEN_DAILY_LIMIT", "Today’s regeneration is already used.", "resetsAt"),
+        "cooldown": (429, "REGEN_COOLDOWN", "Please wait before trying again.", "retryAt"),
+        "in_progress": (409, "REGEN_IN_PROGRESS", "A regeneration is still running.", None),
+        "busy": (409, "REGEN_OTHER_IN_PROGRESS", "A regeneration is still running.", None),
+        "stale": (409, "STALE_ASSESSMENT", "Your workout or assessment changed. Reload to continue.", None),
+        "failed": (409, "REGEN_ATTEMPT_ENDED", "This attempt ended without a replacement.", None),
+    }[state]
+    headers = {"Cache-Control": "no-store"}
+    if until and availability.get(until):
+        delay = datetime.fromisoformat(availability[until]) - datetime.now(timezone.utc)
+        headers["Retry-After"] = str(max(1, ceil(delay.total_seconds())))
+    raise HTTPException(status, detail={"code": code, "message": message, "availability": availability},
+                        headers=headers)
+
+
+@router.get("/workout-plan/regenerate/status")
+def workout_regeneration_status(
+    response: Response,
+    account: tuple[str, str, dict] = Depends(current_profile),
+    trusted: TrustedGeneration = Depends(get_trusted_generation),
+):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return trusted.workout_regeneration_status(account[1])
+    except httpx.HTTPStatusError as exc:
+        raise generation_failure(exc) from None
+    except httpx.HTTPError as exc:
+        raise upstream_error(exc) from None
+
+
+@router.post("/workout-plan/regenerate")
+def regenerate_workout(
+    submission: WorkoutRegeneration,
+    response: Response,
+    account: tuple[str, str, dict] = Depends(current_profile),
+    rest: SupabaseREST = Depends(get_rest),
+    trusted: TrustedGeneration = Depends(get_trusted_generation),
+    groq: tuple[str | None, httpx.Client] = Depends(get_workout_groq),
+):
+    response.headers["Cache-Control"] = "no-store"
+    token, user_id, _ = account
+    request_id = str(submission.requestId)
+    plan_id = str(submission.expectedWorkoutPlanId)
+    identity = {"p_user_id": user_id, "p_request_id": request_id}
+
+    def fail(status, code, message):
+        try:
+            availability = trusted.fail_workout_regeneration(user_id, request_id)
+        except httpx.HTTPError:
+            availability = None  # The database lease still expires.
+        return HTTPException(status, detail={"code": code, "message": message, "availability": availability},
+                             headers={"Cache-Control": "no-store"})
+
+    try:
+        reservation = trusted.begin_workout_regeneration({
+            **identity, "p_mode": submission.mode, "p_revision": submission.expectedAssessmentRevision,
+            "p_plan_id": plan_id,
+        })
+    except httpx.HTTPStatusError as exc:
+        raise generation_failure(exc) from None
+    except httpx.HTTPError:
+        raise HTTPException(503, detail={"code": "REGEN_OUTCOME_UNKNOWN",
+                                         "message": "Couldn’t confirm the regeneration request."}) from None
+
+    if reservation["state"] == "succeeded":
+        return {"workoutPlanId": reservation["workoutPlanId"], "availability": reservation["availability"]}
+    if reservation["state"] != "started":
+        regeneration_block(reservation)
+
+    try:
+        rows = owned_rows(rest, token, user_id)
+        assessment = rows[0] if rows else None
+        require_revision(assessment, submission.expectedAssessmentRevision)
+        active = active_generation(rest, token, assessment)
+        if not active or active["workout_plan_id"] != plan_id:
+            raise stale_assessment()
+        plan = saved_plan(rest, token, "workout_plan", "workout_plan_id", active, assessment["assessment_id"])
+        if not plan:
+            raise stale_assessment()
+        previous = read_saved(rest, token, plan)["days"]
+        preferences = rest.get("schedule_preference", token, {
+            "select": "available_days,session_minutes", "workout_plan_id": f"eq.{plan_id}", "limit": 1,
+        })
+        maximum_days = min(5, len(assessment["available_days"]),
+                           len(preferences[0]["available_days"]) if preferences else 5)
+        duration = assessment["preferred_duration"]
+        if preferences:
+            duration = min(duration, preferences[0]["session_minutes"])
+        catalog, _ = workout_catalog(rest, token, assessment)
+        if not catalog:
+            raise WorkoutUnavailable("Workout catalog unavailable")
+        schedule_assessment = {**assessment, "preferred_duration": duration}
+        routine = generate(schedule_assessment, catalog, *groq, request_id, regeneration={
+            "mode": submission.mode, "previous_days": previous, "maximum_days": maximum_days,
+        })
+    except UnsafeWorkout as exc:
+        raise fail(422, "REGEN_NOT_SUITABLE", str(exc)) from None
+    except HTTPException as exc:
+        code = exc.detail.get("code") if isinstance(exc.detail, dict) else None
+        raise fail(exc.status_code, code or "REGEN_FAILED", "Couldn’t build a replacement workout.") from None
+    except (WorkoutUnavailable, httpx.HTTPError):
+        raise fail(503, "REGEN_FAILED", "Couldn’t build a replacement workout.") from None
+
+    try:
+        return trusted.finish_workout_regeneration({
+            **identity, "p_plan_name": routine["plan_name"], "p_days": routine["days"],
+        })
+    except httpx.HTTPStatusError as exc:
+        # A gateway error does not prove the transaction was rolled back.
+        try:
+            detail = exc.response.json()
+        except ValueError:
+            detail = {}
+        sqlstate = detail.get("code") if isinstance(detail, dict) else None
+        database_error = isinstance(sqlstate, str) and len(sqlstate) == 5 and sqlstate.isalnum()
+        if database_error or exc.response.status_code in (400, 401, 403, 404, 409, 422):
+            code = "REGEN_FAILED"
+            status = exc.response.status_code
+            if exc.response.status_code == 409:
+                message = detail.get("message") if isinstance(detail, dict) else None
+                code = "STALE_ASSESSMENT" if message == "Assessment or workout plan changed" else "REGEN_ATTEMPT_ENDED"
+            raise fail(status, code, "The replacement wasn’t saved. Reload to check your plan.") from None
+    except httpx.HTTPError:
+        pass
+    raise HTTPException(503, detail={"code": "REGEN_OUTCOME_UNKNOWN",
+                                     "message": "Couldn’t confirm whether the replacement was saved."})

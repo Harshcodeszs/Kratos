@@ -170,6 +170,8 @@
 .cm-drop__up{display:grid;justify-items:center;gap:12px;padding:26px 20px;border-radius:14px;background:var(--red-deep);border:1px solid var(--border);font-size:13px}
 .cm-bar{width:min(280px,100%);height:6px;border-radius:3px;background:#3A3A3D;overflow:hidden}
 .cm-bar span{display:block;height:100%;background:var(--red);transition:width .15s}
+.cm-drop__up .dlg-ring{width:32px;height:32px;margin:8px auto}
+.cm-drop__up .dlg-ring svg{width:100%;height:100%}
 .cm-link{padding:2px 4px;background:none;border:0;font:inherit;font-size:13px;color:var(--coral);cursor:pointer}
 .cm-link:hover{text-decoration:underline}
 .cm-streakrow{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:14px;padding:14px 16px;border-radius:12px;background:var(--input);border:1px solid var(--border)}

@@ -1,4 +1,10 @@
 /* ===== Workout schedule (07) and Edit availability (07b) ===== */
+.sch-main:has(.plan-build--schedule){min-width:0}
+.sch-main:has(.plan-build--schedule) .sch-header h1{font-size:32px}
+.sch-main:has(.plan-build--schedule) .sch-header .muted{font-size:15px}
+.sch-header__hint{max-width:240px;margin-top:8px;text-align:right;font-size:13px;line-height:1.4;color:var(--muted)}
+.sch-header__hint[hidden]{display:none}
+.sch-loading{padding:24px 0;font-size:14px;color:var(--text-soft)}
 .sch-header{align-items:flex-start;gap:20px;margin-bottom:22px}
 .sch-header h1{font-size:28px;font-weight:700;line-height:1.2}
 .sch-header .muted{margin-top:6px;font-size:14px}

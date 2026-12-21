@@ -9,6 +9,7 @@ import {applyShortenedWorkout} from '../services/workout.service.js';
 import {downloadPlanPdf} from '../services/plan.service.js';
 import {getProfile} from '../services/profile.service.js';
 import {avatarHtml} from '../core/avatar.js';
+import {loadingRing} from '../components/loading.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
 
@@ -218,6 +219,124 @@ const FEATURE_ICONS = {
   nutrition: '<path d="M12 7.5c-2-2.2-6-1.2-6 3.5 0 4 2.5 9 6 9s6-5 6-9c0-4.7-4-5.7-6-3.5Z"/><path d="M12 7.5c0-2 1-3.5 3-4.5"/>',
 };
 
+const SETUP_ICONS = {
+  active: '<path d="M20 6 9 17l-5-5"/>',
+  missing: '<path d="M5 12h14"/>',
+  draft: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
+  unverifiable: '<path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18A2 2 0 0 0 3.5 21h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>',
+  locked: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  ready: FEATURE_ICONS.schedule,
+};
+const SETUP_LABELS = {active: 'Active', missing: 'Missing', draft: 'Saved draft',
+  unverifiable: 'Can’t verify', locked: 'Locked', ready: 'Ready', pending: 'Pending'};
+
+function setupIcon(state) {
+  return `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">${SETUP_ICONS[state] ?? SETUP_ICONS.draft}</svg>`;
+}
+
+function setupBadge(state, label = SETUP_LABELS[state]) {
+  return `<span class="dash-setup__badge" data-state="${state}">${esc(label)}</span>`;
+}
+
+function setupStep({title, text, state, label, href, action}) {
+  return `<li class="dash-setup__step" data-state="${state}">
+    <span class="dash-setup__dot">${setupIcon(state)}</span>
+    <div class="dash-setup__step-copy"><h3>${esc(title)}</h3><p>${esc(text)}</p></div>
+    ${setupBadge(state, label)}
+    ${href ? `<a class="dash-setup__link" href="${href}">${esc(action)} <span aria-hidden="true">→</span></a>` : ''}
+  </li>`;
+}
+
+function renderSetup(d) {
+  const s = d.setup;
+  const dash = $('#dash');
+  $('.dash-header').classList.add('dash-header--setup');
+  $('#greeting').textContent = d.greeting;
+  $('#subtitle').textContent = `${d.dateLabel} · ${d.tagline}`;
+  dash.className = 'dash dash--setup';
+  const planSteps = ['nutrition', 'workout'].map(key => {
+    const state = s[key];
+    const other = key === 'nutrition' ? 'workout' : 'nutrition';
+    const text = {
+      missing: key === 'nutrition' ? 'Get your daily calorie and macro targets.' : 'Get a routine built for your goal and equipment.',
+      draft: `Saved. It activates together with your ${other} plan.`,
+      active: 'Active and verified.',
+      unverifiable: 'We could not verify this plan. Open it to check.',
+    }[state];
+    return setupStep({title: key === 'nutrition' ? 'Generate nutrition targets' : 'Generate workout routine',
+      text, state, href: state === 'active' ? null : `${key}-plan.html`,
+      action: {missing: 'Generate', draft: 'Review', unverifiable: 'Check'}[state]});
+  }).join('');
+  const scheduleText = {
+    locked: 'Unlocks when both plans are active and verified.',
+    pending: 'Paired activation is not confirmed by the schedule yet. Open it to check.',
+    ready: 'Both plans are active. Open your schedule to finish setup.',
+    active: 'Your schedule is active and verified.',
+    unverifiable: 'We could not verify your schedule. Open it to check or retry.',
+  }[s.schedule];
+  const nutrition = d.nutrition;
+  dash.innerHTML = `
+    <section class="dash-setup__hero" aria-labelledby="setup-next-title">
+      <div class="dash-setup__hero-copy">
+        <p class="dash-setup__assessment">${setupIcon(s.assessment)}${s.assessment === 'active' ? 'Fitness assessment complete' : 'Assessment verification needed'}</p>
+        <h2 id="setup-next-title" tabindex="-1">${esc(s.next.title)}</h2>
+        <p>${esc(s.next.text)}</p>
+      </div>
+      <a class="btn btn--white" href="${s.next.href}">${esc(s.next.label)}</a>
+    </section>
+    <div class="dash-setup__columns">
+      <section class="card dash-setup__checklist" aria-labelledby="setup-title">
+        <div class="dash-setup__progress">
+          <div class="dash-setup__progress-heading">
+            <h2 id="setup-title">Setup checklist</h2>
+            <span>${s.count == null ? 'Verification incomplete' : `${s.partial ? 'At least ' : ''}${s.count} of 4 verified`}</span>
+          </div>
+          ${s.count == null ? '' : `<div class="dash-setup__rail" role="progressbar" aria-label="Verified active setup steps"
+            aria-valuemin="0" aria-valuemax="4" aria-valuenow="${s.count}"
+            aria-valuetext="${s.partial ? 'At least ' : ''}${s.count} of 4 verified${s.partial ? '; verification incomplete' : ''}">
+            <span style="width:${s.count * 25}%"></span></div>`}
+          <p>${s.stale ? 'Your assessment changed or could not be confirmed. Check again before continuing.'
+            : s.partial ? 'Some steps could not be verified. Only confirmed active steps count.'
+            : 'Only verified, active steps count toward progress.'}</p>
+        </div>
+        ${s.pending ? `<div class="dash-setup__pending">
+          ${setupIcon('draft')}<div><h3>Paired activation pending</h3>
+          <p>Your nutrition and workout plans activate together. A saved draft stays inactive until both plans are ready and verified.${s.partial ? ' Plans we cannot verify do not count.' : ''}</p></div>
+        </div>` : ''}
+        <ol class="dash-setup__steps" aria-label="Setup steps">
+          ${setupStep({title: 'Complete fitness assessment', state: s.assessment,
+            label: s.assessment === 'active' ? 'Complete' : SETUP_LABELS.unverifiable,
+            text: s.assessment === 'active' ? 'Verified. Your answers shape both plans.' : 'Check your saved assessment before continuing.',
+            href: s.assessment === 'active' ? null : ASSESSMENT_URL, action: 'Review'})}
+          ${planSteps}
+          ${setupStep({title: 'Workout schedule', text: scheduleText, state: s.schedule,
+            href: s.schedule === 'locked' ? null : 'workout-schedule.html',
+            action: s.schedule === 'ready' || s.schedule === 'active' ? 'Open' : 'Check'})}
+        </ol>
+        <div class="dash-setup__verification">
+          <button class="btn" type="button" id="dash-check">Check again</button>
+        </div>
+      </section>
+      <div class="dash-setup__aside">
+        <section class="card dash-setup__nutrition" aria-labelledby="setup-nutrition-title">
+          <div class="dash-setup__nutrition-heading"><h2 id="setup-nutrition-title">Your daily targets</h2>${setupBadge(s.nutrition)}</div>
+          ${nutrition ? `
+            <p class="dash-setup__calories"><strong>${Number(nutrition.calories).toLocaleString('en-US', {maximumFractionDigits: 0})}</strong><span>kcal/day</span></p>
+            <dl class="dash-setup__macros">${nutrition.macros.map(row => `<div><dt>${esc(row.label)}</dt><dd>${Number(row.grams).toLocaleString('en-US', {maximumFractionDigits: 1})} g</dd></div>`).join('')}</dl>
+            <p>${s.nutrition === 'active' ? 'These targets are active.' : 'Saved draft. These targets become active with your workout plan.'}</p>`
+            : `<p>${s.nutrition === 'unverifiable' ? 'We could not verify your nutrition plan, so no targets are shown. Open it to check.' : 'Your calorie and macro targets will appear here once you generate them.'}</p>`}
+          <a class="dash-setup__link" href="nutrition-plan.html">${s.nutrition === 'missing' ? 'Generate nutrition targets' : s.nutrition === 'unverifiable' ? 'Check nutrition plan' : 'View nutrition plan'} <span aria-hidden="true">→</span></a>
+        </section>
+        <section class="card dash-setup__habit" aria-labelledby="habit-label">${habitCard(d)}</section>
+      </div>
+    </div>
+    <nav class="card dash-setup__shortcuts" aria-labelledby="shortcuts-label">${shortcutsCard(d)}</nav>`;
+  dash.setAttribute('aria-busy', 'false');
+  $('#dash-status').textContent = s.count == null ? 'Dashboard verification incomplete.'
+    : `Dashboard checked. ${s.partial ? 'At least ' : ''}${s.count} of 4 setup steps verified.${s.partial ? ' Some steps could not be verified.' : ''}`;
+}
+
 function renderEmpty(d) {
   const h = d.hero;
   $('#greeting').textContent = `${d.greeting}, ${firstName}`;
@@ -247,6 +366,10 @@ function renderEmpty(d) {
 }
 
 function render(d) {
+  // Mount the original active layout only when it is needed; setup has no empty statistic cards.
+  const dash = $('#dash');
+  dash.className = 'dash';
+  if (!$('#card-hero')) dash.replaceChildren($('#dash-active-template').content.cloneNode(true));
   $('#greeting').textContent = d.profile
     ? d.greeting
     : `${d.greeting}, ${firstName}`;
@@ -259,6 +382,7 @@ function render(d) {
   $('#card-habit').innerHTML = habitCard(d);
   $('#card-shortcuts').innerHTML = shortcutsCard(d);
   $('#dash').setAttribute('aria-busy', 'false');
+  $('#dash-status').textContent = d.scheduleUnavailable ? 'Dashboard loaded. Schedule temporarily unavailable.' : 'Dashboard loaded.';
 }
 
 function renderError() {
@@ -270,6 +394,7 @@ function renderError() {
       <button class="btn btn--primary" type="button" id="retry">Try again</button>
     </section>`;
   $('#retry').addEventListener('click', () => location.reload());
+  $('#dash-status').textContent = '';
 }
 
 // ---- "Short on time?": the same shared dialog as the workout plan, schedule and session pages (20 / 30 / 45 min) ----
@@ -290,6 +415,7 @@ function openShort(trigger) {
 
 // ---- events ----
 document.addEventListener('click', async (e) => {
+  if (e.target.closest('#dash-check')) return loadDashboard({focus: true});
   const short = e.target.closest('#short-btn');
   if (short) return openShort(short);
   if (e.target.closest('[data-action="download-plan"]')) {
@@ -298,20 +424,40 @@ document.addEventListener('click', async (e) => {
   }
 });
 
-// ---- start ----
-try {
-  data = await getDashboard();
-  if (data.profile?.name) {
-  fullName = data.profile.name;
-  firstName = fullName.trim().split(/\s+/)[0];
-
-  mountSidebar('dashboard', {
-    user: {name: fullName},
-  });
-
-  paintAvatar();
+// ---- start / read-only verification retry ----
+let dashboardLoading = false;
+async function loadDashboard({focus = false} = {}) {
+  if (dashboardLoading) return;
+  dashboardLoading = true;
+  $('.dash-header').classList.remove('dash-header--setup');
+  const dash = $('#dash');
+  dash.className = 'dash dash--loading';
+  dash.setAttribute('aria-busy', 'true');
+  dash.innerHTML = `<div class="dash-loading">${loadingRing()}<p>Checking your saved dashboard…</p></div>`;
+  $('#dash-status').textContent = 'Checking your saved dashboard…';
+  try {
+    data = await getDashboard();
+    if (data.profile?.name) {
+      fullName = data.profile.name;
+      firstName = fullName.trim().split(/\s+/)[0];
+      mountSidebar('dashboard', {user: {name: fullName}});
+      paintAvatar();
+    }
+    if (data.state === 'empty') {
+      renderEmpty(data);
+      $('#dash-status').textContent = 'Dashboard loaded. Save your assessment to get started.';
+    } else if (data.state === 'setup') renderSetup(data);
+    else render(data);
+    if (focus) {
+      const target = $('#setup-next-title') ?? $('#greeting');
+      target.setAttribute('tabindex', '-1');
+      target.focus({preventScroll: true});
+    }
+  } catch {
+    renderError();
+    if (focus) $('#retry').focus({preventScroll: true});
+  } finally {
+    dashboardLoading = false;
+  }
 }
-  if (data.state === 'empty') renderEmpty(data); else render(data);
-} catch {
-  renderError();
-}
+await loadDashboard();

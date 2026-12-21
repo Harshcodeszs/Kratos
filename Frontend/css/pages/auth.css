@@ -78,7 +78,7 @@
 
 @media (prefers-reduced-motion:reduce){
   .auth .input,.check input,.auth .btn--primary{transition:none}
-  .auth .btn--primary.is-busy::before{animation-duration:1.6s}
+.auth .btn--primary.is-busy::before{animation:none}
 }
 /* reset password */
 .auth .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
@@ -103,7 +103,7 @@
 .auth .btn--google.is-busy .btn-google__icon{display:none}
 .auth .btn--google.is-busy::before{content:"";flex:none;width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;animation:auth-spin .7s linear infinite}
 .auth .btn--primary:disabled:not(.is-busy){cursor:not-allowed}
-@media (prefers-reduced-motion:reduce){.auth .btn--google{transition:none}.auth .btn--google.is-busy::before{animation-duration:1.6s}}
+@media (prefers-reduced-motion:reduce){.auth .btn--google{transition:none}.auth .btn--google.is-busy::before{animation:none}}
 
 /* ===== Responsive rhythm (all auth pages) =====
    Compact spacing on phones/tablets and on short desktop windows, so the form, the Google button and the links stay close together. */

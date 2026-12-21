@@ -140,6 +140,11 @@
 .stage__bar{margin-top:10px;height:3px;border-radius:3px;background:var(--border);overflow:hidden}
 .stage__bar span{display:block;height:100%;width:0;background:var(--red);border-radius:3px;transition:width .3s ease}
 .stage__error{margin-top:20px;font-size:14px;color:#EE8087}
+.stage--saving .stage__top{align-items:center;flex-wrap:wrap}
+.stage__saving-label{display:inline-flex;align-items:center;gap:12px}
+.assess__saving-spinner .dlg-ring{width:28px;height:28px;margin:0}
+.assess__saving-spinner .dlg-ring svg{width:100%;height:100%}
+.stage--saving .stage__bar span{width:100%;background:linear-gradient(90deg,var(--border) 0%,var(--red) 50%,var(--border) 100%);background-size:200% 100%;animation:plan-build-shimmer 1.5s ease-in-out infinite;transition:none}
 
 /* ---- 03.13 plan ready ---- */
 .plan-card{margin-top:32px;border:1px solid var(--border);border-radius:12px;background:var(--card);padding:6px 20px}
@@ -147,6 +152,13 @@
 .plan-card__row+.plan-card__row{border-top:1px solid var(--border)}
 .plan-card__row dt{color:var(--muted)}
 .plan-card__row dd{margin:0;color:#fff;text-align:right}
+.assessment-result{animation:kaPageEnter .35s ease backwards}
+.assessment-result .plan-card__row dd{overflow-wrap:anywhere}
+.assessment-result .assess__actions{flex-wrap:wrap}
+.assessment-result .assess__actions .btn{flex:1 1 auto}
+.assess__profile-link{display:inline-flex;align-items:center;min-height:44px;margin-top:12px;color:var(--coral);font-size:14px}
+.assess__profile-link:hover{text-decoration:underline}
+.assess__profile-link:focus-visible{outline:2px solid var(--coral);outline-offset:3px;border-radius:4px}
 
 /* ---- small screens: sidebar collapses to a compact top bar (still locked) ---- */
 @media (max-width:900px){
@@ -165,4 +177,12 @@
 @media (max-width:480px){.assess .sidebar__label{display:none}}
 @media (max-width:560px){.review__row{grid-template-columns:minmax(0,1fr) 44px;row-gap:2px}.review__row dt{grid-column:1/2}.review__row dd{grid-column:1/2;text-align:left}.review__edit{grid-column:2;grid-row:1/3;align-self:center}}
 @media (max-width:420px){.day{height:50px;font-size:13px}}
+@media (max-width:560px){
+  .assessment-result .plan-card__row{flex-direction:column;gap:6px}
+  .assessment-result .plan-card__row dd{text-align:left}
+}
+@media (prefers-reduced-motion:reduce){
+  .stage--saving .stage__bar span,.assessment-result{animation:none}
+  .assess .btn--primary,.assess .btn--ghost{transition:none}
+}
 @media (prefers-reduced-motion:reduce){.stage__bar span{transition:none!important}.assess__bar span,.opt,.opt__box,.day,.assess .input{transition:none}.confirm__loading{animation:none!important}}

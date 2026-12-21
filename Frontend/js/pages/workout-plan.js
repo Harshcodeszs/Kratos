@@ -1,5 +1,7 @@
 // Workout plan (06). UI only: data comes from services/workout.service.js (mock for now).
 import {$, $$, esc} from '../core/utils.js';
+import {loadingRing, setRequestBusy} from '../components/loading.js';
+import {planGeneration, setGenerationState, savedPlanDraft} from '../components/plan-generation.js';
 import {USE_MOCK} from '../core/config.js';
 import {requireAuth, getSession} from '../core/auth.js';
 import {mountSidebar} from '../components/sidebar.js';
@@ -7,9 +9,10 @@ import {toast} from '../components/toast.js';
 import {openDialog} from '../components/dialog.js';
 import {openPdfModal} from '../components/pdf-modal.js';
 import {openShortenDialog} from '../features/shorten-workout.js';
-import {getWorkoutPlanWithSchedule, generateWorkoutPlan, getWorkoutAssessment, saveWorkoutLimitations, applyShortenedWorkout, revertShortenedWorkout, regeneratePlan, undoRegenerate} from '../services/workout.service.js';
+import {getWorkoutPlanWithSchedule, generateWorkoutPlan, getWorkoutAssessment, saveWorkoutLimitations, applyShortenedWorkout, revertShortenedWorkout, getRegenerationStatus, regeneratePlan} from '../services/workout.service.js';
 import {downloadPlanPdf} from '../services/plan.service.js';
-import {hideDeferredWorkoutActions, renderRoutineExerciseRow, routineDurationLabel,
+import {getSavedPlanPair} from '../services/plan-draft.service.js';
+import {renderRoutineExerciseRow, routineDurationLabel,
   selectedSnapshot, shortenedTabError, variantControlsHtml, skippedWorkoutHtml, nextWorkoutVersion} from '../features/workout-routine-view.js';
 import {getScheduledOccurrence, shortenedVariants,
   previewRestore, confirmRestore} from '../services/schedule.service.js';
@@ -27,7 +30,7 @@ let selectedWorkout = null;
 let variantRequest = 0;
 const originalPanel = $('#wp-panel').innerHTML;
 if (!USE_MOCK) {
-  hideDeferredWorkoutActions(document);
+  $('#pdf-btn')?.remove();
 }
 
 const day = () => plan.days.find((d) => d.id === activeId);
@@ -40,18 +43,27 @@ const modeOf = (d) => (!d.shortened ? 'normal' : d.shortened.committed ? 'commit
 // ---- the bar: day tabs (or Original / Shortened while previewing) and the sync note ----
 function renderBar(d, mode) {
   const tabs = $('#wp-tabs');
+  const key = mode === 'preview' ? `preview:${d.id}:${d.minutes}:${d.shortened.minutes}`
+    : JSON.stringify(plan.days.map(x => [x.id, x.tab]));
   if (mode === 'preview') {
     tabs.removeAttribute('role');
-    tabs.innerHTML = `
+    if (tabs.dataset.renderKey !== key) tabs.innerHTML = `
       <button class="wp-tab" type="button" data-act="original">Original · ${Number(d.minutes)} min</button>
       <button class="wp-tab is-active" type="button" aria-pressed="true">Shortened · ${Number(d.shortened.minutes)} min</button>`;
   } else {
     tabs.setAttribute('role', 'tablist');
     tabs.setAttribute('aria-label', 'Training days');
-    tabs.innerHTML = plan.days.map((x) => `
+    if (tabs.dataset.renderKey !== key) tabs.innerHTML = plan.days.map((x) => `
       <button class="wp-tab ${x.id === activeId ? 'is-active' : ''}" type="button" role="tab" id="tab-${esc(x.id)}" data-day="${esc(x.id)}"
         aria-selected="${x.id === activeId}" aria-controls="wp-panel" tabindex="${x.id === activeId ? 0 : -1}">${esc(x.tab)}</button>`).join('');
+    tabs.querySelectorAll('[role="tab"]').forEach(tab => {
+      const selected = tab.dataset.day === activeId;
+      tab.classList.toggle('is-active', selected);
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+    });
   }
+  tabs.dataset.renderKey = key;
   $('#wp-sync').textContent = '';
   const note = !USE_MOCK ? 'Original routine · Dated changes stay with your schedule'
     : mode === 'normal' ? (plan.syncedWithSchedule ? 'Synced with your schedule' : '') : `Only ${d.dateLabel} changes`;
@@ -171,7 +183,7 @@ function stepsHtml(steps) {
 }
 function workingHtml(title, sub, steps) {
   return `
-    <div class="dlg-ring" aria-hidden="true"><svg viewBox="0 0 84 84" width="84" height="84"><circle class="dlg-ring__track" cx="42" cy="42" r="34"/><circle class="dlg-ring__arc" cx="42" cy="42" r="34"/></svg></div>
+    ${loadingRing()}
     <h2 class="dlg__title" id="dlg-title">${esc(title)}</h2>
     <p class="dlg__sub">${esc(sub)}</p>
     ${stepsHtml(steps)}`;
@@ -225,9 +237,154 @@ async function backToOriginal(btn) {
   }
 }
 
-// ---- Regenerate: confirm (06g) -> building (06h) -> "New plan ready" with Undo (06i) ----
+// ---- Regenerate (06g–06i) ----
+const regenButton = $('#regen-btn');
+const regenStatus = $('#regen-status');
+let activeForRegeneration = false;
+let regenerationAvailability = null;
+let regenerationTimer;
+let pendingRegeneration = null;
+let regenerationBusy = false;
+let checkingRegeneration = false;
+
+function paintRegeneration() {
+  const status = regenerationAvailability;
+  const planChanged = Boolean(status && status.workoutPlanId !== plan?.id);
+  const blocked = status && (status.remaining === 0 || status.inProgress || status.retryAt);
+  regenButton.textContent = pendingRegeneration ? 'Check regeneration' : planChanged ? 'Reload workout plan' : 'Regenerate';
+  regenButton.disabled = !activeForRegeneration || regenerationBusy || checkingRegeneration
+    || Boolean(!pendingRegeneration && blocked && !planChanged);
+  if (USE_MOCK) return;
+  if (!activeForRegeneration) regenStatus.textContent = 'Available when your workout plan is active.';
+  else if (pendingRegeneration) regenStatus.textContent = 'The result hasn’t been confirmed yet.';
+  else if (planChanged) regenStatus.textContent = 'Your workout or assessment changed.';
+  else if (checkingRegeneration) regenStatus.textContent = 'Checking today’s allowance…';
+  else if (!status) regenStatus.textContent = 'Couldn’t check today’s allowance.';
+  else if (status.remaining === 0) regenStatus.textContent = 'Daily limit reached. Resets at midnight (Asia/Manila).';
+  else if (status.inProgress) regenStatus.textContent = '1 regeneration left today. A regeneration is in progress.';
+  else if (status.retryAt) regenStatus.textContent = '1 regeneration left today. Wait up to 60 seconds to retry.';
+  else regenStatus.textContent = '1 regeneration left today · Asia/Manila';
+}
+
+async function refreshRegenerationStatus() {
+  if (!activeForRegeneration || USE_MOCK || checkingRegeneration || regenerationBusy) return;
+  clearTimeout(regenerationTimer);
+  checkingRegeneration = true;
+  if (!regenerationAvailability) paintRegeneration();
+  try {
+    regenerationAvailability = await getRegenerationStatus();
+    const {remaining, retryAt, inProgress, resetsAt, serverTime} = regenerationAvailability;
+    const next = retryAt || (remaining === 0 ? resetsAt : null);
+    if (next || inProgress) {
+      const delay = next ? Math.max(500, Date.parse(next) - Date.parse(serverTime) + 250) : 5000;
+      regenerationTimer = setTimeout(refreshRegenerationStatus, delay);
+    }
+  } catch {
+    regenerationAvailability = null;
+  } finally {
+    checkingRegeneration = false;
+    paintRegeneration();
+  }
+}
+
+async function runRegeneration(dlg, trigger, request) {
+  if (regenerationBusy) return;
+  regenerationBusy = true;
+  paintRegeneration();
+  dlg.lock(true);
+  const steps = USE_MOCK
+    ? [['reading', 'Reading your assessment'], ['building', 'Building your routine'], ['placing', 'Placing sessions on your free days']]
+    : [['replacement', 'Generating and saving replacement'], ['loading', 'Loading saved plan']];
+  dlg.set(workingHtml('Building your new plan', 'This usually takes a moment.', steps), {focus: 'self'});
+  const mark = stageUpdater(dlg);
+  if (!USE_MOCK) mark('replacement', 'active');
+
+  let result;
+  try {
+    result = await regeneratePlan(request, {onStage: stageUpdater(dlg)});
+    if (!USE_MOCK) mark('replacement', 'done');
+  } catch (error) {
+    const uncertain = !USE_MOCK && (!error.status
+      || (error.status >= 500 && error.code === 'REQUEST_FAILED')
+      || ['REGEN_IN_PROGRESS', 'REGEN_OUTCOME_UNKNOWN'].includes(error.code));
+    pendingRegeneration = uncertain ? request : null;
+    const message = {
+      REGEN_DAILY_LIMIT: 'You’ve used today’s regeneration. Try again after midnight (Asia/Manila).',
+      REGEN_COOLDOWN: 'Wait until the 60-second retry cooldown has passed.',
+      REGEN_OTHER_IN_PROGRESS: 'You already have a regeneration running.',
+      STALE_ASSESSMENT: 'Your workout or assessment changed. Reload to continue.',
+      REGEN_ATTEMPT_ENDED: 'This attempt ended without a replacement. Check your current workout before trying again.',
+    }[error.code] ?? (uncertain
+      ? 'We couldn’t confirm the result. Check this request before starting another.'
+      : 'The replacement didn’t go through. Try again after the retry cooldown.');
+    dlg.lock(false);
+    dlg.set(`
+      <h2 class="dlg__title" id="dlg-title">We couldn’t confirm your new plan</h2>
+      <p class="dlg__sub" role="alert">${esc(message)}</p>
+      <div class="dlg__actions"><button class="btn" type="button" data-close>Close</button>
+        <button class="btn btn--primary" type="button" id="regen-retry">${uncertain ? 'Check request' : 'Try again'}</button></div>`);
+    dlg.el.querySelector('#regen-retry').addEventListener('click', () => {
+      if (uncertain) runRegeneration(dlg, trigger, request);
+      else {
+        dlg.close();
+        trigger.click();
+      }
+    });
+    regenerationBusy = false;
+    paintRegeneration();
+    void refreshRegenerationStatus();
+    return;
+  }
+
+  pendingRegeneration = null;
+  let updated = false;
+  try {
+    if (USE_MOCK) plan = result.plan;
+    else {
+      mark('loading', 'active');
+      regenerationAvailability = result.availability;
+      const loadCurrent = () => getWorkoutPlanWithSchedule({initializeSchedule: false});
+      let latest = await loadCurrent();
+      if (latest.scheduleMismatch) latest = await loadCurrent();
+      if (latest.scheduleMismatch || latest.status !== 'active' || latest.plan?.id !== result.workoutPlanId) {
+        throw new Error('Reload required');
+      }
+      plan = latest.plan;
+      mark('loading', 'done');
+      datedSchedule = latest.schedule;
+      variantRequest++;
+      selectedShortId = preferredShortId = selectedWorkout = null;
+    }
+    activeId = plan.activeDay ?? plan.days[0].id;
+    render();
+    updated = true;
+  } catch {
+    // The write was acknowledged; do not describe a failed read as a failed write.
+    plan = null;
+    datedSchedule = null;
+    activeForRegeneration = false;
+    $('#wp-tabs').innerHTML = '';
+    $('#wp-panel').innerHTML = '<section class="card"><p>Regeneration was saved. Reload to see the current workout and schedule.</p><button class="btn" type="button" id="regen-reload">Reload workout</button></section>';
+    $('#regen-reload').addEventListener('click', () => location.reload());
+  } finally {
+    regenerationBusy = false;
+    dlg.lock(false);
+    dlg.close();
+    paintRegeneration();
+    if (updated) {
+      focusBanner();
+      toast(datedSchedule || USE_MOCK ? 'New plan ready. Your schedule is updated.' : 'New plan saved. Reload if the schedule doesn’t appear.');
+    } else $('#regen-reload').focus();
+    void refreshRegenerationStatus();
+  }
+}
+
 function openRegenerate(trigger) {
   const dlg = openDialog({trigger});
+  if (pendingRegeneration) {
+    void runRegeneration(dlg, trigger, pendingRegeneration);
+    return;
+  }
   const choices = [
     ['fresh', 'Fresh exercises', 'Same split, different exercises'],
     ['split', 'A different split', 'Change how your muscles are grouped'],
@@ -240,46 +397,16 @@ function openRegenerate(trigger) {
     <div class="dlg-opts" role="radiogroup" aria-labelledby="regen-q">${choices.map(([v, t, s], i) => `
       <label class="dlg-opt"><input type="radio" name="mode" value="${v}" ${i === 0 ? 'checked' : ''}><span class="dlg-opt__dot" aria-hidden="true"></span><span><strong>${t}</strong><small>${s}</small></span></label>`).join('')}
     </div>
-    <p class="dlg__fine">Your nutrition targets, past workouts and streak stay as they are.</p>
+    <p class="dlg__fine">Future rescheduled and shortened sessions will be replaced. Your nutrition targets, workout history and streak stay as they are.</p>
     <div class="dlg__actions"><button class="btn" type="button" data-close>Cancel</button><button class="btn btn--primary" type="button" id="regen-go">Regenerate plan</button></div>`);
 
-  dlg.el.querySelector('#regen-go').addEventListener('click', async () => {
+  dlg.el.querySelector('#regen-go').addEventListener('click', () => {
     const mode = dlg.el.querySelector('input[name="mode"]:checked').value;
-    dlg.lock(true);
-    dlg.set(workingHtml('Building your new plan', 'This usually takes a moment.', [
-      ['reading', 'Reading your assessment'], ['building', 'Building your routine'], ['placing', 'Placing sessions on your free days']]), {focus: 'self'});
-    try {
-      const before = plan;
-      const result = await regeneratePlan({mode}, {onStage: stageUpdater(dlg)});
-      plan = result.plan;
-      if (!plan.days.some((x) => x.id === activeId)) activeId = plan.days[0].id;
-      dlg.lock(false);
-      dlg.close();
-      render();
-      focusBanner();
-      toast('New plan ready. Your schedule is updated.', 8000, {
-        label: 'Undo',
-        onClick: async () => {
-          try {
-            plan = (await undoRegenerate()).plan;
-          } catch {
-            plan = before; // the server couldn't undo; at least show what we had
-            toast('We couldn’t undo that. Try again in a moment.');
-            return;
-          }
-          if (!plan.days.some((x) => x.id === activeId)) activeId = plan.days[0].id;
-          render();
-          toast('Your previous plan is back.');
-        },
-      });
-    } catch {
-      dlg.lock(false);
-      dlg.set(`
-        <h2 class="dlg__title" id="dlg-title">We couldn’t build your new plan</h2>
-        <p class="dlg__sub" role="alert">Your current plan is unchanged. Try again in a moment.</p>
-        <div class="dlg__actions"><button class="btn" type="button" data-close>Close</button><button class="btn btn--primary" type="button" id="regen-retry">Try again</button></div>`);
-      dlg.el.querySelector('#regen-retry').addEventListener('click', () => { dlg.close(); openRegenerate(trigger); });
-    }
+    const request = USE_MOCK ? {mode} : {
+      mode, requestId: crypto.randomUUID(),
+      expectedAssessmentRevision: regenerationAvailability.assessmentRevision, expectedWorkoutPlanId: plan.id,
+    };
+    void runRegeneration(dlg, trigger, request);
   });
 }
 
@@ -356,7 +483,7 @@ async function openRealRestore(trigger) {
   const scheduleId = selectedShortId;
   if (!scheduleId) return;
   const dlg = openDialog({trigger});
-  dlg.set('<h2 class="dlg__title" id="dlg-title">Checking original workout…</h2>', {focus: 'self'});
+  dlg.set(`${loadingRing()}<h2 class="dlg__title" id="dlg-title">Checking original workout…</h2>`, {focus: 'self'});
   try {
     const preview = await previewRestore({scheduleId});
     if (dlg.closed) return;
@@ -366,7 +493,9 @@ async function openRealRestore(trigger) {
       <div class="dlg__actions"><button class="btn" type="button" data-close>Cancel</button>
       <button class="btn btn--primary" type="button" id="wp-restore-confirm">Restore original</button></div>`);
     dlg.el.querySelector('#wp-restore-confirm').addEventListener('click', async (event) => {
-      event.currentTarget.disabled = true;
+      const button = event.currentTarget;
+      button.disabled = true;
+      setRequestBusy(button, true);
       dlg.lock(true);
       try {
         const result = await confirmRestore({scheduleId, revision: preview.revision});
@@ -387,6 +516,8 @@ async function openRealRestore(trigger) {
           ? 'Your schedule changed. Reload and preview again.'
           : 'Restore could not be confirmed. Reload to check the latest schedule.';
         message.hidden = false;
+      } finally {
+        setRequestBusy(button, false);
       }
     });
   } catch {
@@ -419,8 +550,24 @@ $('#wp-tabs').addEventListener('keydown', (e) => {
   selectDay(ids[i], {focus: true});
 });
 
+regenButton.addEventListener('click', async () => {
+  if (regenButton.disabled || checkingRegeneration || !plan) return;
+  if (!USE_MOCK && !pendingRegeneration) {
+    await refreshRegenerationStatus();
+    if (!regenerationAvailability) {
+      toast('Couldn’t check regeneration availability. Try again.');
+      return;
+    }
+    if (regenerationAvailability.workoutPlanId !== plan.id) {
+      location.reload();
+      return;
+    }
+    if (regenButton.disabled) return;
+  }
+  openRegenerate(regenButton);
+});
+
 if (USE_MOCK) {
-  $('#regen-btn').addEventListener('click', (e) => { if (plan) openRegenerate(e.currentTarget); });
   $('#pdf-btn').addEventListener('click', (e) => {
     if (!plan) return;
     const total = plan.days.reduce((n, x) => n + x.exercises.length, 0);
@@ -451,29 +598,9 @@ function showGenerate(assessment, assessmentRevision) {
 
   const needsLimitations = assessment.physicalLimitations == null;
 
-  $('#wp-panel').innerHTML = `
-    <section class="card wp-empty">
-      <div class="wp-empty__header">
-        <div class="wp-empty__icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none"
-               stroke="currentColor" stroke-width="2"
-               stroke-linecap="round"
-               stroke-linejoin="round">
-            <path d="m6.5 6.5 11 11M21 21l-1-1M3 3l1 1
-                     M18 22l4-4M2 6l4-4M3 10l7-7
-                     M14 21l7-7"/>
-          </svg>
-        </div>
-
-        <h2>Build your workout routine</h2>
-
-        <p class="muted">
-          Personalized exercises based on your goal,
-          experience, equipment and available time.
-        </p>
-      </div>
-
-      ${needsLimitations ? `
+  $('#wp-panel').innerHTML = planGeneration({
+    kind: 'workout', statusId: 'wp-create-message',
+    body: needsLimitations ? `
         <form id="wp-limitations">
           <fieldset class="wp-limitations">
             <legend>Are there movements you need to avoid?</legend>
@@ -509,23 +636,12 @@ function showGenerate(assessment, assessmentRevision) {
         <p class="muted">
           Your saved movement restrictions will be respected.
         </p>
-      `}
-
-      <div class="wp-empty__footer">
-        <p class="muted">
-          If we cannot create a suitable routine with your
-          equipment and restrictions, we will not save one.
-        </p>
-
-        <button class="btn btn--primary"
-                type="button" id="wp-create">
+      `,
+    actions: `<button class="btn btn--primary"
+                 type="button" id="wp-create">
           Generate routine
-        </button>
-
-        <p class="muted" id="wp-create-message"
-           role="status" aria-live="polite"></p>
-      </div>
-    </section>`;
+        </button>`,
+  });
 
   $('#wp').setAttribute('aria-busy', 'false');
 
@@ -549,6 +665,7 @@ function showGenerate(assessment, assessmentRevision) {
   }
 
   const button = $('#wp-create');
+  const build = $('#wp-panel .plan-build');
 
   button.addEventListener('click', async () => {
     if (button.disabled) return;
@@ -573,8 +690,9 @@ function showGenerate(assessment, assessmentRevision) {
 
     button.disabled = true;
     button.textContent = 'Generating routine...';
-    message.textContent =
-      'Checking your assessment and building your personalized routine...';
+    setRequestBusy(button, true);
+    setGenerationState(build, {busy: true, message: limitations !== null
+      ? 'Saving your movement restrictions…' : 'Building your personalized routine…'});
 
     $('#wp').setAttribute('aria-busy', 'true');
 
@@ -593,15 +711,18 @@ function showGenerate(assessment, assessmentRevision) {
         form.replaceWith(confirmed);
       }
 
+      setGenerationState(build, {busy: true, message: 'Building your personalized routine…'});
       await generateWorkoutPlan(assessmentRevision);
       location.reload();
 
     } catch (error) {
+      setRequestBusy(button, false);
       message.textContent = error.status === 422
         ? 'We could not safely build a routine for these answers. Review your equipment and restrictions with a qualified professional.'
         : error.status === 409
           ? 'Your assessment changed. Reload and try again.'
           : 'Workout generation is unavailable right now. Try again later.';
+      setGenerationState(build, {busy: false, message: message.textContent});
 
       button.disabled = false;
       button.textContent = 'Generate routine';
@@ -615,23 +736,11 @@ function showGenerate(assessment, assessmentRevision) {
   });
 }
 
-// ---- start ----
-try {
-  const response = await getWorkoutPlanWithSchedule();
-  plan = response.plan;
-
-if (!USE_MOCK && plan && response.status === 'draft') {
-  $('#wp').setAttribute('aria-busy', 'false');
-  $('#wp').innerHTML = `
-    <section class="card">
-      <h2>Workout plan awaiting nutrition</h2>
-      <p>Your workout routine is saved as a draft.
-        Complete nutrition generation to activate both plans.</p>
-      <a class="btn btn--primary" href="nutrition-plan.html">
-        Continue to nutrition plan
-      </a>
-    </section>`;
-} else if (plan && response.status === 'active') {
+function showActiveWorkout(response) {
+    plan = response.plan;
+    activeForRegeneration = true;
+    paintRegeneration();
+    void refreshRegenerationStatus();
     activeId = plan.activeDay ?? plan.days[0].id;
     if (!USE_MOCK) {
       datedSchedule = response.schedule;
@@ -650,6 +759,72 @@ if (!USE_MOCK && plan && response.status === 'draft') {
       }
     }
     render();
+}
+
+let checkingSavedWorkout = false;
+async function checkSavedWorkout({focus = false} = {}) {
+  if (checkingSavedWorkout) return;
+  checkingSavedWorkout = true;
+  plan = null;
+  activeForRegeneration = false;
+  paintRegeneration();
+  const root = $('#wp'), panel = $('#wp-panel');
+  root.setAttribute('aria-busy', 'true');
+  panel.setAttribute('role', 'region');
+  panel.removeAttribute('aria-labelledby');
+  panel.setAttribute('aria-label', 'Saved plan status');
+  panel.innerHTML = savedPlanDraft({kind: 'workout'});
+  try {
+    let context = await getSavedPlanPair();
+    if (context.assessment === 'missing' || context.workout.state === 'missing') {
+      panel.innerHTML = originalPanel;
+      panel.setAttribute('role', 'tabpanel');
+      panel.removeAttribute('aria-label');
+      showGenerate(context.answers, context.revision);
+    } else if (context.workout.state === 'active') {
+      // Manual verification must not initialize/activate anything, even if the plan became active.
+      const response = await getWorkoutPlanWithSchedule({initializeSchedule: false, assessmentRevision: context.revision});
+      if (response.plan && response.status === 'active') {
+        panel.innerHTML = originalPanel;
+        panel.setAttribute('role', 'tabpanel');
+        panel.removeAttribute('aria-label');
+        showActiveWorkout(response);
+      } else {
+        context = {...context, workout: {state: 'unverifiable', plan: null}};
+        panel.innerHTML = savedPlanDraft({kind: 'workout', context});
+      }
+    } else {
+      plan = context.workout.plan;
+      panel.innerHTML = savedPlanDraft({kind: 'workout', context});
+    }
+    if (focus) {
+      const target = $('#plan-draft-title') ?? $('.wp-header h1');
+      target.setAttribute('tabindex', '-1');
+      target.focus({preventScroll: true});
+    }
+  } catch {
+    renderError();
+    if (focus) $('#retry').focus({preventScroll: true});
+  } finally {
+    root.setAttribute('aria-busy', 'false');
+    checkingSavedWorkout = false;
+  }
+}
+
+document.addEventListener('click', event => {
+  if (event.target.closest('#plan-draft-check')) void checkSavedWorkout({focus: true});
+});
+
+// ---- start ----
+try {
+  const response = await getWorkoutPlanWithSchedule();
+  plan = response.plan;
+  activeForRegeneration = Boolean(plan && response.status === 'active');
+  paintRegeneration();
+  if (!USE_MOCK && plan && response.status === 'draft') {
+    await checkSavedWorkout();
+  } else if (plan && response.status === 'active') {
+    showActiveWorkout(response);
   } else {
     const assessment = await getWorkoutAssessment();
     showGenerate(assessment.answers, assessment.revision);

@@ -20,7 +20,10 @@
         <p class="muted">Built for you from your assessment.</p>
       </div>
       <div class="wp-actions">
-        <button class="btn wp-btn" type="button" id="regen-btn">Regenerate</button>
+        <div class="wp-regenerate">
+          <button class="btn wp-btn" type="button" id="regen-btn" aria-describedby="regen-status" disabled>Regenerate</button>
+          <p class="muted" id="regen-status" role="status"></p>
+        </div>
         <button class="btn wp-btn" type="button" id="pdf-btn">Download PDF</button>
       </div>
     </header>

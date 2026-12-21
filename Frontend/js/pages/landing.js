@@ -89,13 +89,22 @@ function initCarousel() {
 /* ---------- 3. Keep every video playing ---------- */
 function initVideos() {
   const vids = $$('video');
-  const play = () => vids.forEach((v) => { v.muted = true; v.loop = true; v.play().catch(() => {}); });
+  const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const play = () => vids.forEach((v) => {
+    if (motion.matches || document.hidden) {
+      v.removeAttribute('autoplay');
+      v.pause();
+      return;
+    }
+    v.muted = true; v.loop = true; v.play().catch(() => {});
+  });
+  motion.addEventListener('change', play);
   play();
   // some browsers block autoplay until first interaction
   ['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach((ev) =>
     window.addEventListener(ev, play, { once: true, passive: true })
   );
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) play(); });
+  document.addEventListener('visibilitychange', play);
 }
 
 /* ---------- boot ---------- */

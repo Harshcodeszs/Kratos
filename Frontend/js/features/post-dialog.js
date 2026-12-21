@@ -4,6 +4,7 @@
 // `streak` = sessions in a row (0 hides the badge switch). `onDone(post)` gets the saved post. The typed text is kept as a draft if the dialog is closed.
 import {esc} from '../core/utils.js';
 import {openDialog} from '../components/dialog.js';
+import {loadingRing} from '../components/loading.js';
 import {initToggles} from '../components/toggle.js';
 import {createPost, updatePost, uploadPhoto} from '../services/community.service.js';
 import {USE_MOCK} from '../core/config.js';
@@ -62,7 +63,9 @@ export function openPostDialog({mode = 'new', post = null, trigger, streak = 0, 
       box.innerHTML = `
         <div class="cm-drop__up">
           <p>Uploading photo…</p>
-          <div class="cm-bar" role="progressbar" aria-label="Photo upload" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div>
+          ${USE_MOCK
+            ? `<div class="cm-bar" role="progressbar" aria-label="Photo upload" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div>`
+            : loadingRing()}
           <button class="cm-link" type="button" id="pd-cancel-up">Cancel upload</button>
         </div>`;
     } else if (photo) {

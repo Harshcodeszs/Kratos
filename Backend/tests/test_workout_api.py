@@ -15,6 +15,115 @@ EXERCISE = str(uuid4())
 HEADERS = {"Authorization": "Bearer valid"}
 
 
+def test_regeneration_rejects_unknown_mode_without_starting_generation(setup):
+    client, state = setup
+    result = client.post("/api/workout-plan/regenerate", headers=HEADERS, json={
+        "mode": "anything", "requestId": str(uuid4()), "expectedAssessmentRevision": 1,
+        "expectedWorkoutPlanId": str(uuid4()),
+    })
+    assert result.status_code == 422
+    assert state["calls"] == 0
+
+
+@pytest.mark.parametrize(("state_name", "status", "code"), [
+    ("daily_limit", 429, "REGEN_DAILY_LIMIT"),
+    ("cooldown", 429, "REGEN_COOLDOWN"),
+    ("busy", 409, "REGEN_OTHER_IN_PROGRESS"),
+    ("stale", 409, "STALE_ASSESSMENT"),
+])
+def test_regeneration_blocks_before_calling_provider(setup, monkeypatch, state_name, status, code):
+    client, state = setup
+    current_plan, request = str(uuid4()), str(uuid4())
+    availability = {"remaining": 0 if state_name == "daily_limit" else 1,
+                    "resetsAt": "2099-01-01T16:00:00+00:00", "retryAt": "2099-01-01T12:00:00+00:00"}
+
+    def begin(_, payload):
+        assert payload == {"p_user_id": USER, "p_request_id": request, "p_mode": "refresh",
+                           "p_revision": 1, "p_plan_id": current_plan}
+        return {"state": state_name, "availability": availability}
+
+    monkeypatch.setattr(GenerationTrusted, "begin_workout_regeneration", begin, raising=False)
+    response = client.post("/api/workout-plan/regenerate", headers=HEADERS, json={
+        "mode": "refresh", "requestId": request, "expectedAssessmentRevision": 1,
+        "expectedWorkoutPlanId": current_plan,
+    })
+    assert response.status_code == status
+    assert response.json()["detail"] == {"code": code, "message": response.json()["detail"]["message"],
+                                          "availability": availability}
+    if status == 429:
+        assert int(response.headers["Retry-After"]) > 0
+    assert state["calls"] == 0
+
+
+def test_regeneration_replays_a_saved_result_without_calling_provider(setup, monkeypatch):
+    client, state = setup
+    result_id = str(uuid4())
+    monkeypatch.setattr(GenerationTrusted, "begin_workout_regeneration",
+                        lambda _, payload: {"state": "succeeded", "workoutPlanId": result_id,
+                                            "availability": {"remaining": 0}}, raising=False)
+    response = client.post("/api/workout-plan/regenerate", headers=HEADERS, json={
+        "mode": "refresh", "requestId": str(uuid4()), "expectedAssessmentRevision": 1,
+        "expectedWorkoutPlanId": str(uuid4()),
+    })
+    assert response.json() == {"workoutPlanId": result_id, "availability": {"remaining": 0}}
+    assert state["calls"] == 0
+
+
+def test_regeneration_modes_compare_exercises_and_groupings():
+    before = [{"targetMuscleGroups": ["chest", "back"], "exercises": [{"exerciseId": "a"}]},
+              {"targetMuscleGroups": ["legs"], "exercises": [{"exerciseId": "b"}]}]
+    valid_fresh = [{"target_muscle_groups": ["back", "chest"], "exercises": [{"exercise_id": "c"}]},
+                   {"target_muscle_groups": ["legs"], "exercises": [{"exercise_id": "b"}]}]
+    workout.validate_regeneration("fresh", before, valid_fresh, 2)
+    with pytest.raises(workout.UnsafeWorkout):
+        workout.validate_regeneration("split", before, list(reversed(valid_fresh)), 2)
+    with pytest.raises(workout.UnsafeWorkout):
+        workout.validate_regeneration("fresh", before, list(reversed(valid_fresh)), 2)
+    workout.validate_regeneration("refresh", before, valid_fresh, 2)
+
+
+def test_regeneration_generates_from_saved_assessment_then_calls_atomic_finish(setup, monkeypatch):
+    client, state = setup
+    state["backend"].assessment["preferred_duration"] = 45
+    original = client.post("/api/workout-plan", headers=HEADERS).json()["plan"]
+    backend = state["backend"]
+    generation_id = backend.generations[0]["generation_id"]
+    backend.save_nutrition({
+        "p_generation_id": generation_id, "p_bmr": 1450, "p_tdee": 2250,
+        "p_daily_calories": 2250, "p_protein": 125, "p_carbohydrates": 240,
+        "p_fat": 75, "p_explanation": "Saved nutrition.",
+    })
+    backend.activate({"p_generation_id": generation_id})
+    base_get = GenerationRest.get
+    monkeypatch.setattr(GenerationRest, "get", lambda self, table, token, params:
+                        [{"available_days": ["mon"], "session_minutes": 30}] if table == "schedule_preference"
+                        else base_get(self, table, token, params))
+    monkeypatch.setattr(GenerationTrusted, "begin_workout_regeneration",
+                        lambda _, payload: {"state": "started"}, raising=False)
+    request_id, result_id = str(uuid4()), str(uuid4())
+    routine = {"plan_name": "Replacement", "days": backend.generations[0]["workout_payload"]}
+
+    def generate(saved, catalog, *args, regeneration):
+        assert saved == assessment()
+        assert [row["exercise_id"] for row in catalog] == [EXERCISE]
+        assert regeneration["previous_days"][0]["exercises"][0]["exerciseId"] == EXERCISE
+        return routine
+
+    def finish(_, payload):
+        assert payload == {"p_user_id": USER, "p_request_id": request_id,
+                           "p_plan_name": routine["plan_name"], "p_days": routine["days"]}
+        return {"workoutPlanId": result_id, "availability": {"remaining": 0}}
+
+    monkeypatch.setattr(workout, "generate", generate)
+    monkeypatch.setattr(GenerationTrusted, "finish_workout_regeneration", finish, raising=False)
+    response = client.post("/api/workout-plan/regenerate", headers=HEADERS, json={
+        "mode": "refresh", "requestId": request_id, "expectedAssessmentRevision": 1,
+        "expectedWorkoutPlanId": original["id"],
+    })
+    assert response.status_code == 200
+    assert response.json() == {"workoutPlanId": result_id, "availability": {"remaining": 0}}
+
+
 def catalog_row(exercise_id, name, muscle_groups, required_equipment, movement_flags,
                 difficulty_level, **extra):
     row = {

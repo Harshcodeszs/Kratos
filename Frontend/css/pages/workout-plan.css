@@ -4,6 +4,9 @@
 .wp-header h1{font-size:28px;font-weight:700;line-height:1.2}
 .wp-header .muted{margin-top:6px;font-size:14px}
 .wp-actions{flex:none;display:flex;gap:12px}
+.wp-regenerate{display:grid;justify-items:end;gap:6px}
+.wp-regenerate p{max-width:24ch;text-align:end;font-size:12px;line-height:1.4}
+.wp-regenerate p:empty{margin:0}
 .wp-btn{display:inline-flex;align-items:center;justify-content:center;height:44px;padding:0 24px;font-size:14px;font-weight:500;color:#fff;transition:background .15s,border-color .15s}
 .wp-btn:hover{background:rgba(255,255,255,.05);border-color:#5A5A5D}
 
@@ -98,6 +101,18 @@
 
 
 /* Workout generation state */
+.wp-main:has(.plan-build){min-width:0}
+.wp-main:has(.plan-build) .wp-bar{display:none}
+.wp-main:has(.plan-build) .wp-header h1{font-size:32px}
+.wp-main:has(.plan-build) .wp-header>.muted,.wp-main:has(.plan-build) .wp-header>div>.muted{font-size:15px}
+.plan-build .wp-limitations p{font-size:13px;line-height:1.5;color:#A1A1AA}
+.plan-build .wp-limit-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin-top:12px}
+.plan-build .wp-limit-option{min-height:48px;padding:8px 16px;border-radius:12px;background:#161618;border-color:#34343A;font-size:14px;font-weight:500}
+.plan-build .wp-limit-option:has(input:checked){background:#2A1517;border-color:#7A2A2F}
+.plan-build .wp-limit-option:has(input:focus-visible){outline:2px solid #FF8A8F;outline-offset:2px}
+.plan-build .wp-limit-option input{width:20px;height:20px;margin:0;accent-color:#C93036}
+.plan-build #wp-create-message:not(:empty){padding:0;background:none;border-radius:0}
+.plan-build #wp-create-message:empty{display:block}
 .wp-empty {
   display: grid;
   gap: 20px;
@@ -266,6 +281,7 @@
   }
 
   #wp-variant-panel,
+  #wp-panel > .plan-build,
   #wp-panel > .wp-empty,
   #wp > .wp-error{
     grid-column:1/-1;

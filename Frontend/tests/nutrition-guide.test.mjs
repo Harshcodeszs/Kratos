@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createContext, SourceTextModule, SyntheticModule} from 'node:vm';
 import {MOCK} from '../js/mock/mock-data.js';
+import {esc} from '../js/core/utils.js';
 
 const source = await readFile(new URL('../js/services/nutrition.service.js', import.meta.url), 'utf8');
 const savedPlan = {
@@ -67,17 +68,43 @@ test('reading draft values does not mark the plan active', async () => {
   assert.equal(status, 'draft');
 });
 
-async function renderPage(getNutritionPlan) {
+async function renderPage(getNutritionPlan, {savedPair} = {}) {
   const source = await readFile(new URL('../js/pages/nutrition-plan.js', import.meta.url), 'utf8');
+  const html = await readFile(new URL('../pages/app/nutrition-plan.html', import.meta.url), 'utf8');
   const elements = new Map();
-  const $ = selector => {
-    if (!elements.has(selector)) elements.set(selector, {
-      innerHTML: '', addEventListener() {}, setAttribute() {}, remove() {},
-    });
-    return elements.get(selector);
-  };
+  const children = new Set(), events = new Map();
+  let pairReads = 0;
+  function element(selector) {
+    let content = '';
+    const attributes = new Map();
+    return {
+      addEventListener() {}, focus() {},
+      setAttribute: (key, value) => attributes.set(key, value),
+      getAttribute: key => attributes.get(key),
+      remove: () => elements.delete(selector),
+      get innerHTML() { return content; },
+      set innerHTML(value) {
+        content = value;
+        if (selector !== '#nutri') return;
+        for (const key of children) elements.delete(key);
+        children.clear();
+        for (const [, id] of value.matchAll(/\bid="([^"]+)"/g)) {
+          const key = `#${id}`;
+          elements.set(key, element(key));
+          children.add(key);
+        }
+      },
+    };
+  }
+  for (const [, id] of html.matchAll(/\bid="([^"]+)"/g)) elements.set(`#${id}`, element(`#${id}`));
+  elements.set('.nutri-header h1', element('.nutri-header h1'));
+  const $ = selector => elements.get(selector) ?? null;
+  const activeMarkup = html.match(/<div class="nutri" id="nutri"[^>]*>([\s\S]*?)\n    <\/div>/)?.[1];
+  assert.ok(activeMarkup, 'Use the actual nutrition layout, not fabricated selectors');
+  $('#nutri').innerHTML = activeMarkup;
+  $.pairReads = () => pairReads;
   const deps = {
-    '../core/utils.js': {$, esc: String},
+    '../core/utils.js': {$, esc},
     '../core/auth.js': {requireAuth() {}, getSession: () => ({name: 'Test User'})},
     '../components/sidebar.js': {mountSidebar() {}},
     '../components/pdf-modal.js': {openPdfModal() {}},
@@ -87,10 +114,20 @@ async function renderPage(getNutritionPlan) {
       getNutritionPlan,
       generateNutritionPlan: () => assert.fail('Opening the page must not generate targets'),
     },
+    '../services/plan-draft.service.js': {getSavedPlanPair: async () => {
+      pairReads++;
+      assert.ok(savedPair, 'Only a draft scenario may request saved-pair verification');
+      return structuredClone(savedPair);
+    }},
   };
-  const context = createContext({});
+  const context = createContext({document: {addEventListener: (name, callback) => events.set(name, callback)}});
   const page = new SourceTextModule(source, {context});
-  await page.link(specifier => {
+  await page.link(async specifier => {
+    if (['../components/loading.js', '../components/plan-generation.js'].includes(specifier)) {
+      return new SourceTextModule(
+        await readFile(new URL('../js/' + specifier.slice(3), import.meta.url), 'utf8'), {context});
+    }
+    assert.ok(deps[specifier], `Unexpected page import ${specifier}`);
     const entries = Object.entries(deps[specifier]);
     return new SyntheticModule(entries.map(([name]) => name), function () {
       for (const [name, value] of entries) this.setExport(name, value);
@@ -100,9 +137,19 @@ async function renderPage(getNutritionPlan) {
   return $;
 }
 
-test('the nutrition page points draft users to workout generation instead of showing targets', async () => {
-  const $ = await renderPage(() => loadPlan({status: 'draft'}));
+test('the nutrition page shows saved draft targets and points to workout generation without showing an active plan', async () => {
+  const draft = await loadPlan({status: 'draft'});
+  const $ = await renderPage(async () => draft, {savedPair: {
+    assessment: 'verified', answers: {goal: 'cutting'}, revision: 7, stale: false,
+    nutrition: {state: 'draft', plan: draft.plan}, workout: {state: 'missing', plan: null},
+  }});
   assert.match($('#nutri').innerHTML, /href="workout-plan\.html"/);
+  assert.match($('#nutri').innerHTML, /Nutrition plan saved as a draft/);
+  assert.match($('#nutri').innerHTML, /2,160/);
+  assert.match($('#nutri').innerHTML, /120 g/);
+  assert.match($('#nutri').innerHTML, /Not active yet/);
+  assert.equal($('#nutri-stats'), null, 'Do not mount the active nutrition statistics for a saved draft');
+  assert.equal($.pairReads(), 1, 'Verify once without polling');
   assert.doesNotMatch($('#nutri').innerHTML, /Generate targets|What these numbers mean/);
 });
 

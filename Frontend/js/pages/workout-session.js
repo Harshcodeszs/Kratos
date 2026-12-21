@@ -143,7 +143,13 @@ function listCard() {
 }
 
 function render({focus = false} = {}) {
-  $('#ws').innerHTML = `
+  const grid = $('#ws .ws-grid');
+  if (grid) {
+    grid.innerHTML = `${mainCard()}${listCard()}`;
+    const bar = $('#ws .ws-bar');
+    bar.setAttribute('aria-valuenow', String(percent()));
+    bar.firstElementChild.style.width = `${percent()}%`;
+  } else $('#ws').innerHTML = `
     <header class="ws-head">
       <img class="ws-logo" src="${LOGO}" alt="" width="40" height="40">
       <div class="ws-head__title"><h1>${esc(day.title)}</h1><p>${esc(day.dateLabel)} · ${esc(day.focus)}</p></div>
