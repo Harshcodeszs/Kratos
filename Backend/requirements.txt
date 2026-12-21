@@ -6,3 +6,5 @@ PyJWT[crypto]>=2.9,<3
 pytest>=8,<10
 Pillow>=12,<13
 python-multipart==0.0.34
+reportlab>=4.4,<5
+tzdata>=2025.1

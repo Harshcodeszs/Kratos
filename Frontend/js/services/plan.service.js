@@ -2,16 +2,34 @@
 import {USE_MOCK} from '../core/config.js';
 import {api} from '../core/api.js';
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-
 /**
  * Build the plan PDF. `include` says which parts the person ticked: {workout: boolean, nutrition: boolean}.
  * Resolves {mock: true} here; no file is created in the mock.
  */
-export async function downloadPlanPdf({include}) {
-  if (USE_MOCK) { await wait(2600); return {mock: true}; }
-  // TODO: backend/AI: GET /plan/pdf?workout=1&nutrition=1 -> a PDF (application/pdf). Generating it can take a few seconds,
-  // so either keep the request open or return a job id and poll. When it resolves, start the download from the blob:
-  //   const url = URL.createObjectURL(blob); a.href = url; a.download = 'kratos-plan.pdf'; a.click();
-  return api(`/plan/pdf?workout=${include.workout ? 1 : 0}&nutrition=${include.nutrition ? 1 : 0}`);
+export async function downloadPlanPdf({include, assessmentRevision, signal}) {
+  if (USE_MOCK) return {mock: true}; // Explicit demo only; never pretend a file was downloaded.
+  if (!include || (!include.workout && !include.nutrition)
+    || !Number.isInteger(assessmentRevision) || assessmentRevision < 1) {
+    throw Object.assign(new Error('Check your active plans and choose a section.'), {code: 'PDF_SELECTION'});
+  }
+  signal?.throwIfAborted();
+  const result = await api(`/plan/pdf?workout=${include.workout ? 1 : 0}&nutrition=${include.nutrition ? 1 : 0}&assessmentRevision=${assessmentRevision}`,
+    {responseType: 'pdf', signal, headers: {Accept: 'application/pdf'}});
+  signal?.throwIfAborted();
+  const filename = /^kratos-(?:fitness|nutrition|workout)-plan-\d{4}-\d{2}-\d{2}\.pdf$/.test(result.filename)
+    ? result.filename : 'kratos-plan.pdf';
+  const url = URL.createObjectURL(result.blob);
+  const link = document.createElement('a');
+  try {
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    signal?.throwIfAborted();
+    link.click();
+  } finally {
+    link.remove();
+    // Give the browser time to consume the URL; this is cleanup, not simulated preparation.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return {started: true};
 }

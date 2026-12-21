@@ -60,7 +60,7 @@ export async function generateNutritionPlan() {
   };
 }
 
-export async function getNutritionPlan({assessmentRevision} = {}) {
+export async function getNutritionPlan({assessmentRevision, signal} = {}) {
   if (USE_MOCK) {
     const {bmr, tdee, calories, protein, carbs, fat} = MOCK.targets;
     const {goal, ...details} = structuredClone(MOCK.nutrition);
@@ -74,7 +74,7 @@ export async function getNutritionPlan({assessmentRevision} = {}) {
   }
 
   const query = assessmentRevision == null ? '' : `?assessmentRevision=${encodeURIComponent(assessmentRevision)}`;
-  const result = await api(`/nutrition-plan${query}`);
+  const result = await api(`/nutrition-plan${query}`, signal ? {signal} : undefined);
   // A pinned setup check must distinguish explicit absence from an unreadable response.
   if (assessmentRevision != null && (!result || !Object.hasOwn(result, 'plan') || !Object.hasOwn(result, 'status')
     || (result.plan !== null && (typeof result.plan !== 'object' || Array.isArray(result.plan))))) {

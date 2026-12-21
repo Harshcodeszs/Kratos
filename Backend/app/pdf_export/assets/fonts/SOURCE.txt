@@ -1,0 +1,8 @@
+Source: https://github.com/rsms/inter/tree/v4.1
+Original: docs/font-files/InterVariable.ttf
+Licence: SIL Open Font License 1.1, retained in LICENSE.txt.
+
+Only upright Regular (400), Bold (700) and ExtraBold (800) are bundled.
+Static TrueType instances were produced with fontTools from the original
+variable font at optical size 14. No font outlines or glyph coverage were edited.
+fontTools is asset-preparation tooling, not an application runtime dependency.

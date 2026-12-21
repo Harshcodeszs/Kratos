@@ -2,6 +2,7 @@
 .modal{background:var(--card);border:1px solid #3A3A3D;border-radius:var(--radius-card);padding:28px;width:min(560px,92vw)}
 
 /* ===== Download your plan (06e) / Preparing your PDF (06f), see js/components/pdf-modal.js ===== */
+#pdf-btn[hidden]{display:none}
 .modal.pdf-modal{width:min(640px,94vw);padding:28px 28px 24px}
 .pdf-modal__title{font-size:22px;font-weight:700;line-height:1.2}
 .pdf-modal>.muted{margin-top:6px;font-size:14px}
@@ -27,7 +28,11 @@
 .pdf-modal__prep-title{margin-top:6px;font-size:15px;font-weight:600}
 .pdf-modal__prep-text{margin-top:10px;font-size:14px;line-height:1.6;color:var(--text-soft)}
 .pdf-modal__progress{margin-top:26px;height:8px;background:#3A3A3D}
-.pdf-modal__progress .progress__bar{width:0;transition:width 2.4s cubic-bezier(.2,.6,.3,1)}
+.pdf-modal__progress .progress__bar{width:100%;background:linear-gradient(90deg,#3A3A3D 0%,var(--red) 50%,#3A3A3D 100%);background-size:200% 100%;animation:plan-build-shimmer 1.5s ease-in-out infinite}
+.pdf-option:has(input:disabled){opacity:.65;cursor:not-allowed}
+.pdf-option input:disabled{cursor:not-allowed}
+.pdf-modal__side .dlg-ring{width:44px;height:44px;margin:16px 0}
+.pdf-modal__side .dlg-ring svg{width:100%;height:100%}
 .pdf-modal__error{margin-bottom:14px;font-size:13px;color:#EE8087}
 .pdf-modal__actions{display:grid;grid-template-columns:auto 1fr;gap:12px;margin-top:20px}
 .pdf-modal__actions .btn{height:48px;font-size:15px;color:#fff}
@@ -41,4 +46,4 @@
   .pdf-modal__body{grid-template-columns:1fr;gap:20px}
   .pdf-doc{display:none}
 }
-@media (prefers-reduced-motion:reduce){.pdf-modal__progress .progress__bar,.pdf-option,.pdf-option__box{transition:none}}
+@media (prefers-reduced-motion:reduce){.pdf-modal__progress .progress__bar{animation:none}.pdf-modal__progress .progress__bar,.pdf-option,.pdf-option__box{transition:none}}

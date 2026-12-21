@@ -26,6 +26,7 @@ const MACRO_GUIDE = {
 };
 
 let plan = null;
+let activeForExport = false;
 
 function statValue(value) {
   return `<p class="stat__value">${whole(value)} <span class="stat__unit">kcal/day</span></p>`;
@@ -104,6 +105,9 @@ function renderMeals(p) {
 }
 
 function render(p) {
+  activeForExport = true;
+  $('#pdf-btn').hidden = false;
+  $('#pdf-btn').disabled = false;
   const pill = $('#goal-pill');
   pill.textContent = `${p.goal.label} · ${p.goal.level}`;
   pill.hidden = false;
@@ -115,6 +119,9 @@ function render(p) {
 }
 
 function renderError(error) {
+  activeForExport = false;
+  $('#pdf-btn').hidden = true;
+  $('#pdf-btn').disabled = true;
   $('#nutri').setAttribute('aria-busy', 'false');
   const blocked = error?.status === 422;
   const changed = error?.status === 409;
@@ -128,14 +135,16 @@ function renderError(error) {
 }
 
 // ---- Download PDF (06e dialog, 06f preparing state) ----
+$('#pdf-btn').hidden = true;
+$('#pdf-btn').disabled = true;
+$('#pdf-btn').addEventListener('click', e => {
+  if (!activeForExport || !plan) return;
+  openPdfModal({trigger: e.currentTarget, workoutSummary: plan?.pdf?.workoutSummary ?? '',
+    origin: 'nutrition', verify: USE_MOCK ? undefined : getSavedPlanPair, download: downloadPlanPdf});
+});
 if (USE_MOCK) {
-  $('#pdf-btn').hidden = false;
   $('#card-meals').hidden = false;
-  $('#pdf-btn').addEventListener('click', (e) => {
-    openPdfModal({trigger: e.currentTarget, workoutSummary: plan?.pdf?.workoutSummary ?? '', download: downloadPlanPdf});
-  });
 } else {
-  $('#pdf-btn').remove();
   $('#card-meals').remove();
 }
 
@@ -148,6 +157,9 @@ async function checkSavedNutrition({focus = false} = {}) {
   if (checkingSavedNutrition) return;
   checkingSavedNutrition = true;
   const root = $('#nutri');
+  activeForExport = false;
+  $('#pdf-btn').hidden = true;
+  $('#pdf-btn').disabled = true;
   plan = null;
   $('#goal-pill').hidden = true;
   root.setAttribute('aria-busy', 'true');
@@ -182,6 +194,9 @@ document.addEventListener('click', event => {
 });
 
 async function showNutritionResult(result) {
+  activeForExport = false;
+  $('#pdf-btn').hidden = true;
+  $('#pdf-btn').disabled = true;
   plan = result.plan;
 
   if (plan && result.status === 'active') {
