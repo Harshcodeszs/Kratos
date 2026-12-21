@@ -29,9 +29,8 @@ let preferredShortId = null;
 let selectedWorkout = null;
 let variantRequest = 0;
 const originalPanel = $('#wp-panel').innerHTML;
-if (!USE_MOCK) {
-  $('#pdf-btn')?.remove();
-}
+$('#pdf-btn').hidden = true;
+$('#pdf-btn').disabled = true;
 
 const day = () => plan.days.find((d) => d.id === activeId);
 const FULL_DAY = {Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday'};
@@ -251,6 +250,8 @@ function paintRegeneration() {
   const status = regenerationAvailability;
   const planChanged = Boolean(status && status.workoutPlanId !== plan?.id);
   const blocked = status && (status.remaining === 0 || status.inProgress || status.retryAt);
+  $('#pdf-btn').hidden = !activeForRegeneration;
+  $('#pdf-btn').disabled = !activeForRegeneration || regenerationBusy || Boolean(pendingRegeneration) || planChanged;
   regenButton.textContent = pendingRegeneration ? 'Check regeneration' : planChanged ? 'Reload workout plan' : 'Regenerate';
   regenButton.disabled = !activeForRegeneration || regenerationBusy || checkingRegeneration
     || Boolean(!pendingRegeneration && blocked && !planChanged);
@@ -567,13 +568,12 @@ regenButton.addEventListener('click', async () => {
   openRegenerate(regenButton);
 });
 
-if (USE_MOCK) {
   $('#pdf-btn').addEventListener('click', (e) => {
-    if (!plan) return;
+    if (!plan || $('#pdf-btn').disabled) return;
     const total = plan.days.reduce((n, x) => n + x.exercises.length, 0);
-    openPdfModal({trigger: e.currentTarget, workoutSummary: `${plan.days.length} training days · ${total} exercises`, download: downloadPlanPdf});
+    openPdfModal({trigger: e.currentTarget, workoutSummary: `${plan.days.length} training days · ${total} exercises`,
+      origin: 'workout', verify: USE_MOCK ? undefined : getSavedPlanPair, download: downloadPlanPdf});
   });
-}
 
 function showGenerate(assessment, assessmentRevision) {
   if (!assessment) {

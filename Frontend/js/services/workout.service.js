@@ -47,14 +47,14 @@ export async function getPlanDay({dayId}) {
  *          exercises: [{name, cue, sets, reps, restSec, equipment, priority}]}]}
  * `reps` is text because it can be "10", "10 / side" or "30 sec". `equipment` is one of "Dumbbells", "Mat", "Bodyweight".
  */
-export async function getWorkoutPlan({assessmentRevision} = {}) {
+export async function getWorkoutPlan({assessmentRevision, signal} = {}) {
   if (USE_MOCK) {
     server ??= clone(MOCK.workoutPlan);
     return clone(server);
   }
   // TODO: backend: GET /workout-plan -> the shape above. Each session should already sit on the person's free days (the schedule screen reads the same plan).
   const query = assessmentRevision == null ? '' : `?assessmentRevision=${encodeURIComponent(assessmentRevision)}`;
-  return api(`/workout-plan${query}`);
+  return api(`/workout-plan${query}`, signal ? {signal} : undefined);
 }
 
 /** Load the original first; an unavailable schedule must never hide the saved routine. */

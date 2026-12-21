@@ -4,11 +4,12 @@
 //   workoutSummary - e.g. '3 training days · 18 exercises'
 //   download       - async ({include: {workout, nutrition}}) => void; the page passes services/plan.service.js downloadPlanPdf
 import {toast} from './toast.js';
+import {loadingRing} from './loading.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const CHECK = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
 
-export function openPdfModal({trigger, workoutSummary = '', download}) {
+export function openPdfModal({trigger, workoutSummary = '', download, verify, origin = 'nutrition'}) {
   const root = document.getElementById('modal-root');
   root.innerHTML = `
     <div class="modal-backdrop">
@@ -33,9 +34,15 @@ export function openPdfModal({trigger, workoutSummary = '', download}) {
   const $m = (s) => modal.querySelector(s);
   let cancelled = false;
   let busy = false;
+  let requireRecheck = Boolean(verify);
+  let revision = null;
+  let available = {workout: !verify, nutrition: !verify};
+  let selection = {workout: origin === 'workout', nutrition: origin === 'nutrition'};
+  const controller = new AbortController();
 
   const close = () => {
     cancelled = true;
+    controller.abort();
     document.removeEventListener('keydown', onKey);
     root.innerHTML = '';
     trigger?.focus();
@@ -55,33 +62,76 @@ export function openPdfModal({trigger, workoutSummary = '', download}) {
   $m('#pdf-cancel').addEventListener('click', close);
 
   // ---- 06e: choose what to include ----
-  function showConfirm() {
+  function showConfirm(error = '') {
+    modal.setAttribute('aria-busy', 'false');
     $m('#pdf-title').textContent = 'Download your plan';
     $m('#pdf-sub').textContent = 'A PDF you can keep, print or take to the gym.';
     $m('#pdf-side').innerHTML = `
-      <p class="pdf-modal__include">Include</p>
-      <label class="pdf-option"><input type="checkbox" id="inc-workout" checked><span class="pdf-option__box">${CHECK}</span>
-        <span><strong>Workout plan</strong><small>${esc(workoutSummary)}</small></span></label>
-      <label class="pdf-option"><input type="checkbox" id="inc-nutrition" checked><span class="pdf-option__box">${CHECK}</span>
-        <span><strong>Nutrition targets</strong><small>Calories, protein, carbs and fat</small></span></label>
+      ${error ? `<p class="pdf-modal__error" role="alert">${esc(error)}</p>` : ''}
+      <p class="pdf-modal__include">Include verified active plans</p>
+      <label class="pdf-option"><input type="checkbox" id="inc-workout" ${selection.workout && available.workout ? 'checked' : ''} ${available.workout ? '' : 'disabled'}><span class="pdf-option__box">${CHECK}</span>
+        <span><strong>Workout plan</strong><small>${available.workout ? esc(workoutSummary || 'Original saved routine') : 'Not available as a verified active plan'}</small></span></label>
+      <label class="pdf-option"><input type="checkbox" id="inc-nutrition" ${selection.nutrition && available.nutrition ? 'checked' : ''} ${available.nutrition ? '' : 'disabled'}><span class="pdf-option__box">${CHECK}</span>
+        <span><strong>Nutrition targets</strong><small>${available.nutrition ? 'Calories, protein, carbs and fat' : 'Not available as verified active targets'}</small></span></label>
       <p class="pdf-modal__fine">Estimates only. General guidance, not medical advice.<br>Contains your current plan as of today.</p>`;
     const go = $m('#pdf-go');
-    go.textContent = 'Download PDF';
-    go.disabled = false;
-    const sync = () => { go.disabled = !($m('#inc-workout').checked || $m('#inc-nutrition').checked); }; // at least one part
+    go.textContent = requireRecheck ? 'Check plans again' : 'Download PDF';
+    const sync = () => { go.disabled = !requireRecheck && !(available.workout && $m('#inc-workout').checked
+      || available.nutrition && $m('#inc-nutrition').checked); };
     modal.querySelectorAll('.pdf-option input').forEach((i) => i.addEventListener('change', sync));
-    go.onclick = startPreparing;
-    $m('#inc-workout').focus();
+    sync();
+    go.onclick = requireRecheck ? checkPlans : startPreparing;
+    (available[origin] ? $m(`#inc-${origin}`) : $m('#pdf-cancel')).focus();
+  }
+
+  async function checkPlans() {
+    if (busy || cancelled) return;
+    busy = true;
+    modal.setAttribute('aria-busy', 'true');
+    $m('#pdf-title').textContent = 'Checking your active plans';
+    $m('#pdf-sub').textContent = 'Only saved, active plans can be exported.';
+    $m('#pdf-side').innerHTML = `${loadingRing()}<p role="status" aria-live="polite">Checking your saved assessment and plan states…</p>`;
+    $m('#pdf-go').disabled = true;
+    $m('#pdf-go').textContent = 'Checking…';
+    $m('#pdf-cancel').focus();
+    try {
+      const context = await verify({signal: controller.signal});
+      if (cancelled) return;
+      if (context.stale || context.assessment !== 'verified' || !Number.isInteger(context.revision)) {
+        throw Object.assign(Error('Recheck assessment'), {code: 'STALE_ASSESSMENT'});
+      }
+      revision = context.revision;
+      available = Object.fromEntries(['workout', 'nutrition'].map(kind =>
+        [kind, context[kind]?.state === 'active' && Boolean(context[kind].plan)]));
+      if (available.workout) {
+        const days = context.workout.plan.days;
+        workoutSummary = `${days.length} training days · ${days.reduce((count, day) => count + day.exercises.length, 0)} exercises`;
+      }
+      requireRecheck = false;
+      showConfirm(available.workout || available.nutrition ? '' : 'No verified active plans are available. Open your plan pages to check their status.');
+    } catch (error) {
+      if (cancelled) return;
+      requireRecheck = true;
+      available = {workout: false, nutrition: false};
+      showConfirm(error.code === 'STALE_ASSESSMENT'
+        ? 'Your assessment changed or could not be verified. Check your saved plans again.'
+        : 'We couldn’t verify your active plans. Check again to retry.');
+    } finally {
+      busy = false;
+    }
   }
 
   // ---- 06f: preparing ----
   async function startPreparing() {
     if (busy) return;
     busy = true;
-    const include = {workout: $m('#inc-workout').checked, nutrition: $m('#inc-nutrition').checked};
+    selection = {workout: available.workout && $m('#inc-workout').checked, nutrition: available.nutrition && $m('#inc-nutrition').checked};
+    if (!selection.workout && !selection.nutrition) { busy = false; return; }
+    const include = {...selection};
+    modal.setAttribute('aria-busy', 'true');
     const what = include.workout && include.nutrition ? 'Your workout plan and nutrition targets are' : include.workout ? 'Your workout plan is' : 'Your nutrition targets are';
     $m('#pdf-title').textContent = 'Preparing your PDF';
-    $m('#pdf-sub').textContent = 'This only takes a moment.';
+    $m('#pdf-sub').textContent = 'Exporting your saved plan. No new plan is generated.';
     $m('#pdf-side').innerHTML = `
       <div role="status" aria-live="polite">
         <p class="pdf-modal__prep-title">Putting it together</p>
@@ -93,23 +143,23 @@ export function openPdfModal({trigger, workoutSummary = '', download}) {
     go.textContent = 'Preparing…';
     go.disabled = true;
     $m('#pdf-cancel').focus();
-    requestAnimationFrame(() => { $m('#pdf-bar').style.width = '90%'; }); // eases toward the end while the file is built
-
     try {
-      await download({include});
+      const result = await download({include, assessmentRevision: revision, signal: controller.signal});
       if (cancelled) return;
-      $m('#pdf-bar').style.width = '100%';
-      await new Promise((r) => setTimeout(r, 250));
-      if (cancelled) return;
+      if (!result?.started && !result?.mock) throw Error('Download not started');
       close();
-      toast('Your plan PDF is ready (demo: no file is created yet).');
-    } catch {
+      toast(result.mock ? 'PDF demo only: no file was created.' : 'Your PDF download has started.');
+    } catch (error) {
       if (cancelled) return;
       busy = false;
-      showConfirm();
-      $m('#pdf-side').insertAdjacentHTML('afterbegin', '<p class="pdf-modal__error" role="alert">We couldn’t prepare your PDF. Try again in a moment.</p>');
+      requireRecheck = error.status === 409 || [401, 403].includes(error.status);
+      showConfirm(error.status === 409 ? 'Your plans changed. Check them again before downloading.'
+        : [401, 403].includes(error.status) ? 'Your session or access changed. Sign in and check your plans again.'
+        : error.code === 'PDF_LIMIT' ? 'This saved plan exceeds the supported PDF limits. Review it before retrying.'
+        : 'We couldn’t prepare your PDF. Your selection is kept; try again.');
     }
   }
 
-  showConfirm();
+  if (verify) void checkPlans();
+  else showConfirm();
 }

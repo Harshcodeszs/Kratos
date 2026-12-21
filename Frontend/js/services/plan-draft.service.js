@@ -24,16 +24,18 @@ function verified(result, readable) {
   return unknown();
 }
 
-export async function getSavedPlanPair() {
-  const saved = await api('/assessment');
+export async function getSavedPlanPair({signal} = {}) {
+  signal?.throwIfAborted();
+  const saved = await api('/assessment', signal ? {signal} : undefined);
   const base = {assessment: 'unverifiable', answers: null, revision: null, stale: false,
     nutrition: unknown(), workout: unknown()};
   if (saved?.answers === null) return {...base, assessment: 'missing'};
   if (!object(saved?.answers) || !Number.isInteger(saved.revision) || saved.revision < 1) {
     return {...base, stale: true};
   }
-  const options = {assessmentRevision: saved.revision};
+  const options = {assessmentRevision: saved.revision, ...(signal ? {signal} : {})};
   const results = await Promise.allSettled([getNutritionPlan(options), getWorkoutPlan(options)]);
+  signal?.throwIfAborted();
   for (const result of results) {
     if (result.status === 'rejected' && [401, 403].includes(result.reason?.status)) throw result.reason;
   }

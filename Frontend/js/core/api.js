@@ -22,7 +22,7 @@ export async function api(path,opts={}){
   const token = await getAccessToken();
   if (!token) throw Object.assign(new Error('Please log in'), {code:'UNAUTHORIZED',status:401});
   const isForm=typeof FormData!=='undefined'&&opts.body instanceof FormData; // FormData: let the browser set the multipart header
-  const {headers,...rest}=opts;
+  const {headers,responseType='json',...rest}=opts;
   let r;
   try{
     r=await fetch(API_BASE+path,{...rest,headers:{...(isForm?{}:{'Content-Type':'application/json'}),...headers,Authorization:`Bearer ${token}`}});
@@ -42,6 +42,35 @@ export async function api(path,opts={}){
 ), {
       code, status:r.status, fields:detail?.fields
     });
+  }
+  if(responseType==='pdf'){
+    const invalid=()=>Object.assign(new Error('The server did not return a valid PDF.'),{code:'PDF_RESPONSE'});
+    const limit=5*1024*1024;
+    if(r.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()!=='application/pdf'
+      || Number(r.headers.get('Content-Length'))>limit){
+      try{await r.body?.cancel();}catch{/* Preserve the invalid-response error if cancellation also fails. */}
+      throw invalid();
+    }
+    let blob;
+    if(r.body?.getReader){
+      const reader=r.body.getReader(), chunks=[];
+      let size=0;
+      try{
+        while(true){
+          const {done,value}=await reader.read();
+          if(done) break;
+          size+=value.byteLength;
+          if(size>limit){await reader.cancel();throw invalid();}
+          chunks.push(value);
+        }
+      }finally{reader.releaseLock();}
+      blob=new Blob(chunks,{type:'application/pdf'});
+    }else blob=await r.blob();
+    rest.signal?.throwIfAborted();
+    if(blob.size===0||blob.size>limit||await blob.slice(0,5).text()!=='%PDF-') throw invalid();
+    const disposition=r.headers.get('Content-Disposition')??'';
+    const filename=/filename="([^"]+)"/i.exec(disposition)?.[1]??'kratos-plan.pdf';
+    return {blob,filename};
   }
   return r.status===204?null:r.json();
 }

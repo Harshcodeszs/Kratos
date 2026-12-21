@@ -9,6 +9,7 @@ from .assessment import router as assessment_router
 from .nutrition import router as nutrition_router
 from .workout import router as workout_router
 from .schedule import router as schedule_router
+from .plan_pdf import router as plan_pdf_router
 import logging
 
 from .supplement import router as supplement_router
@@ -36,6 +37,7 @@ app.add_middleware(
     ],
     allow_methods=["GET", "PATCH", "PUT", "POST", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["Content-Disposition"],
 )
 
 app.include_router(router)
@@ -44,6 +46,7 @@ app.include_router(nutrition_router)
 app.include_router(workout_router)
 app.include_router(schedule_router)
 app.include_router(supplement_router)
+app.include_router(plan_pdf_router)
 
 
 @app.get("/api/health")
