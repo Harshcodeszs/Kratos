@@ -105,6 +105,18 @@ class TrustedGeneration:
     def abandon(self, payload: dict) -> dict:
         return self._post("abandon_plan_generation", payload)
 
+    def workout_regeneration_status(self, user_id: str) -> dict:
+        return self._post("workout_regeneration_status", {"p_user_id": user_id})
+
+    def begin_workout_regeneration(self, payload: dict) -> dict:
+        return self._post("begin_workout_regeneration", payload)
+
+    def finish_workout_regeneration(self, payload: dict) -> dict:
+        return self._post("finish_workout_regeneration", payload)
+
+    def fail_workout_regeneration(self, user_id: str, request_id: str) -> dict:
+        return self._post("fail_workout_regeneration", {"p_user_id": user_id, "p_request_id": request_id})
+
 
 class TrustedSchedule:
     """Service-only, owner-checking scheduling RPCs; never a browser credential."""

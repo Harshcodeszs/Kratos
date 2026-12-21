@@ -7,11 +7,6 @@ export function routineDurationLabel(day) {
     ? `About ${day.estimatedMinutes} minutes · ${limit}` : limit;
 }
 
-export function hideDeferredWorkoutActions(root) {
-  root.getElementById('regen-btn')?.remove();
-  root.getElementById('pdf-btn')?.remove();
-}
-
 export function renderRoutineExerciseRow(exercise, was) {
   const setsReps = (sets, reps) => `${sets} × ${reps}`;
   const setsChanged = was && (was.sets !== exercise.sets || was.reps !== exercise.reps);

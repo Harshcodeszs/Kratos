@@ -7,9 +7,8 @@ import {getSchedule} from './schedule.service.js';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const clone = (x) => structuredClone(x);
 
-// Mock "server copy" of the plan, so regenerate and undo behave like a real server within one page visit.
+// Mock "server copy" of the plan for the current page visit.
 let server = null;
-let previous = null;
 
 /** Runs the stages of a slow AI job in the mock, telling the UI which one is active (drives the checklist). */
 async function runStages(stages, onStage) {
@@ -48,18 +47,19 @@ export async function getPlanDay({dayId}) {
  *          exercises: [{name, cue, sets, reps, restSec, equipment, priority}]}]}
  * `reps` is text because it can be "10", "10 / side" or "30 sec". `equipment` is one of "Dumbbells", "Mat", "Bodyweight".
  */
-export async function getWorkoutPlan() {
+export async function getWorkoutPlan({assessmentRevision} = {}) {
   if (USE_MOCK) {
     server ??= clone(MOCK.workoutPlan);
     return clone(server);
   }
   // TODO: backend: GET /workout-plan -> the shape above. Each session should already sit on the person's free days (the schedule screen reads the same plan).
-  return api('/workout-plan');
+  const query = assessmentRevision == null ? '' : `?assessmentRevision=${encodeURIComponent(assessmentRevision)}`;
+  return api(`/workout-plan${query}`);
 }
 
 /** Load the original first; an unavailable schedule must never hide the saved routine. */
-export async function getWorkoutPlanWithSchedule() {
-  const response = await getWorkoutPlan();
+export async function getWorkoutPlanWithSchedule({initializeSchedule = true, assessmentRevision} = {}) {
+  const response = await getWorkoutPlan({assessmentRevision});
 
   if (USE_MOCK) {
     return {
@@ -82,8 +82,14 @@ export async function getWorkoutPlanWithSchedule() {
   }
 
   try {
-    result.schedule = await getSchedule();
-  } catch {
+    result.schedule = await getSchedule({initialize: initializeSchedule, assessmentRevision});
+    if (result.schedule.workoutPlanId && result.schedule.workoutPlanId !== response.plan.id) {
+      result.schedule = null;
+      result.scheduleUnavailable = true;
+      result.scheduleMismatch = true;
+    }
+  } catch (error) {
+    if (assessmentRevision != null && (error.code === 'STALE_ASSESSMENT' || [401, 403].includes(error.status))) throw error;
     result.scheduleUnavailable = true;
   }
 
@@ -161,24 +167,13 @@ export async function revertShortenedWorkout({dayId}) {
  * Resolves {plan} (same shape as getWorkoutPlan). Nutrition targets, past workouts and the streak must not change.
  * Mock: 'refresh' returns the current plan again; 'fresh' and 'split' return a different set of exercises (the mock has no real new split).
  */
-export async function regeneratePlan({mode}, {onStage} = {}) {
+export async function regeneratePlan(request, {onStage} = {}) {
   if (USE_MOCK) {
     await runStages([['reading', 700], ['building', 1100], ['placing', 800]], onStage);
-    previous = clone(server ?? MOCK.workoutPlan);
-    server = clone(mode === 'refresh' ? MOCK.workoutPlan : MOCK.workoutPlanAlt);
+    server = clone(request.mode === 'refresh' ? MOCK.workoutPlan : MOCK.workoutPlanAlt);
     return {plan: clone(server)};
   }
-  // TODO: backend/AI: POST /workout-plan/regenerate {mode} -> {plan}. Keep the previous plan for a short time so Undo works.
-  return api('/workout-plan/regenerate', {method: 'POST', body: JSON.stringify({mode})});
+  return api('/workout-plan/regenerate', {method: 'POST', body: JSON.stringify(request)});
 }
 
-/** "Undo" on the "New plan ready" message. Resolves {plan}: the plan from before the regenerate. */
-export async function undoRegenerate() {
-  if (USE_MOCK) {
-    await wait(300);
-    if (previous) { server = previous; previous = null; }
-    return {plan: clone(server ?? MOCK.workoutPlan)};
-  }
-  // TODO: backend: POST /workout-plan/regenerate/undo -> {plan}
-  return api('/workout-plan/regenerate/undo', {method: 'POST'});
-}
+export const getRegenerationStatus = () => api('/workout-plan/regenerate/status');

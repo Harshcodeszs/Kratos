@@ -12,13 +12,19 @@ export function initAuthVideo() {
     video.hidden = true;
     panel?.classList.add('is-fallback');
   });
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    video.removeAttribute('autoplay');
-    video.pause();
-    return;
-  }
-  video.muted = true;
-  video.play?.().catch(() => {});
+  const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const sync = () => {
+    if (motion.matches || document.hidden) {
+      video.removeAttribute('autoplay');
+      video.pause();
+      return;
+    }
+    video.muted = true;
+    video.play?.().catch(() => {});
+  };
+  motion.addEventListener('change', sync);
+  document.addEventListener('visibilitychange', sync);
+  sync();
 }
 
 /** Wire every [data-toggle-password] button to the input named in its aria-controls. */

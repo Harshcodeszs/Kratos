@@ -6,6 +6,7 @@ import {requireAuth, getSession} from '../core/auth.js';
 import {USE_MOCK} from '../core/config.js';
 import {mountSidebar} from '../components/sidebar.js';
 import {toast} from '../components/toast.js';
+import {loadingRing} from '../components/loading.js';
 import {clearDraft, loadDraft, saveDraft, interpretCustomText, createPlan, saveAssessment} from '../services/assessment.service.js';
 import {DAYS, flowFor, frontierIndex, isAnswered, validateStep, validateCustom, pruneAnswers, summarize, isComplete, formatPlan, equipmentBranchReset} from '../features/assessment-steps.js';
 import {confirmedEquipment, confirmationOptions, equipmentOptions} from '../features/equipment.js';
@@ -23,7 +24,7 @@ let dirty = false;
 let editing = false;         // true while changing an answer from the review screen: Save returns to the review
 let building = false;        // true while the calibrating checklist is running
 let sideState = null;        // 'locked' | 'complete', so the sidebar is only rebuilt when it changes
-const PHASES = ['review', 'calibrating', 'ready', 'saved']; // final screens are not questions
+const PHASES = ['review', 'saving', 'calibrating', 'ready', 'saved']; // final screens are not questions
 const FOOT = {
   questions: USE_MOCK ? 'Complete setup first. Your dashboard and plans will unlock after the final review.' : 'Save your answers to complete the assessment. Plans are not available yet.',
   health: 'If you have an injury, health condition, or are pregnant, check with a qualified healthcare professional before starting.',
@@ -190,6 +191,8 @@ function render() {
   const s = flow[i];
   const total = flow.length;
   const form = $('#step-form');
+  form.removeAttribute('data-phase');
+  form.setAttribute('aria-busy', 'false');
 
   form.replaceChildren(...[
     el('p', {class: 'assess__section', text: s.section}),
@@ -283,28 +286,50 @@ function readyView() {
 }
 
 function savedView() {
+  const rows = summarize(answers).filter(row => ['goal', 'days', 'session'].includes(row.id));
   return [
-   ...heading('Assessment saved', 'Your answers are saved.', 'Your fitness workspace is now unlocked.'),
-el('p', {
-  class: 'assess__note',
-  text: 'Visit your dashboard, nutrition plan, or workout plan to continue your fitness journey.'
-}),
-    el('div', {class: 'assess__actions'},
-      el('button', {class: 'btn btn--ghost', type: 'button', onclick: () => go('review'), text: 'Review or edit answers'}),
-      el('a', {class: 'btn btn--primary', href: '../app/profile-settings.html', text: 'Back to profile'})),
+    el('div', {class: 'assessment-result'},
+      ...heading('Assessment saved', 'Your assessment is saved.', 'Your answers are saved. Continue to your dashboard when you’re ready.'),
+      el('dl', {class: 'plan-card'},
+        el('div', {class: 'plan-card__row'}, el('dt', {text: 'Assessment'}), el('dd', {text: 'Saved'})),
+        rows.map(row => el('div', {class: 'plan-card__row'},
+          el('dt', {text: row.label}), el('dd', {text: row.value})))),
+      el('p', {class: 'assess__note', text: 'This save does not generate or activate plans. You can build your nutrition and workout plans from their own pages.'}),
+      el('div', {class: 'assess__actions'},
+        el('button', {class: 'btn btn--ghost', type: 'button', onclick: () => go('review'), text: 'Review or edit answers'}),
+        el('a', {class: 'btn btn--primary', id: 'next', href: '../app/dashboard.html', text: 'Go to dashboard'})),
+      el('a', {class: 'assess__profile-link', href: '../app/profile-settings.html', text: 'Back to profile'})),
+  ];
+}
+
+function savingView() {
+  const spinner = el('div', {class: 'assess__saving-spinner', 'aria-hidden': 'true'});
+  spinner.innerHTML = loadingRing(); // trusted shared markup; no assessment content is rendered as HTML
+  return [
+    ...heading('Saving assessment', 'Saving your answers…', 'Please keep this page open while your assessment is saved.'),
+    el('div', {class: 'stages', role: 'group', 'aria-labelledby': 'saving-label'},
+      el('div', {class: 'stage stage--saving', 'data-state': 'active'},
+        el('div', {class: 'stage__top'},
+          el('div', {class: 'stage__saving-label', id: 'saving-label'}, spinner, 'Saving your answers'),
+          el('span', {class: 'stage__status', text: 'In progress'})),
+        el('div', {class: 'stage__bar', role: 'progressbar', 'aria-label': 'Saving assessment'}, el('span')))),
+    el('p', {class: 'assess__note', text: 'Only your assessment is being saved. Nutrition and workout plans are generated separately.'}),
   ];
 }
 
 function renderPhase(id) {
   editing = false;
-  const views = {review: reviewView, calibrating: calibratingView, ready: readyView, saved: savedView};
+  const views = {review: reviewView, saving: savingView, calibrating: calibratingView, ready: readyView, saved: savedView};
   const meta = {
     review: {title: 'Your plan starts here.', label: 'Step review', side: 'Review', foot: 'health'},
+    saving: {title: 'Saving your answers…', label: 'Saving assessment', side: 'Saving', foot: 'health'},
     calibrating: {title: 'Building your plan…', label: 'Creating plan', side: 'Building', foot: 'health'},
     ready: {title: 'Your plan is ready.', label: 'Plan ready', side: 'Done', foot: 'ready'},
-    saved: {title: 'Your answers are saved.', label: 'Assessment saved', side: 'Saved', foot: 'health'},
+    saved: {title: 'Your assessment is saved.', label: 'Assessment saved', side: 'Saved', foot: 'health'},
   }[id];
   $('#step-form').replaceChildren(...views[id]());
+  $('#step-form').dataset.phase = id;
+  $('#step-form').setAttribute('aria-busy', String(id === 'saving'));
   setChrome({label: meta.label, fill: 100, aria: {now: 1, max: 1}, side: meta.side, foot: meta.foot});
   document.title = `${meta.title} · Fitness assessment · Kratos`;
   $('#live').textContent = `${meta.label}: ${meta.title}`;
@@ -320,21 +345,28 @@ async function startBuild() {
     const button = $('#next');
     button.disabled = true;
     button.textContent = 'Saving…';
+    go('saving');
     try {
       const result = await saveAssessment(answers, {expectedRevision: revision});
+      if (!result?.answers || typeof result.answers !== 'object' || Array.isArray(result.answers)
+        || !Number.isInteger(result.revision) || result.revision < 1) {
+        throw new Error('The saved assessment could not be confirmed.');
+      }
       answers = result.answers;
       revision = result.revision;
       saved = true;
       dirty = false;
+      building = false;
       go('saved');
     } catch (error) {
+      building = false;
+      go('review');
       toast(error?.status === 409
         ? 'Your assessment could not be saved due to a conflict. Reload and try again.'
         : 'We couldn’t save your assessment. Your draft is still on this device; try again.');
-      button.disabled = false;
-      button.textContent = 'Save assessment';
+      const retryButton = $('#next');
       if (error?.code === 'STALE_ASSESSMENT' && !$('#reload-assessment')) {
-        button.after(el('button', {
+        retryButton.after(el('button', {
           id: 'reload-assessment', type: 'button', class: 'btn btn--ghost',
           text: 'Discard draft and load saved answers',
           onclick: async () => { await clearDraft(); location.reload(); },
@@ -422,6 +454,7 @@ function clearErrors() {
 // address bar come through `sync`, which only re-renders when the target screen actually differs.
 /** Where to land: the screen named in the URL if the person may open it, otherwise the next sensible one. */
 function resolveStart() {
+  if (!USE_MOCK && building) return 'saving';
   flow = flowFor(answers);
   const id = location.hash.slice(1);
   if (!USE_MOCK && id === 'saved' && saved && !dirty) return 'saved';
@@ -435,6 +468,7 @@ function resolveStart() {
   return isComplete(answers) ? 'review' : flow[max].id; // otherwise the first unanswered question
 }
 function go(id) {
+  if (!USE_MOCK && building && id !== 'saving') return;
   current = id;
   if (location.hash !== `#${id}`) history.pushState(null, '', `#${id}`);
   render();
@@ -482,6 +516,7 @@ function remember(patch) {
 
 async function onSubmit(e) {
   e.preventDefault();
+  if (PHASES.includes(current)) return;
   const s = flow[indexOf(current)];
   if (s.type === 'confirm') return onConfirm(s);
 

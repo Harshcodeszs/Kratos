@@ -1,4 +1,7 @@
 /* ===== Nutrition plan (05) ===== */
+.nutri-main:has(.plan-build){min-width:0}
+.nutri-main:has(.plan-build) .nutri-header h1{font-size:32px}
+.nutri-main:has(.plan-build) .nutri-header .muted{font-size:15px}
 .nutri-header{align-items:flex-start;gap:20px;margin-bottom:24px}
 .nutri-header h1{font-size:28px;font-weight:700;line-height:1.2}
 .nutri-header .muted{margin-top:6px;font-size:14px}

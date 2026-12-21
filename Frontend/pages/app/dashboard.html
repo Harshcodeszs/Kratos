@@ -23,8 +23,12 @@
       <a class="avatar-link" id="avatar" href="profile-settings.html" aria-label="Profile settings" title="Profile settings"></a>
     </header>
 
-    <!-- Cards are filled by js/pages/dashboard.js using services/dashboard.service.js -->
-    <div class="dash" id="dash" aria-busy="true">
+    <p class="dash-status" id="dash-status" role="status" aria-live="polite" aria-atomic="true"></p>
+    <div class="dash dash--loading" id="dash" aria-busy="true">
+      <p class="dash-loading">Checking your saved dashboard…</p>
+    </div>
+    <!-- Unchanged active cards are mounted only for the active dashboard. -->
+    <template id="dash-active-template">
       <section class="card card--red hero" id="card-hero" aria-labelledby="hero-label"></section>
       <section class="card week-card" id="card-week" aria-labelledby="week-label"></section>
       <section class="card streak-card" id="card-streak" aria-labelledby="streak-label"></section>
@@ -32,7 +36,7 @@
       <section class="card glance-card" id="card-glance" aria-labelledby="glance-label"></section>
       <section class="card habit-card" id="card-habit" aria-labelledby="habit-label"></section>
       <section class="card shortcuts-card" id="card-shortcuts" aria-labelledby="shortcuts-label"></section>
-    </div>
+    </template>
   </main>
 </div>
 

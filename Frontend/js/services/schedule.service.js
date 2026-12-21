@@ -202,6 +202,35 @@ export async function getSchedule({initialize = true, assessmentRevision} = {}) 
   return realSchedule(data);
 }
 
+/** Read-only setup indicators. These never authorize activation or initialize a schedule. */
+export async function getSchedulePrerequisites() {
+  const assessment = await api('/assessment');
+  if (assessment.answers === null) {
+    return {hasAssessment: false, revision: null, nutrition: 'missing', workout: 'missing', stale: false};
+  }
+  const unknown = {hasAssessment: true, revision: assessment.revision,
+    nutrition: 'unverifiable', workout: 'unverifiable', stale: false};
+  if (!assessment.answers || !Number.isInteger(assessment.revision) || assessment.revision < 1) {
+    return {...unknown, stale: true};
+  }
+  const results = await Promise.allSettled(['nutrition', 'workout'].map(kind =>
+    api(`/${kind}-plan?assessmentRevision=${assessment.revision}`)));
+  for (const result of results) {
+    if (result.status === 'rejected' && [401, 403].includes(result.reason?.status)) throw result.reason;
+  }
+  if (results.some(result => result.status === 'rejected' && result.reason?.code === 'STALE_ASSESSMENT')) {
+    return {...unknown, stale: true};
+  }
+  const state = result => {
+    if (result.status !== 'fulfilled') return 'unverifiable';
+    const value = result.value;
+    if (value?.plan && ['draft', 'active'].includes(value.status)) return value.status;
+    if (!value?.plan && [null, 'draft', 'regeneration_required'].includes(value?.status)) return 'missing';
+    return 'unverifiable';
+  };
+  return {...unknown, nutrition: state(results[0]), workout: state(results[1])};
+}
+
 /**
  * "Your new week" preview inside Edit availability. Called every time a day or the session length changes, so it must be quick.
  * Resolves {week: [{key, name, short: 'Push'|null}]} (7 entries, Mon to Sun).

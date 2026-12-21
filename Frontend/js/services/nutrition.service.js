@@ -60,7 +60,7 @@ export async function generateNutritionPlan() {
   };
 }
 
-export async function getNutritionPlan() {
+export async function getNutritionPlan({assessmentRevision} = {}) {
   if (USE_MOCK) {
     const {bmr, tdee, calories, protein, carbs, fat} = MOCK.targets;
     const {goal, ...details} = structuredClone(MOCK.nutrition);
@@ -73,7 +73,13 @@ export async function getNutritionPlan() {
     };
   }
 
-  const result = await api('/nutrition-plan');
+  const query = assessmentRevision == null ? '' : `?assessmentRevision=${encodeURIComponent(assessmentRevision)}`;
+  const result = await api(`/nutrition-plan${query}`);
+  // A pinned setup check must distinguish explicit absence from an unreadable response.
+  if (assessmentRevision != null && (!result || !Object.hasOwn(result, 'plan') || !Object.hasOwn(result, 'status')
+    || (result.plan !== null && (typeof result.plan !== 'object' || Array.isArray(result.plan))))) {
+    throw new Error('The saved nutrition plan could not be verified.');
+  }
 
   return {
     plan: present(result),

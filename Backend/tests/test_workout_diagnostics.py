@@ -51,14 +51,113 @@ def groq(content, *, finish="stop"):
     })
 
 
-def sequence(responses, assessment=ASSESSMENT):
+def sequence(responses, assessment=ASSESSMENT, regeneration=None):
     requests = []
     def respond(request):
         requests.append(json.loads(request.content))
         assert len(requests) <= 2
         return responses[len(requests) - 1]
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        return generate(assessment, CATALOG, SECRET, client), requests
+        return generate(assessment, CATALOG, SECRET, client, regeneration=regeneration), requests
+
+
+REGENERATION = {
+    "mode": "fresh", "maximum_days": 1,
+    "previous_days": [{"targetMuscleGroups": ["chest", "back", "legs"],
+                       "exercises": [{"exerciseId": key} for key in ("push", "pull", "legs")]}],
+}
+
+
+@pytest.mark.parametrize("failure", ["coverage", "exercise_volume", "session_volume", "duration", "mode"])
+def test_regeneration_correction_keeps_all_constraints_and_accepts_valid_second_response(failure, caplog):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    invalid = deepcopy(ROUTINE)
+    day = invalid["days"][0]
+    if failure == "coverage":
+        day["target_muscle_groups"].append("shoulders")
+    elif failure == "exercise_volume":
+        day["exercises"][0]["sets"] = 4
+    elif failure == "session_volume":
+        day["exercises"].append({**day["exercises"][0], "exercise_id": "weights"})
+    elif failure == "duration":
+        for entry in day["exercises"]:
+            entry.update(repetitions="20", rest_seconds=120)
+    else:
+        day["target_muscle_groups"].append("core")
+    result, requests = sequence([groq(json.dumps(invalid)), groq(json.dumps(ROUTINE))],
+                                regeneration=REGENERATION)
+    assert len(requests) == 2
+    assert result["days"][0]["target_muscle_groups"] == ["chest", "back", "legs"]
+    context = json.loads(requests[0]["messages"][1]["content"])
+    constraints = context["regeneration"]["constraints"]
+    assert constraints["allowed_muscle_groups"] == sorted([
+        "chest", "back", "shoulders", "arms", "legs", "glutes", "calves", "core", "cardio",
+    ])
+    assert constraints["required_weekly_coverage"] == ["back", "chest", "legs"]
+    assert constraints["max_sets_per_exercise"] == 3
+    assert constraints["max_sets_per_session"] == 14
+    assert constraints["max_minutes_per_session"] == 30
+    assert constraints["max_days"] == 1
+    feedback = requests[1]["messages"][-1]["content"]
+    assert json.dumps(constraints, sort_keys=True) in feedback
+    assert "substitut" in feedback.lower()
+    assert "simultaneously" in feedback.lower()
+    expected = {
+        "coverage": "focus_coverage", "exercise_volume": "volume_exceeded",
+        "session_volume": "volume_exceeded", "duration": "duration_max",
+        "mode": "regeneration_fresh",
+    }[failure]
+    assert f"request=1 stage=validation_rule status=200 finish=stop reason={expected}" in caplog.text
+
+
+def test_split_mode_failure_is_corrected_inside_existing_loop(caplog):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    different = deepcopy(ROUTINE)
+    different["days"][0]["target_muscle_groups"].append("core")
+    result, requests = sequence(
+        [groq(json.dumps(ROUTINE)), groq(json.dumps(different))],
+        regeneration={**REGENERATION, "mode": "split"},
+    )
+    assert len(requests) == 2
+    assert "core" in result["days"][0]["target_muscle_groups"]
+    assert "reason=regeneration_split" in caplog.text
+
+
+def test_repeated_mode_failure_exhausts_two_requests(caplog):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    with pytest.raises(UnsafeWorkout, match="after two attempts"):
+        sequence([groq(json.dumps(ROUTINE))] * 2,
+                 regeneration={**REGENERATION, "mode": "split"})
+    assert caplog.text.count("reason=regeneration_split") == 2
+
+
+def test_standard_generation_has_no_regeneration_constraint_block():
+    _, requests = sequence([groq(json.dumps(ROUTINE))])
+    assert "regeneration" not in json.loads(requests[0]["messages"][1]["content"])
+    assert "Required constraints:" not in requests[0]["messages"][0]["content"]
+
+
+def test_regeneration_coverage_then_volume_still_exhausts_exactly_two_attempts(caplog):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    missing = deepcopy(ROUTINE)
+    missing["days"][0]["target_muscle_groups"].append("shoulders")
+    excessive = deepcopy(ROUTINE)
+    excessive["days"][0]["exercises"][0]["sets"] = 4
+    with pytest.raises(UnsafeWorkout, match="after two attempts"):
+        sequence([groq(json.dumps(missing)), groq(json.dumps(excessive))], regeneration=REGENERATION)
+    assert "reason=focus_coverage" in caplog.text
+    assert "reason=volume_exceeded" in caplog.text
+
+
+@pytest.mark.parametrize(("experience", "per_exercise", "per_session"), [
+    ("beginner", 3, 14), ("some", 3, 18), ("experienced", 4, 22),
+])
+def test_regeneration_prompt_uses_the_applicable_volume_budget(experience, per_exercise, per_session):
+    _, requests = sequence([groq(json.dumps(ROUTINE))],
+                           assessment={**ASSESSMENT, "experience_level": experience},
+                           regeneration=REGENERATION)
+    limits = json.loads(requests[0]["messages"][1]["content"])["regeneration"]["constraints"]
+    assert (limits["max_sets_per_exercise"], limits["max_sets_per_session"]) == (per_exercise, per_session)
 
 
 def assert_safe_log(caplog, *expected):

@@ -13,6 +13,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 MUSCLES = {"chest", "back", "shoulders", "arms", "legs", "glutes", "calves", "core", "cardio"}
 LIMITATIONS = {"avoid_impact", "avoid_overhead", "avoid_deep_knee_bend", "avoid_floor"}
+VOLUME_LIMITS = {"beginner": (3, 14), "some": (3, 18), "experienced": (4, 22)}
+
+
+def required_coverage(goal: str) -> set[str]:
+    return {"cardio"} if goal == "conditioning" else {"chest", "back", "legs"}
 
 EXPERIENCE_LEVELS = {
     "beginner": {"beginner"},
@@ -49,6 +54,9 @@ REJECTION_CODES = {
     "Routine exceeds available session duration": "duration_max",
     "Routine does not cover the saved fitness goal": "goal_coverage",
     "Invalid routine or saved assessment": "input_invalid",
+    "The routine does not fit your saved availability.": "regeneration_availability",
+    "Couldn’t find different exercises for your current split.": "regeneration_fresh",
+    "Couldn’t find a different split that fits your assessment.": "regeneration_split",
 }
 SCHEMA_FIELDS = {
     "plan_name", "days", "title", "target_muscle_groups", "exercises",
@@ -78,6 +86,9 @@ CORRECTION_FEEDBACK = {
     "Experienced: max 4 sets per exercise and 22 per session. "
     "Preserve balanced muscle coverage."
     ),
+    "regeneration_availability": "Keep routine days within the regeneration maximum.",
+    "regeneration_fresh": "Preserve previous day targets and order while changing the exercise selection.",
+    "regeneration_split": "Change the muscle grouping, not merely the ordering of days.",
 }
 SCHEMA_FEEDBACK = {
     "plan_name": "plan_name must be a string between 3 and 100 characters.",
@@ -224,9 +235,7 @@ def optimize_duration(routine: dict, assessment: dict, catalog: list[dict]) -> d
     """Optionally add bounded sets to validated days; never force a duration target."""
     experience = assessment["experience_level"]
     goal = assessment["fitness_goal"]
-    per_exercise, daily_limit = {
-        "beginner": (3, 14), "some": (3, 18), "experienced": (4, 22),
-    }[experience]
+    per_exercise, daily_limit = VOLUME_LIMITS[experience]
     additions = {
         "lean-bulk": {"beginner": 2, "some": 3, "experienced": 4},
         "maintenance": {"beginner": 1, "some": 2, "experienced": 2},
@@ -318,11 +327,7 @@ def validate_routine(
     try:
         routine = Routine.model_validate(raw)
 
-        per_exercise, daily_limit = {
-            "beginner": (3, 14),
-            "some": (3, 18),
-            "experienced": (4, 22),
-        }[assessment["experience_level"]]
+        per_exercise, daily_limit = VOLUME_LIMITS[assessment["experience_level"]]
 
         limitations = assessment["physical_limitations"]
         if limitations is None or not isinstance(limitations, list) or set(limitations) - LIMITATIONS:
@@ -383,7 +388,7 @@ def validate_routine(
                 "exercises": exercises,
             })
         goal = assessment["fitness_goal"]
-        required = {"cardio"} if goal == "conditioning" else {"chest", "back", "legs"}
+        required = required_coverage(goal)
         if goal not in {"conditioning", "maintenance", "cutting", "lean-bulk"} or not required <= routine_coverage:
             raise UnsafeWorkout("Routine does not cover the saved fitness goal")
         return output
@@ -404,9 +409,42 @@ def validate_routine(
         raise UnsafeWorkout("Invalid routine or saved assessment") from exc
 
 
+def validate_regeneration(mode, previous, candidate, maximum_days):
+    if len(candidate) > maximum_days:
+        raise UnsafeWorkout("The routine does not fit your saved availability.")
+    previous_split = [sorted(day["targetMuscleGroups"]) for day in previous]
+    new_split = [sorted(day["target_muscle_groups"]) for day in candidate]
+    if mode == "fresh":
+        previous_exercises = {item["exerciseId"] for day in previous for item in day["exercises"]}
+        new_exercises = {item["exercise_id"] for day in candidate for item in day["exercises"]}
+        if previous_split != new_split or previous_exercises == new_exercises:
+            raise UnsafeWorkout("Couldn’t find different exercises for your current split.")
+    elif mode == "split" and sorted(previous_split) == sorted(new_split):
+        raise UnsafeWorkout("Couldn’t find a different split that fits your assessment.")
+
+
+def regeneration_constraints(assessment, regeneration):
+    per_exercise, per_session = VOLUME_LIMITS[assessment["experience_level"]]
+    return {
+        "allowed_muscle_groups": sorted(MUSCLES),
+        "required_weekly_coverage": sorted(required_coverage(assessment["fitness_goal"])),
+        "daily_coverage_rule": "Every declared target must occur in the union of that day's selected catalog muscle_groups.",
+        "max_sets_per_exercise": per_exercise,
+        "max_sets_per_session": per_session,
+        "max_minutes_per_session": assessment["preferred_duration"],
+        "max_days": min(5, len(assessment["available_days"]), regeneration["maximum_days"]),
+        "mode": regeneration["mode"],
+        "mode_rule": {
+            "fresh": "Preserve each previous day's targets and order, and change the exercise selection.",
+            "split": "Change the grouping of muscles, not merely day order.",
+            "refresh": "Rebuild from the saved assessment within the current availability.",
+        }[regeneration["mode"]],
+    }
+
+
 def generate(
     assessment: dict, catalog: list[dict], key: str | None, http: httpx.Client,
-    diagnostic_id: str | None = None,
+    diagnostic_id: str | None = None, *, regeneration: dict | None = None,
 ) -> dict:
     attempt = diagnostic_id or uuid4().hex
     if not key:
@@ -435,6 +473,25 @@ def generate(
         ],
         "equipment_available": sorted(available_equipment(assessment["available_equipment"])),
     }
+    if regeneration:
+        id_to_alias = {value: alias for alias, value in alias_to_id.items()}
+        mode = regeneration["mode"]
+        context["regeneration"] = {
+            "requested_change": {
+                "fresh": "Keep each day's target muscle groups and order. Use different exercises.",
+                "split": "Use a different grouping of muscle groups, not merely a different day order.",
+                "refresh": "Create a routine from the saved assessment using the current availability.",
+            }[mode],
+            "maximum_days": regeneration["maximum_days"],
+            "constraints": regeneration_constraints(assessment, regeneration),
+        }
+        if mode != "refresh":
+            context["regeneration"]["previous_days"] = [
+                {"target_muscle_groups": day["targetMuscleGroups"],
+                 "exercise_ids": [id_to_alias[entry["exerciseId"]] for entry in day["exercises"]
+                                  if entry["exerciseId"] in id_to_alias]}
+                for day in regeneration["previous_days"]
+            ]
     messages = [
     {
         "role": "system",
@@ -508,6 +565,22 @@ def generate(
         "content": json.dumps(context, separators=(",", ":"))
     },
 ]
+    if regeneration:
+        constraints = context["regeneration"]["constraints"]
+        reminder = (
+            "All coverage, volume, duration and regeneration mode constraints apply simultaneously. "
+            "Use substitutions or reduce sets instead of simply adding exercises to repair coverage. "
+            "Do not remove required targets to repair coverage. Duration filling and general split preferences "
+            "must not override the mode or safety constraints. Required constraints: "
+            + json.dumps(constraints, sort_keys=True)
+        )
+        messages[0]["content"] += " " + reminder
+
+    def correct(request_number, feedback):
+        if regeneration:
+            feedback += " " + reminder
+        queue_correction(messages, request_number, feedback)
+
     for request_number in (1, 2):
         response = None
         body = None
@@ -544,8 +617,7 @@ def generate(
                             attempt, request_number
                         )
 
-                        queue_correction(
-                            messages,
+                        correct(
                             request_number,
                             "Return exactly one JSON object with plan_name and days. "
                             "Never return a root array."
@@ -565,7 +637,7 @@ def generate(
 
             raise WorkoutUnavailable("Workout generation service is unavailable") from exc
         except UnsafeWorkout:
-            queue_correction(messages, request_number, feedback)
+            correct(request_number, feedback)
             continue
         finally:
             usage = body.get("usage") if isinstance(body, dict) else None
@@ -587,7 +659,7 @@ def generate(
             logger.warning("Workout diagnostic attempt=%s request=%d stage=response_shape status=%s",
                            attempt, request_number, response.status_code)
             feedback = "Return a complete response with a JSON object in choices[0].message.content."
-            queue_correction(messages, request_number, feedback)
+            correct(request_number, feedback)
             continue
         safe_finish = finish if finish in ("stop", "length", "content_filter", "tool_calls") else "other"
         logger.info("Workout diagnostic attempt=%s request=%d stage=groq_choice status=%s finish=%s",
@@ -596,7 +668,7 @@ def generate(
             logger.warning("Workout diagnostic attempt=%s request=%d stage=completion status=%s reason=incomplete_response",
                            attempt, request_number, response.status_code)
             feedback = "The previous completion was incomplete; return a complete, concise JSON routine."
-            queue_correction(messages, request_number, feedback)
+            correct(request_number, feedback)
             continue
         if finish != "stop":
             logger.warning("Workout diagnostic attempt=%s request=%d stage=completion status=%s reason=unsafe_finish",
@@ -608,7 +680,7 @@ def generate(
             logger.warning("Workout diagnostic attempt=%s request=%d stage=content_json status=%s finish=%s",
                            attempt, request_number, response.status_code, safe_finish)
             feedback = "Return a complete routine as valid JSON."
-            queue_correction(messages, request_number, feedback)
+            correct(request_number, feedback)
             continue
         try:
             if isinstance(raw, dict) and isinstance(raw.get("days"), list):
@@ -631,6 +703,10 @@ def generate(
                                 )
 
             result = validate_routine(raw, assessment, catalog, attempt)
+            if regeneration:
+                result = optimize_duration(result, assessment, catalog)
+                validate_regeneration(regeneration["mode"], regeneration["previous_days"],
+                                      result["days"], constraints["max_days"])
         except UnsafeWorkout as exc:
             reason = REJECTION_CODES.get(str(exc), "other")
             logger.warning("Workout diagnostic attempt=%s request=%d stage=validation_rule status=%s finish=%s reason=%s",
@@ -638,9 +714,9 @@ def generate(
             feedback = correction_for(exc)
             if not feedback:
                 raise
-            queue_correction(messages, request_number, feedback)
+            correct(request_number, feedback)
             continue
         logger.info("Workout diagnostic attempt=%s request=%d stage=validated status=%s",
                     attempt, request_number, response.status_code)
-        return optimize_duration(result, assessment, catalog)
+        return result if regeneration else optimize_duration(result, assessment, catalog)
 

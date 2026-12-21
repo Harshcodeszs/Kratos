@@ -1,11 +1,14 @@
 // Nutrition plan (05). Read saved targets through services/nutrition.service.js.
 import {$, esc} from '../core/utils.js';
+import {setRequestBusy} from '../components/loading.js';
+import {planGeneration, setGenerationState, savedPlanDraft} from '../components/plan-generation.js';
 import {requireAuth, getSession} from '../core/auth.js';
 import {mountSidebar} from '../components/sidebar.js';
 import {openPdfModal} from '../components/pdf-modal.js';
 import {getNutritionPlan, generateNutritionPlan} from '../services/nutrition.service.js';
 import {downloadPlanPdf} from '../services/plan.service.js';
 import {USE_MOCK} from '../core/config.js';
+import {getSavedPlanPair} from '../services/plan-draft.service.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
 
@@ -137,59 +140,67 @@ if (USE_MOCK) {
 }
 
 
-// ---- start ----
-try {
-  const result = await getNutritionPlan();
+// Keep the original active layout available when a manual draft check confirms activation.
+const nutritionLayout = $('#nutri').innerHTML;
+let checkingSavedNutrition = false;
+
+async function checkSavedNutrition({focus = false} = {}) {
+  if (checkingSavedNutrition) return;
+  checkingSavedNutrition = true;
+  const root = $('#nutri');
+  plan = null;
+  $('#goal-pill').hidden = true;
+  root.setAttribute('aria-busy', 'true');
+  root.innerHTML = savedPlanDraft({kind: 'nutrition'});
+  try {
+    const context = await getSavedPlanPair();
+    if (context.assessment === 'missing' || context.nutrition.state === 'missing') {
+      await showNutritionResult({plan: null, status: null});
+    } else if (context.nutrition.state === 'active') {
+      root.innerHTML = nutritionLayout;
+      await showNutritionResult({plan: context.nutrition.plan, status: 'active'});
+    } else {
+      plan = context.nutrition.plan;
+      root.innerHTML = savedPlanDraft({kind: 'nutrition', context});
+    }
+    if (focus) {
+      const target = $('#plan-draft-title') ?? $('.nutri-header h1');
+      target.setAttribute('tabindex', '-1');
+      target.focus({preventScroll: true});
+    }
+  } catch (error) {
+    renderError(error);
+    if (focus) $('#retry').focus({preventScroll: true});
+  } finally {
+    root.setAttribute('aria-busy', 'false');
+    checkingSavedNutrition = false;
+  }
+}
+
+document.addEventListener('click', event => {
+  if (event.target.closest('#plan-draft-check')) void checkSavedNutrition({focus: true});
+});
+
+async function showNutritionResult(result) {
   plan = result.plan;
 
   if (plan && result.status === 'active') {
     render(plan);
   } else if (plan && result.status === 'draft') {
-    $('#nutri').setAttribute('aria-busy', 'false');
-    $('#nutri').innerHTML = `
-      <section class="card nutri-empty">
-        <h2 class="card__title">Nutrition plan awaiting workout</h2>
-        <p class="muted">
-          Your nutrition targets are saved as a draft.
-          Complete workout generation to activate both plans.
-        </p>
-        <a class="btn btn--primary" href="workout-plan.html">
-          Continue to workout plan
-        </a>
-      </section>`;
+    await checkSavedNutrition();
   } else {
     $('#nutri').setAttribute('aria-busy', 'false');
-    $('#nutri').innerHTML = `
-      <section class="card nutri-empty">
-        <div class="nutri-empty__icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none"
-               stroke="currentColor" stroke-width="1.8"
-               stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 2v7a4 4 0 0 0 8 0V2M7 2v20"/>
-            <path d="M21 2c-4 3-5 7-5 12h5M21 2v20"/>
-          </svg>
-        </div>
-
-        <h2 class="card__title">Build your nutrition plan</h2>
-        <p class="muted">
-          Discover your personalized calorie and macronutrient
-          targets based on your fitness assessment.
-        </p>
-
-        <div class="nutri-empty__actions">
-          <a class="btn btn--ghost"
+    $('#nutri').innerHTML = planGeneration({
+      kind: 'nutrition', statusId: 'generation-status',
+      actions: `<a class="btn btn--ghost"
              href="../onboarding/assessment.html">
             View assessment
           </a>
           <button class="btn btn--primary"
                   type="button" id="generate">
             Generate targets
-          </button>
-        </div>
-
-        <p class="muted" id="generation-status"
-           role="status" hidden></p>
-      </section>`;
+          </button>`,
+    });
 
     $('#generate').addEventListener('click', async () => {
       const button = $('#generate');
@@ -197,8 +208,10 @@ try {
 
       button.disabled = true;
       button.textContent = 'Generating...';
+      setRequestBusy(button, true);
       status.hidden = false;
       status.textContent = 'Preparing your personalized nutrition targets...';
+      setGenerationState($('#nutri .plan-build'), {busy: true, message: status.textContent});
 
       $('#nutri').setAttribute('aria-busy', 'true');
 
@@ -206,10 +219,16 @@ try {
         await generateNutritionPlan();
         location.reload();
       } catch (error) {
+        setRequestBusy(button, false);
         renderError(error);
       }
     });
   }
+}
+
+// ---- start ----
+try {
+  await showNutritionResult(await getNutritionPlan());
 } catch (error) {
   renderError(error);
 }

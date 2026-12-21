@@ -19,14 +19,20 @@
         <h1>Workout schedule</h1>
         <p class="muted">Built from your plan and your availability.</p>
       </div>
-      <div class="sch-header__actions">
-        <button class="btn sch-btn" type="button" id="move-btn" hidden>Move workout</button>
-        <button class="btn sch-btn" type="button" id="edit-btn">Edit availability</button>
+      <div>
+        <div class="sch-header__actions">
+          <button class="btn sch-btn" type="button" id="move-btn" hidden disabled>Move workout</button>
+          <button class="btn sch-btn" type="button" id="edit-btn" disabled aria-describedby="sch-edit-hint">Edit availability</button>
+        </div>
+        <p class="sch-header__hint" id="sch-edit-hint">Available when your schedule is active.</p>
       </div>
     </header>
 
-   <!-- Schedule cards -->
-<div class="sch" id="sch" aria-busy="true">
+    <div class="sch" id="sch" aria-busy="true">
+      <p class="sch-loading" role="status">Loading your workout schedule…</p>
+    </div>
+    <!-- The original active layout is mounted only after a successful schedule read. -->
+    <template id="sch-active-template">
   <section class="card sch-week" id="sch-week" aria-labelledby="week-title"></section>
 
   <div class="sch-row">
@@ -37,7 +43,7 @@
       <section class="card sch-streak" id="sch-streak" aria-labelledby="streak-title"></section>
     </div>
   </div>
-</div>
+    </template>
   </main>
 </div>
   <div id="modal-root"></div>

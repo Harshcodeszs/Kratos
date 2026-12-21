@@ -5,10 +5,12 @@ import {requireAuth, getSession} from '../core/auth.js';
 import {mountSidebar} from '../components/sidebar.js';
 import {toast} from '../components/toast.js';
 import {openDialog} from '../components/dialog.js';
+import {loadingRing, setRequestBusy} from '../components/loading.js';
+import {scheduleSetup} from '../components/plan-generation.js';
 import {initToggles} from '../components/toggle.js';
 import {openShortenDialog, realShorteningChoices, realShorteningSummary, realRestoreSummary} from '../features/shorten-workout.js';
 import {getWorkoutPlan} from '../services/workout.service.js';
-import {getSchedule, previewWeek, updateAvailability, saveReminder, shortenDay, restoreDay, markDone,
+import {getSchedule, getSchedulePrerequisites, previewWeek, updateAvailability, saveReminder, shortenDay, restoreDay, markDone,
   previewShortening, confirmShortening, previewRestore, confirmRestore,
   workoutPlanOccurrenceLink, reschedulingSources, reschedulingTargets,
   previewRescheduling, confirmRescheduling, reschedulingNotice,
@@ -121,6 +123,9 @@ function streakCard(s) {
 }
 
 function render() {
+  if (!$('#sch-week')) {
+    $('#sch').replaceChildren($('#sch-active-template').content.cloneNode(true));
+  }
   $('#sch-week').innerHTML = weekCard(schedule);
   $('#sch-next').innerHTML = nextCard(schedule);
   $('#sch-rem').innerHTML = remindersCard(schedule);
@@ -128,6 +133,9 @@ function render() {
 
   if (USE_MOCK) initToggles($('#sch-rem'), onReminder);
   $('#move-btn').hidden = USE_MOCK;
+  $('#edit-btn').disabled = false;
+  $('#move-btn').disabled = false;
+  $('#sch-edit-hint').hidden = true;
   $('#sch').setAttribute('aria-busy', 'false');
 }
 
@@ -135,6 +143,10 @@ function render() {
 const focusNext = () => $('#next-label')?.focus();
 
 function renderError() {
+  schedule = null;
+  $('#edit-btn').disabled = true;
+  $('#move-btn').disabled = true;
+  $('#move-btn').hidden = true;
   $('#sch').setAttribute('aria-busy', 'false');
   $('#sch').innerHTML = `
     <section class="card sch-error" role="alert">
@@ -387,7 +399,9 @@ async function openRealShorten(trigger) {
       <button class="btn btn--primary" type="button" id="short-preview">Preview changes</button></div>`);
   dlg.el.querySelector('#short-preview').addEventListener('click', async (event) => {
     const minutes = Number(dlg.el.querySelector('input[name="mins"]:checked').value);
-    event.currentTarget.disabled = true;
+    const button = event.currentTarget;
+    button.disabled = true;
+    setRequestBusy(button, true);
     try {
       const preview = await previewShortening({scheduleId: n.scheduleId, minutes});
       if (dlg.closed) return;
@@ -398,7 +412,9 @@ async function openRealShorten(trigger) {
         <div class="dlg__actions"><button class="btn" type="button" data-close>Close</button>
           ${canSave ? '<button class="btn btn--primary" type="button" id="short-confirm">Use shortened workout</button>' : ''}</div>`);
       if (canSave) dlg.el.querySelector('#short-confirm').addEventListener('click', async (e) => {
-        e.currentTarget.disabled = true;
+        const confirm = e.currentTarget;
+        confirm.disabled = true;
+        setRequestBusy(confirm, true);
         dlg.lock(true);
         try {
           schedule = (await confirmShortening({
@@ -411,20 +427,24 @@ async function openRealShorten(trigger) {
           toast('This workout was shortened. Your other workouts are unchanged.');
         } catch (error) {
           dlg.lock(false);
-          if (error.status !== 409) e.currentTarget.disabled = false;
+          if (error.status !== 409) confirm.disabled = false;
           dlg.el.querySelector('#short-error').textContent = error.status === 409
             ? 'Your schedule changed. Reload and preview again.'
             : 'We couldn’t save this workout. Try again.';
           dlg.el.querySelector('#short-error').hidden = false;
+        } finally {
+          setRequestBusy(confirm, false);
         }
       });
     } catch (error) {
       if (dlg.closed) return;
-      event.currentTarget.disabled = error.status === 409;
+      button.disabled = error.status === 409;
       dlg.el.querySelector('#short-error').textContent = error.status === 409
         ? 'Your schedule changed. Reload and preview again.'
         : 'Preview unavailable. Try again.';
       dlg.el.querySelector('#short-error').hidden = false;
+    } finally {
+      setRequestBusy(button, false);
     }
   });
 }
@@ -433,7 +453,7 @@ async function openRealRestore(trigger) {
   const n = schedule.nextUp;
   if (!n?.scheduleId) return;
   const dlg = openDialog({trigger});
-  dlg.set('<h2 class="dlg__title" id="dlg-title">Checking original workout…</h2>');
+  dlg.set(`${loadingRing()}<h2 class="dlg__title" id="dlg-title">Checking original workout…</h2>`, {focus: 'self'});
   try {
     const preview = await previewRestore({scheduleId: n.scheduleId});
     if (dlg.closed) return;
@@ -443,7 +463,9 @@ async function openRealRestore(trigger) {
       <div class="dlg__actions"><button class="btn" type="button" data-close>Cancel</button>
         <button class="btn btn--primary" type="button" id="restore-confirm">Restore original</button></div>`);
     dlg.el.querySelector('#restore-confirm').addEventListener('click', async (e) => {
-      e.currentTarget.disabled = true;
+      const button = e.currentTarget;
+      button.disabled = true;
+      setRequestBusy(button, true);
       dlg.lock(true);
       try {
         schedule = (await confirmRestore({
@@ -456,10 +478,12 @@ async function openRealRestore(trigger) {
         toast('Original workout restored.');
       } catch (error) {
         dlg.lock(false);
-        if (error.status !== 409) e.currentTarget.disabled = false;
+        if (error.status !== 409) button.disabled = false;
         dlg.el.querySelector('#restore-error').textContent = error.status === 409
           ? 'Your schedule changed. Reload and preview again.' : 'Restore failed. Try again.';
         dlg.el.querySelector('#restore-error').hidden = false;
+      } finally {
+        setRequestBusy(button, false);
       }
     });
   } catch {
@@ -580,7 +604,8 @@ function openDone(trigger) {
   });
 }
 
-$('#sch-next').addEventListener('click', (e) => {
+$('#sch').addEventListener('click', (e) => {
+  if (!e.target.closest('#sch-next')) return;
   const b = e.target.closest('button');
   if (!b || !schedule) return;
   if (!USE_MOCK) {
@@ -597,27 +622,42 @@ $('#sch-next').addEventListener('click', (e) => {
 $('#edit-btn').addEventListener('click', (e) => { if (schedule) openEdit(e.currentTarget); });
 $('#move-btn').addEventListener('click', (e) => { if (schedule && !USE_MOCK) openMove(e.currentTarget); });
 
-// ---- start ----
-try {
-  schedule = await getSchedule();
-  render();
-} catch (error) {
-  if (error.code === 'PLAN_REGENERATION_REQUIRED') {
-    $('#sch-next').innerHTML = `
-      <section class="card">
-        <h2>Plan regeneration required</h2>
-        <p>Complete your nutrition and workout plans
-          to activate your schedule.</p>
-        <a class="btn" href="nutrition-plan.html">
-          Nutrition plan
-        </a>
-        <a class="btn btn--primary" href="workout-plan.html">
-          Workout plan
-        </a>
-      </section>`;
-    $('#edit-btn').disabled = true;
-    $('#move-btn').disabled = true;
-  } else {
-    renderError();
+function renderSetup(data, focus = false) {
+  $('#sch').innerHTML = scheduleSetup(data);
+  $('#sch').setAttribute('aria-busy', String(data === null));
+  $('#sch-check').addEventListener('click', () => { void loadSchedule(true); });
+  if (focus) $('#sch-setup-title').focus({preventScroll: true});
+}
+
+async function loadSchedule(focus = false) {
+  $('#edit-btn').disabled = true;
+  $('#move-btn').disabled = true;
+  if (focus) renderSetup(null);
+  try {
+    schedule = await getSchedule();
+    render();
+    if (focus) {
+      $('#week-title').setAttribute('tabindex', '-1');
+      $('#week-title').focus({preventScroll: true});
+    }
+  } catch (error) {
+    schedule = null;
+    // The existing backend returns this assessment gate as a plain-text 409.
+    // Match only that response; unrelated conflicts/service failures keep their recovery UI.
+    const missingAssessment = error.status === 409 && error.message === 'Save your assessment first';
+    if (error.code !== 'PLAN_REGENERATION_REQUIRED' && !missingAssessment) return renderError();
+    $('#move-btn').hidden = true;
+    $('#sch-edit-hint').hidden = false;
+    renderSetup(null);
+    try {
+      renderSetup(await getSchedulePrerequisites(), focus);
+    } catch (readError) {
+      if ([401, 403].includes(readError.status)) return renderError();
+      renderSetup({hasAssessment: null, nutrition: 'unverifiable', workout: 'unverifiable',
+        stale: readError.code === 'STALE_ASSESSMENT'}, focus);
+    }
   }
 }
+
+// Preserve the existing authoritative read/initialization path; prerequisites are fallback GETs only.
+await loadSchedule();

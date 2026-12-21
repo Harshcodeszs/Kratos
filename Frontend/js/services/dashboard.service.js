@@ -13,8 +13,6 @@ import {
   workoutPlanOccurrenceLink
 } from './schedule.service.js';
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-
 // Mock only: has this person finished the assessment? Accounts made on the signup screen start as not done (see auth.service.js).
 // Add ?empty=1 to the dashboard address to preview the empty state with any account.
 function assessmentDone() {
@@ -44,8 +42,8 @@ function assessmentDone() {
   *  hero: {title, text, minutes}, features: [{key: 'workout'|'schedule'|'nutrition', title, text}],
   *  links: [{label, href}], disclaimer}
   *
-  * state 'setup': assessment saved, no workout routine yet. Nutrition may exist.
-  * 'ready': workout exists; schedule may still need setup or be temporarily unavailable.
+   * state 'setup': revision-verified setup checklist; drafts are saved but not active.
+   * 'ready': verified active pair and schedule, or the existing temporary schedule-error recovery.
  */
 function getWeekProgress(schedule) {
   if (!schedule) return null;
@@ -63,6 +61,54 @@ function getWeekProgress(schedule) {
 
 
 
+const readableObject = value => value && typeof value === 'object' && !Array.isArray(value);
+const readableNutrition = plan => readableObject(plan) && Number.isFinite(plan.calories) && plan.calories > 0
+  && typeof plan.goal?.label === 'string' && Array.isArray(plan.macros) && plan.macros.length === 3
+  && plan.macros.every(row => Number.isFinite(row.grams) && row.grams >= 0 && typeof row.label === 'string');
+
+function planState(result, readable) {
+  if (result?.status !== 'fulfilled') return 'unverifiable';
+  const value = result.value;
+  if (!readableObject(value)) return 'unverifiable';
+  if (value.plan === null && [null, 'draft', 'regeneration_required'].includes(value.status)) return 'missing';
+  if (['draft', 'active'].includes(value.status) && readable(value.plan)) return value.status;
+  return 'unverifiable';
+}
+
+function setupState(assessment, nutrition, workout, schedule, stale) {
+  const partial = [assessment, nutrition, workout, schedule].includes('unverifiable');
+  const count = stale ? null : [assessment, nutrition, workout, schedule].filter(state => state === 'active').length;
+  const pending = [nutrition, workout].includes('draft') || schedule === 'pending';
+  let next;
+  if (stale) {
+    next = {title: 'Check your saved assessment', text: 'Your assessment changed or could not be verified. Check again to load the current setup.',
+      label: 'Review assessment', href: '../onboarding/assessment.html'};
+  } else {
+    const states = {nutrition, workout};
+    const kind = ['missing', 'unverifiable', 'draft'].find(state => Object.values(states).includes(state));
+    const key = Object.keys(states).find(key => states[key] === kind);
+    const name = `${key} plan`;
+    const href = `${key}-plan.html`;
+    if (kind === 'missing') {
+      next = key === 'nutrition'
+        ? {title: 'Generate your nutrition targets', text: 'Get a daily calorie and macro target based on your assessment.', label: 'Generate targets', href}
+        : {title: 'Generate your workout routine', text: 'Get exercises, sets, reps and rest matched to your goal and equipment.', label: 'Generate routine', href};
+    } else if (kind === 'unverifiable') {
+      next = {title: `Check your ${name}`, text: 'We could not verify this plan. Open it to check your saved plan or retry.',
+        label: 'Check plan', href};
+    } else if (kind === 'draft') {
+      next = {title: 'Review your saved plans', text: `Your ${name} is saved as a draft. Both plans activate together through the existing plan workflow.`,
+        label: `Review ${name}`, href};
+    } else {
+      next = {title: schedule === 'ready' ? 'Open your workout schedule' : 'Check your workout schedule',
+        text: schedule === 'ready' ? 'Both plans are active and verified. Open your schedule to finish its existing setup.'
+          : 'Both plans are active. Your schedule is not confirmed yet; open it to check its status.',
+        label: schedule === 'ready' ? 'Open schedule' : 'Check schedule', href: 'workout-schedule.html'};
+    }
+  }
+  return {assessment, nutrition, workout, schedule, count, partial, stale, pending, next};
+}
+
 export async function getDashboard() {
   if (USE_MOCK) {
     if (!assessmentDone()) {
@@ -78,43 +124,59 @@ export async function getDashboard() {
       targets: {calories: t.calories, goal: d.targetGoal, macros: [macro('protein', 'Protein', t.protein), macro('carbs', 'Carbs', t.carbs), macro('fats', 'Fats', t.fat)]},
     });
   }
-  const [profile, assessment] = await Promise.all([api('/me'), loadDraft()]);
-  if (!assessment.saved) {
+  // Local edits may carry an older revision. Only the persisted assessment pins this view.
+  const [profile, assessment] = await Promise.all([api('/me'), api('/assessment')]);
+  if (assessment?.answers === null) {
+    const draft = await loadDraft();
     return {
       ...structuredClone(MOCK.dashboardEmpty), state: 'empty', profile,
       hero: {...MOCK.dashboardEmpty.hero,
         text: 'Save your assessment to get started. Then generate your workout routine and nutrition targets.'},
-      started: Object.keys(assessment.answers ?? {}).length > 0, links: [],
+      started: Object.keys(draft.answers ?? {}).length > 0, links: [],
     };
   }
 
-  // Plan reads must succeed: an API failure is not evidence that a plan is absent.
- const [nutritionResult, workout] = await Promise.all([
-  getNutritionPlan(),
-  getWorkoutPlan()
-]);
-
-const nutrition = nutritionResult.status === 'active'
-  ? nutritionResult.plan
-  : null;
-
-const plan = workout.status === 'active'
-  ? workout.plan
-  : null;
+  const validAssessment = readableObject(assessment?.answers)
+    && Number.isInteger(assessment.revision) && assessment.revision > 0;
+  const options = {assessmentRevision: assessment?.revision};
+  // Independent failures must not invent missing plans or discard another verified draft.
+  const results = validAssessment ? await Promise.allSettled([
+    getNutritionPlan(options), getWorkoutPlan(options),
+    getSchedule({...options, initialize: false}),
+  ]) : [];
+  for (const result of results) {
+    if (result.status === 'rejected' && [401, 403].includes(result.reason?.status)) throw result.reason;
+  }
+  const stale = !validAssessment || results.some(result =>
+    result.status === 'rejected' && result.reason?.code === 'STALE_ASSESSMENT');
+  const nutritionState = stale ? 'unverifiable' : planState(results[0], readableNutrition);
+  const workoutState = stale ? 'unverifiable' : planState(results[1], plan =>
+    readableObject(plan) && typeof plan.id === 'string' && Boolean(plan.id));
+  const nutrition = ['draft', 'active'].includes(nutritionState) ? results[0].value.plan : null;
+  const plan = workoutState === 'active' ? results[1].value.plan : null;
+  const activePair = nutritionState === 'active' && workoutState === 'active';
+  const scheduleResult = results[2];
   let schedule = null;
   let scheduleUnavailable = false;
   let scheduleNeedsSetup = false;
-  if (plan) {
-    try {
-      // Dashboard visits must not initialize or extend a schedule.
-      schedule = await getSchedule({initialize: false});
-    } catch (error) {
-      if (error.status === 401 || error.status === 403) throw error;
-      scheduleNeedsSetup = error.status === 409
-        && ['SCHEDULE_NOT_INITIALIZED', 'SCHEDULE_HORIZON_INCOMPLETE'].includes(error.code);
-      scheduleUnavailable = !scheduleNeedsSetup;
+  let scheduleState = 'unverifiable';
+  if (!stale && scheduleResult?.status === 'fulfilled' && Array.isArray(scheduleResult.value?.days)) {
+    // Independent reads can straddle a paired-generation change. Conflicting
+    // plan evidence must not turn a successful schedule read into completed setup.
+    if (activePair) {
+      scheduleState = 'active';
+      schedule = scheduleResult.value;
     }
+  } else if (!stale && scheduleResult?.status === 'rejected') {
+    const error = scheduleResult.reason;
+    scheduleNeedsSetup = error.status === 409
+      && ['SCHEDULE_NOT_INITIALIZED', 'SCHEDULE_HORIZON_INCOMPLETE'].includes(error.code);
+    if (scheduleNeedsSetup) scheduleState = activePair ? 'ready' : 'locked';
+    else if (error.status === 409 && error.code === 'PLAN_REGENERATION_REQUIRED') {
+      scheduleState = [nutritionState, workoutState].includes('missing') ? 'locked' : 'pending';
+    } else scheduleUnavailable = true;
   }
+  const setup = setupState(stale ? 'unverifiable' : 'active', nutritionState, workoutState, scheduleState, stale);
 
   const upcoming = schedule?.nextUp;
   let occurrence = null;
@@ -135,7 +197,8 @@ const plan = workout.status === 'active'
   } : null;
 
   return {
-    state: plan ? 'ready' : 'setup',
+    state: activePair && (schedule || scheduleUnavailable) ? 'ready' : 'setup',
+    setup,
     profile,
     greeting: `Hello, ${profile.name?.trim().split(/\s+/)[0] || 'Athlete'}!`,
     dateLabel: new Intl.DateTimeFormat('en-US', {
@@ -145,7 +208,7 @@ const plan = workout.status === 'active'
     tagline: 'Stay consistent and work toward your fitness goals.',
     next, nutrition, workoutPlan: plan, schedule, scheduleUnavailable, scheduleNeedsSetup,
     weekProgress: getWeekProgress(schedule),
-    targets: nutrition ? {
+    targets: nutritionState === 'active' ? {
       calories: nutrition.calories, goal: nutrition.goal.label, macros: nutrition.macros,
     } : null,
     streak: schedule?.streak ?? null,
