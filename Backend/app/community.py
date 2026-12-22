@@ -7,6 +7,8 @@ from fastapi import Query
 from . import avatar_storage
 from fastapi import APIRouter, Depends, HTTPException, File, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictStr
+from pydantic import Field, StrictFloat, StrictInt
+from typing import Literal
 from starlette.concurrency import run_in_threadpool
 
 from . import community_storage
@@ -72,12 +74,52 @@ def get_my_posts(
     return result
 
 
+class AchievementFraming(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    x: StrictFloat | StrictInt = Field(default=50, ge=0, le=100, allow_inf_nan=False)
+    y: StrictFloat | StrictInt = Field(default=50, ge=0, le=100, allow_inf_nan=False)
+    zoom: StrictFloat | StrictInt = Field(default=1, ge=1, le=2.5, allow_inf_nan=False)
+
+
+class AchievementCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    logId: UUID
+    template: Literal["perf", "min", "streak"]
+    photo: AchievementFraming = Field(default_factory=AchievementFraming)
+
+
+def achievement_rpc(rest, settings, name, payload):
+    """Trusted RPCs always validate the authenticated owner again in SQL."""
+    key = avatar_write_key(settings)
+    try:
+        return rest.rpc(name, key, payload)
+    except httpx.HTTPStatusError as exc:
+        try:
+            code = exc.response.json().get("code")
+        except (ValueError, AttributeError):
+            code = None
+        status = {"PT403": 403, "PT404": 404, "PT409": 409, "PT422": 422}.get(code, 503)
+        raise HTTPException(status, "Workout or photo unavailable. Check your selection and retry.") from None
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(503, "Achievement service unavailable") from None
+
+
+@router.get("/community/workout-achievements/{log_id}")
+def get_workout_achievement(log_id: UUID, response: Response,
+                           account=Depends(current_profile), rest=Depends(get_rest),
+                           settings=Depends(get_settings)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return achievement_rpc(rest, settings, "read_workout_achievement",
+                           {"p_user_id": account[1], "p_log_id": str(log_id)})
+
+
 class PostCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: StrictStr
     photoId: StrictStr | None = None
     streakBadge: StrictBool = False
+    achievement: AchievementCreate | None = None
 
 
 @router.post("/community/posts", status_code=201)
@@ -96,6 +138,40 @@ def create_post(
 
     if len(caption) > 500:
         raise HTTPException(422, "Caption exceeds 500 characters")
+
+    if payload.achievement is not None:
+        achievement = payload.achievement
+        existing = achievement_rpc(rest, settings, "read_workout_achievement",
+                                   {"p_user_id": user_id, "p_log_id": str(achievement.logId)})
+        if existing["publication"]["state"] != "unshared":
+            return {"publication": {**existing["publication"], "created": False}}
+        if payload.photoId is not None:
+            try:
+                photo_id = str(UUID(payload.photoId))
+            except ValueError:
+                raise HTTPException(422, "Invalid photo ID") from None
+            key = avatar_write_key(settings)
+            try:
+                photo = TrustedCommunity(rest.url, key, rest.http).get_pending_photo(user_id, photo_id)
+                path = f"{user_id}/{photo_id}.webp"
+                if not photo or photo.get("image_path") != path:
+                    retry = achievement_rpc(rest, settings, "read_workout_achievement",
+                                            {"p_user_id": user_id, "p_log_id": str(achievement.logId)})
+                    if retry["publication"]["state"] != "unshared":
+                        return {"publication": {**retry["publication"], "created": False}}
+                    raise HTTPException(409, "Photo unavailable")
+                if not community_storage.object_exists(rest.http, rest.url, key, key, path):
+                    raise HTTPException(409, "Photo unavailable")
+            except httpx.HTTPError:
+                raise HTTPException(503, "Photo service unavailable") from None
+        else:
+            photo_id = None
+        result = achievement_rpc(rest, settings, "publish_workout_achievement", {
+            "p_user_id": user_id, "p_log_id": str(achievement.logId),
+            "p_template": achievement.template, "p_caption": caption, "p_photo_id": photo_id,
+            "p_x": achievement.photo.x, "p_y": achievement.photo.y, "p_zoom": achievement.photo.zoom,
+        })
+        return {"publication": result}
 
     if not caption and payload.photoId is None:
         raise HTTPException(422, "A caption or photo is required")
@@ -534,6 +610,7 @@ def format_community_post(post, rest, settings, cache):
             "alt": "Community post photo",
         } if photo else None,
         "streak": post.get("streak"),
+        "achievement": post.get("achievement"),
         "likes": post.get("likes", 0),
         "liked": post.get("liked", False),
         "mine": post.get("mine", False),
@@ -637,6 +714,7 @@ def get_member_profile(
             "image": {"src": photo, "alt": "Community post photo"} if photo else None,
             "edited": post.get("edited", False),
             "streak": post.get("streak"),
+            "achievement": post.get("achievement"),
         })
     return {
         "profile": {

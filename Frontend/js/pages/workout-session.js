@@ -5,7 +5,9 @@ import {requireAuth} from '../core/auth.js';
 import {toast} from '../components/toast.js';
 import {openDialog} from '../components/dialog.js';
 import {openShortenDialog} from '../features/shorten-workout.js';
-import {getWorkoutSession, saveProgress, completeWorkout, shareWorkout} from '../services/session.service.js';
+import {openPostDialog} from '../features/post-dialog.js';
+import {achievementDuration} from '../components/workout-achievement.js';
+import {getWorkoutSession, getWorkoutAchievement, saveProgress, completeWorkout, shareWorkout} from '../services/session.service.js';
 
 requireAuth(); // TODO: backend: also enforce this on the server
 
@@ -282,7 +284,7 @@ async function finish(btn) {
   buttons.forEach((b) => { b.disabled = true; });
   btn.textContent = 'Finishing…';
   try {
-    const summary = await completeWorkout({dayId: day.id, seconds: elapsed(), done: doneCount(), total: ex.length});
+    const summary = await completeWorkout({dayId: day.id, seconds: elapsed(), done: doneCount(), total: ex.length, exercises: ex});
     clearInterval(tick);
     renderComplete(summary);
   } catch {
@@ -294,6 +296,9 @@ async function finish(btn) {
 }
 
 function renderComplete(s) {
+  if (!USE_MOCK && s.logId) {
+    history.replaceState(null, '', `workout-session.html?log=${encodeURIComponent(s.logId)}`);
+  }
   $('#ws').className = 'ws ws--done';
   $('#ws').innerHTML = `
     <header class="ws-brand"><img src="${LOGO}" alt="" width="28" height="28"><span>KRATOS</span></header>
@@ -302,12 +307,16 @@ function renderComplete(s) {
       <h1 id="win-title" tabindex="-1">Workout complete</h1>
       <p class="ws-win__sub">Nice work. ${esc(day.title)} is done.</p>
       <dl class="ws-stats">
-        ${s.minutes == null ? '' : `<div><dt>Time</dt><dd>${Number(s.minutes)} min</dd></div>`}
+        ${s.minutes == null && s.seconds == null ? '' : `<div><dt>Time</dt><dd>${esc(s.summary ? achievementDuration(s.summary) : `${Number(s.minutes)} min`)}</dd></div>`}
         ${s.done == null || s.total == null ? '' : `<div><dt>Exercises</dt><dd>${Number(s.done)} of ${Number(s.total)}</dd></div>`}
-        <div><dt>Streak</dt><dd class="ws-stats__hot">${Number(s.streak)} in a row</dd></div>
+        <div><dt>Streak</dt><dd class="ws-stats__hot">${s.streak == null ? 'Not recorded' : `${Number(s.streak)} in a row`}</dd></div>
       </dl>
       <p class="ws-win__note">Eat your protein and get some rest.${s.next ? `<br>Next up: ${esc(s.next.title)} on ${esc(s.next.weekday)}.` : ''}</p>
-       ${USE_MOCK ? '<button class="btn btn--primary ws-big" type="button" id="ws-share">Share to feed</button>' : ''}
+        ${!USE_MOCK && s.publication?.state === 'visible'
+          ? `<a class="btn btn--primary ws-big" href="community.html#post-${encodeURIComponent(s.publication.postId)}">View post</a>`
+          : !USE_MOCK && s.publication?.state === 'removed'
+            ? '<p class="ws-win__note">This workout was already shared. The post is no longer available.</p>'
+            : USE_MOCK || s.logId ? '<button class="btn btn--primary ws-big" type="button" id="ws-share">Share to Feed</button>' : ''}
       <a class="btn ws-big ws-back" href="${DASH_URL}">Back to dashboard</a>
     </section>`;
   $('#ws').setAttribute('aria-busy', 'false');
@@ -316,8 +325,29 @@ function renderComplete(s) {
   $('#ws-share')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
-    btn.textContent = 'Sharing…';
+    btn.textContent = USE_MOCK ? 'Sharing…' : 'Checking…';
     try {
+      if (!USE_MOCK) {
+        const achievement = await getWorkoutAchievement(s.logId);
+        const acknowledge = (result, redirect = false) => {
+          const publication = result.publication;
+          // Replace the actions from canonical state instead of retaining a
+          // hidden Share button whose display can be overridden by button CSS.
+          renderComplete({...s, publication});
+          if (publication?.state === 'visible' && publication.postId) {
+            if (redirect) location.href = `community.html#post-${encodeURIComponent(publication.postId)}`;
+            else toast('This workout is already shared.');
+          }
+        };
+        if (achievement.publication.state !== 'unshared') {
+          acknowledge({publication: achievement.publication});
+        } else {
+          openPostDialog({trigger: btn, achievement, onDone: result => acknowledge(result, true)});
+          btn.disabled = false;
+          btn.textContent = 'Share to Feed';
+        }
+        return;
+      }
       await shareWorkout({dayId: day.id, minutes: s.minutes});
       btn.textContent = 'Shared ✓';
       toast('Shared to your feed.');
@@ -359,6 +389,7 @@ window.addEventListener('pagehide', () => { if (day && !finishing) persist(); })
 try {
   const {day: d, saved, completed} = await getWorkoutSession({
     dayId: new URLSearchParams(location.search).get('day'),
+    logId: new URLSearchParams(location.search).get('log'),
   });
   day = d;
   if (completed) {
@@ -366,6 +397,7 @@ try {
     renderComplete(completed);
   } else {
     ex = (saved?.exercises ?? d.exercises).map((e) => ({
+      planExerciseId: e.planExerciseId,
       exerciseId: e.exerciseId, name: e.name, cue: e.cue, equipment: e.equipment, reps: e.reps, sets: e.sets, restSec: e.restSec,
       setsDone: e.setsDone ?? 0, status: e.status ?? 'todo',
     }));

@@ -8,12 +8,14 @@ import {loadingRing} from '../components/loading.js';
 import {initToggles} from '../components/toggle.js';
 import {createPost, updatePost, uploadPhoto} from '../services/community.service.js';
 import {USE_MOCK} from '../core/config.js';
+import {workoutAchievementHtml, achievementFraming} from '../components/workout-achievement.js';
 
 const MAX_PHOTO = 5 * 1024 * 1024;
 let draft = '';
 export const getPostDraft = () => draft;
 
-export function openPostDialog({mode = 'new', post = null, trigger, streak = 0, streakOn = false, onDraft, onDone} = {}) {
+export function openPostDialog({mode = 'new', post = null, trigger, streak = 0, streakOn = false, onDraft, onDone, achievement} = {}) {
+  if (achievement) return openAchievementComposer({trigger, achievement, onDone});
   const edit = mode === 'edit';
   const dlg = openDialog({trigger});
   dlg.el.classList.add('dlg--post');
@@ -52,7 +54,7 @@ export function openPostDialog({mode = 'new', post = null, trigger, streak = 0, 
     $('#pd-count').textContent = `${n}/500`;
     go.disabled = upload
       ? true
-      : edit ? (!text && !post.image) || text === String(post.text ?? '').trim() : !text && !photo;
+      : edit ? (!text && !post.image && !post.achievement) || text === String(post.text ?? '').trim() : !text && !photo;
   }
 
   // ---- photo area (new post only) ----
@@ -166,4 +168,149 @@ if (!edit) {
   sync();
   ta.focus();
   ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+
+function openAchievementComposer({trigger, achievement, onDone}) {
+  let photo = null, upload = null, drag = null, busy = false;
+  let template = 'perf', framing = achievementFraming();
+  const dlg = openDialog({trigger, onClose: () => {
+    upload?.abort();
+    drag = null;
+    // Server uploads remain pending for existing expiry cleanup.
+    if (photo?.url?.startsWith('blob:')) URL.revokeObjectURL(photo.url);
+  }});
+  dlg.el.classList.add('wa-dialog');
+  dlg.set(`
+    <h2 class="dlg__title" id="dlg-title">Share to Feed</h2>
+    <div class="wa-editor">
+      <div class="wa-preview" id="wa-preview" data-photo="false"></div>
+      <div class="wa-controls">
+        <div class="wa-row" role="group" aria-label="Template">${[['perf','Performance'],['min','Minimal'],['streak','Streak']].map(([id,label]) =>
+          `<button class="btn" type="button" data-template="${id}" aria-pressed="${id === 'perf'}">${label}</button>`).join('')}</div>
+        <div class="wa-row"><label class="btn wa-upload"><span id="wa-upload-label">Upload Photo</span>
+          <input type="file" id="wa-file" accept="image/jpeg,image/png,image/webp" aria-label="Upload workout photo"></label>
+          <button class="btn" type="button" id="wa-remove" hidden>Remove</button></div>
+        <div id="wa-upload-status" role="status" aria-live="polite"></div>
+        <button class="btn" type="button" id="wa-cancel-upload" hidden>Cancel upload</button>
+        <div class="wa-photo-controls" id="wa-photo-controls" hidden>
+          <button class="btn" type="button" id="wa-reset">Reset photo position</button>
+          <p class="wa-note">Drag the photo or adjust below.</p>
+          <label class="wa-slide">Horizontal<input id="wa-x" type="range" min="0" max="100" value="50"></label>
+          <label class="wa-slide">Vertical<input id="wa-y" type="range" min="0" max="100" value="50"></label>
+          <label class="wa-slide">Zoom<input id="wa-zoom" type="range" min="1" max="2.5" step="0.05" value="1"></label>
+        </div>
+        <p class="wa-error" id="wa-error" role="alert" hidden></p>
+        <label for="wa-caption">Caption (optional)</label>
+        <textarea class="cm-input cm-textarea cm-textarea--dlg" id="wa-caption" rows="3" maxlength="500" placeholder="What did you show up for today?"></textarea>
+        <p class="cm-count" id="wa-count">0/500</p>
+        <p class="wa-note">Workout activity is self-reported. Unrecorded statistics stay unavailable.</p>
+      </div>
+    </div>
+    <div class="wa-actions"><button class="btn" type="button" id="wa-cancel" data-close>Cancel</button>
+      <button class="btn btn--primary" type="button" id="wa-publish">Publish</button></div>`);
+  const $ = selector => dlg.el.querySelector(selector);
+  const preview = $('#wa-preview');
+  const error = message => { $('#wa-error').hidden = !message; $('#wa-error').textContent = message; };
+  function draw() {
+    preview.innerHTML = workoutAchievementHtml({version: 1, template, summary: achievement.summary, photo: framing},
+      photo ? {src: photo.url, alt: 'Your workout photo'} : null);
+    preview.dataset.photo = String(Boolean(photo));
+    $('#wa-photo-controls').hidden = !photo;
+    $('#wa-remove').hidden = !photo;
+    $('#wa-upload-label').textContent = photo ? 'Change Photo' : 'Upload Photo';
+    $('#wa-x').value = framing.x;
+    $('#wa-y').value = framing.y;
+    $('#wa-zoom').value = framing.zoom;
+    dlg.el.querySelectorAll('[data-template]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.template === template)));
+  }
+  function sync() {
+    $('#wa-publish').disabled = busy || Boolean(upload);
+    $('#wa-file').disabled = busy || Boolean(upload);
+    $('#wa-cancel-upload').hidden = !upload;
+  }
+  dlg.el.querySelectorAll('[data-template]').forEach(button => button.addEventListener('click', () => {
+    if (busy) return;
+    template = button.dataset.template;
+    draw();
+  }));
+  $('#wa-caption').addEventListener('input', () => {
+    $('#wa-count').textContent = `${$('#wa-caption').value.length}/500`;
+  });
+  for (const [id,key] of [['wa-x','x'],['wa-y','y'],['wa-zoom','zoom']]) {
+    $(`#${id}`).addEventListener('input', e => {
+      if (busy) return;
+      framing = achievementFraming({...framing, [key]: Number(e.target.value)});
+      draw();
+    });
+  }
+  $('#wa-reset').addEventListener('click', () => {
+    if (busy) return;
+    drag = null; framing = achievementFraming(); draw();
+  });
+  $('#wa-remove').addEventListener('click', () => {
+    if (busy) return;
+    upload?.abort();
+    if (photo?.url?.startsWith('blob:')) URL.revokeObjectURL(photo.url);
+    photo = null; framing = achievementFraming(); draw();
+  });
+  $('#wa-file').addEventListener('change', async e => {
+    const file = e.target.files[0]; e.target.value = '';
+    if (!file || busy || upload) return;
+    error('');
+    if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > MAX_PHOTO) {
+      error('Choose a JPEG, PNG or WebP photo under 5 MB.'); return;
+    }
+    const mine = new AbortController(); upload = mine;
+    $('#wa-upload-status').innerHTML = `${loadingRing()}<span>Uploading photo…</span>`;
+    sync();
+    try {
+      const uploaded = await uploadPhoto({file, signal: mine.signal});
+      if (dlg.closed || mine.signal.aborted) return;
+      if (photo?.url?.startsWith('blob:')) URL.revokeObjectURL(photo.url);
+      photo = uploaded; framing = achievementFraming(); draw();
+      $('#wa-upload-status').textContent = 'Photo added.';
+    } catch (err) {
+      if (dlg.closed) return;
+      $('#wa-upload-status').textContent = err.name === 'AbortError' ? 'Upload cancelled.' : '';
+      if (err.name !== 'AbortError') error('We couldn’t upload that photo. Your previous selection is kept; try again.');
+    } finally {
+      if (upload === mine) upload = null;
+      if (!dlg.closed) sync();
+    }
+  });
+  $('#wa-cancel-upload').addEventListener('click', () => upload?.abort());
+  preview.addEventListener('pointerdown', e => {
+    if (!photo || busy) return;
+    preview.setPointerCapture(e.pointerId);
+    drag = {x: e.clientX, y: e.clientY, startX: framing.x, startY: framing.y, width: preview.offsetWidth};
+  });
+  preview.addEventListener('pointermove', e => {
+    if (!drag) return;
+    framing = achievementFraming({...framing, x: drag.startX - (e.clientX - drag.x) * 100 / drag.width,
+      y: drag.startY - (e.clientY - drag.y) * 100 / drag.width});
+    draw();
+  });
+  preview.addEventListener('pointerup', () => { drag = null; });
+  preview.addEventListener('pointercancel', () => { drag = null; });
+  $('#wa-publish').addEventListener('click', async () => {
+    if (busy || upload) return;
+    busy = true; drag = null; error(''); dlg.lock(true); sync();
+    $('#wa-cancel').disabled = true;
+    $('#wa-publish').textContent = 'Publishing…';
+    $('#wa-caption').disabled = true;
+    try {
+      const result = await createPost({text: $('#wa-caption').value.trim(), photo,
+        achievement: {logId: achievement.logId, template, photo: framing}});
+      dlg.lock(false); dlg.close(); onDone?.(result);
+    } catch (err) {
+      busy = false; dlg.lock(false);
+      $('#wa-caption').disabled = false; $('#wa-cancel').disabled = false;
+      $('#wa-publish').textContent = 'Publish';
+      error(err.status === 409 ? 'The workout or photo is unavailable. If the photo expired, upload it again. Your draft is kept.'
+        : 'We couldn’t publish. Your caption and selection are kept; retry to check whether it was already posted.');
+      sync();
+    }
+  });
+  draw(); sync();
+  return dlg;
 }

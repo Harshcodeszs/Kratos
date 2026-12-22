@@ -339,7 +339,7 @@ export async function uploadPhoto({file, onProgress, signal}) {
  * Share a post. `photo` is what uploadPhoto resolved ({id, url}) or null. `streakBadge` asks for the verified streak badge on the post.
  * Resolves {post} (same shape as getFeed).
  */
-export async function createPost({text, photo = null, streakBadge = false}) {
+export async function createPost({text, photo = null, streakBadge = false, achievement}) {
   if (USE_MOCK) {
     await wait(500);
     const post = {
@@ -353,7 +353,9 @@ export async function createPost({text, photo = null, streakBadge = false}) {
   }
   // TODO: backend/AI: POST /community/posts {text, photoId, streakBadge} -> {post}. Run moderation on the text. The server works out the streak itself: never trust the number from the page.
   // The "Share to feed" button on the workout complete screen should use this same endpoint.
-  return api('/community/posts', {method: 'POST', body: JSON.stringify({text, photoId: photo?.id ?? null, streakBadge})});
+  return api('/community/posts', {method: 'POST', body: JSON.stringify({
+    text, photoId: photo?.id ?? null, streakBadge, ...(achievement ? {achievement} : {}),
+  })});
 }
 
 /** Edit the words of one of your own posts (photo and badge stay). Resolves {post}. */

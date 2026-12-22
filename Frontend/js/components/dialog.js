@@ -6,7 +6,7 @@
 //   dlg.lock(true)                              while working: Esc and click-outside do nothing
 //   dlg.close()
 // Put a data-close attribute on any button that should close the window.
-export function openDialog({trigger} = {}) {
+export function openDialog({trigger, onClose} = {}) {
   const root = document.getElementById('modal-root');
   root.innerHTML = '<div class="modal-backdrop"><div class="modal dlg" role="dialog" aria-modal="true" tabindex="-1"></div></div>';
   const backdrop = root.firstElementChild;
@@ -17,6 +17,7 @@ export function openDialog({trigger} = {}) {
   const close = () => {
     if (closed) return;
     closed = true;
+    onClose?.();
     document.removeEventListener('keydown', onKey);
     root.innerHTML = '';
     trigger?.focus?.();

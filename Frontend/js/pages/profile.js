@@ -9,6 +9,7 @@ import {toast} from '../components/toast.js';
 import {openDialog} from '../components/dialog.js';
 import {avatarHtml} from '../core/avatar.js';
 import {openPostDialog} from '../features/post-dialog.js';
+import {workoutAchievementHtml} from '../components/workout-achievement.js';
 import {
   getMemberProfile,
   getMyCommunityProfilePosts,
@@ -93,6 +94,7 @@ async function load({silent = false} = {}) {
         image: p.image ?? null,
         imagePath: p.imagePath,
         streak: p.streak,
+        achievement: p.achievement,
         edited: p.edited,
         likes: p.likes,
         liked: p.liked,
@@ -551,7 +553,7 @@ function postHtml(p) {
 
       <p class="cm-post__text">${esc(p.text)}</p>
 
-      ${p.image ? `<img class="cm-post__img" src="${esc(p.image.src)}" alt="${esc(p.image.alt)}" loading="lazy">` : ''}
+      ${p.achievement ? workoutAchievementHtml(p.achievement, p.image) : p.image ? `<img class="cm-post__img" src="${esc(p.image.src)}" alt="${esc(p.image.alt)}" loading="lazy">` : ''}
 
       ${p.streak ? `<p class="cm-badge">${Number(p.streak)}-session streak</p>` : ''}
 

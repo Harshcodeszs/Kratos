@@ -15,8 +15,6 @@ const progressKey = (dayId) => {
   if (!user || !dayId) throw new Error('SESSION_UNAVAILABLE');
   return `kratos_workout_progress_real:${user}:${dayId}`;
 };
-const summaryKey = (dayId) => progressKey(dayId).replace(
-  'kratos_workout_progress_real:', 'kratos_workout_summary_real:');
 const signature = (items) => JSON.stringify(items.map((item) => [
   item.exercise_id, item.sets, item.repetitions, item.rest_seconds,
 ]));
@@ -31,7 +29,12 @@ function readSaved() {
  *  saved: {elapsed, exercises: [{name, cue, equipment, reps, sets, restSec, setsDone, status: 'todo'|'done'|'skipped'}]} | null}
  * `reps` is text ("10", "10 / side", "40 sec"). `dayId` can be null: then the plan's active day is used.
  */
-export async function getWorkoutSession({dayId}) {
+export async function getWorkoutSession({dayId, logId} = {}) {
+  if (!USE_MOCK && logId) {
+    const data = await getWorkoutAchievement(logId);
+    return {day: {title: data.summary.title, id: null}, saved: null,
+      completed: savedCompletion({log_id: data.logId, summary: data.summary, publication: data.publication})};
+  }
   if (USE_MOCK) {
     const plan = await getWorkoutPlan();
     const {day} = await getPlanDay({dayId: dayId || plan.activeDay}); // also finds Core, Cardio, Upper, Lower and Full body sessions
@@ -42,6 +45,7 @@ export async function getWorkoutSession({dayId}) {
   const key = progressKey(dayId);
   const data = await getScheduledOccurrence({scheduleId: dayId});
   const exercises = data.exercises.map((item) => ({
+    planExerciseId: item.plan_exercise_id,
     exerciseId: item.exercise_id, name: item.name, cue: item.cue,
     equipment: item.equipment, reps: item.repetitions, sets: item.sets,
     restSec: item.rest_seconds,
@@ -58,20 +62,11 @@ export async function getWorkoutSession({dayId}) {
       throw new Error('COMPLETION_UNAVAILABLE');
     }
     realSessions.delete(key);
-    let counts = null;
-    try {
-      const value = JSON.parse(localStorage.getItem(summaryKey(dayId)) || 'null');
-      if (value?.completedAt === data.completion.completed_at
-          && Number.isInteger(value.done) && Number.isInteger(value.total)
-          && value.total === exercises.length && value.done >= 0 && value.done <= value.total) {
-        counts = value;
-      }
-    } catch { /* Completion remains available without device-only counts. */ }
-    return {day, saved: null, completed: {
-      minutes: data.completion.duration_minutes,
-      done: counts?.done ?? null, total: counts?.total ?? null,
-      streak: data.completion.streak.current, next: null,
-    }};
+    return {day, saved: null, completed: savedCompletion({...data.completion, ...{
+       minutes: data.completion.duration_minutes,
+       done: null, total: null,
+       streak: data.completion.streak.current, next: null,
+    }})};
   }
   realSessions.set(key, {revision: data.revision, stamp});
   let saved = null;
@@ -122,7 +117,7 @@ export async function saveProgress({dayId, state}) {
  * "Finish workout": marks the day done, updates the streak and clears saved progress.
  * Resolves {minutes, done, total, streak, next: {title, weekday} | null}  (next = the next training day, e.g. {title: 'Leg Day', weekday: 'Friday'}).
  */
-export async function completeWorkout({dayId, seconds, done, total}) {
+export async function completeWorkout({dayId, seconds, done, total, exercises}) {
   if (USE_MOCK) {
     await wait(500);
     try { localStorage.removeItem(KEY); } catch { /* ignore */ }
@@ -141,16 +136,27 @@ export async function completeWorkout({dayId, seconds, done, total}) {
   const result = await api(`/schedule/occurrences/${encodeURIComponent(dayId)}/complete`, {
     method: 'POST', body: JSON.stringify({
       revision: active.revision, durationMinutes: Math.max(1, Math.round(seconds / 60)),
+      ...(exercises?.every(e => e.planExerciseId) ? {
+        durationSeconds: seconds,
+        progress: exercises.map(e => ({id: e.planExerciseId, setsDone: e.setsDone, skipped: e.status === 'skipped'})),
+      } : {}),
     }),
   });
-  try {
-    if (result.completed_at) localStorage.setItem(summaryKey(dayId), JSON.stringify({
-      completedAt: result.completed_at, done, total,
-    }));
-  } catch { /* Only the optional device-local exercise count is unavailable. */ }
   try { localStorage.removeItem(key); } catch { /* Saved server completion is authoritative. */ }
-  return {minutes: result.duration_minutes, done, total,
-    streak: result.streak.current, next: null};
+  return savedCompletion({...result, minutes: result.duration_minutes, done, total,
+    streak: result.streak.current, next: null});
+}
+
+function savedCompletion(result) {
+  const s = result.summary;
+  if (!s) return {...result, logId: result.log_id ?? null};
+  return {logId: result.log_id, summary: s, publication: result.publication,
+    minutes: s.durationMinutes, seconds: s.durationSeconds,
+    done: s.exercisesDone, total: s.exercisesTotal, streak: s.streak, next: null};
+}
+
+export function getWorkoutAchievement(logId) {
+  return api(`/community/workout-achievements/${encodeURIComponent(logId)}`);
 }
 
 /** "Share to feed": post a short "workout complete" card to the community feed. Resolves {ok: true}. */
