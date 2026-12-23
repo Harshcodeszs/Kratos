@@ -104,6 +104,43 @@ def achievement_rpc(rest, settings, name, payload):
         raise HTTPException(503, "Achievement service unavailable") from None
 
 
+@router.get("/community/workout-achievements")
+def get_eligible_workout_achievements(response: Response,
+                                    cursor: str | None = Query(None, max_length=150),
+                                    limit: int = Query(10, ge=1, le=20),
+                                    account=Depends(current_profile), rest=Depends(get_rest),
+                                    settings=Depends(get_settings)):
+    response.headers["Cache-Control"] = "private, no-store"
+    payload = {"p_user_id": account[1], "p_limit": limit, "p_cursor_at": None, "p_cursor_id": None}
+    if cursor is not None:
+        try:
+            stamp, log_id = cursor.split("|")
+            parsed = datetime.fromisoformat(stamp)
+            if parsed.utcoffset() is None:
+                raise ValueError("Timezone required")
+            payload.update(p_cursor_at=parsed.isoformat(), p_cursor_id=str(UUID(log_id)))
+        except (ValueError, TypeError):
+            raise HTTPException(422, "Invalid workout cursor") from None
+    result = achievement_rpc(rest, settings, "list_eligible_workout_achievements", payload)
+    try:
+        items = result["items"]
+        if not isinstance(items, list) or len(items) > limit:
+            raise ValueError("Invalid items")
+        for item in items:
+            UUID(item["logId"])
+            if not isinstance(item["summary"], dict):
+                raise ValueError("Invalid summary")
+        next_cursor = result.get("nextCursor")
+        if next_cursor is not None:
+            stamp = next_cursor["completedAt"]
+            if datetime.fromisoformat(stamp).utcoffset() is None:
+                raise ValueError("Invalid cursor timezone")
+            next_cursor = f"{stamp}|{UUID(next_cursor['id'])}"
+    except (KeyError, ValueError, TypeError, AttributeError):
+        raise HTTPException(502, "Invalid eligible workouts response") from None
+    return {"items": items, "nextCursor": next_cursor}
+
+
 @router.get("/community/workout-achievements/{log_id}")
 def get_workout_achievement(log_id: UUID, response: Response,
                            account=Depends(current_profile), rest=Depends(get_rest),

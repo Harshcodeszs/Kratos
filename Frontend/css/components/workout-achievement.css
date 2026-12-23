@@ -1,6 +1,6 @@
 /* Final reference: frontend-guide/Frontend/workout-achievement.html. */
 .wa-wrap{width:100%;max-width:400px;margin-inline:auto;container-type:inline-size}
-.cm-post .wa-wrap{max-width:340px}
+.cm-post .wa-wrap{max-width:none}
 .wa-card{position:relative;width:100%;aspect-ratio:4/5;overflow:hidden;border-radius:16px;background:#1b1b1b;color:#fff;font-family:Inter,sans-serif}
 .wa-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;user-select:none}
 .wa-shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.7) 0%,rgba(0,0,0,.3) 13%,transparent 24%,transparent 56%,rgba(0,0,0,.6) 74%,rgba(0,0,0,.9) 100%)}
@@ -52,3 +52,20 @@
 .wa-note{font-size:12px;line-height:1.5;color:var(--muted)}
 .wa-dialog .dlg-ring{width:32px;height:32px;margin:4px 0}
 .wa-dialog .dlg-ring svg{width:100%;height:100%}
+.pc-modes{display:flex;gap:8px;margin:12px 0}
+.pc-modes .btn{flex:1;min-width:0;min-height:44px;padding:8px 10px;font-size:13px;line-height:1.3}
+.pc-modes .btn[aria-pressed="true"]{border-color:var(--red);background:var(--red-tint);color:var(--text)}
+.wa-dialog .pc-modes{flex:none;margin:0;padding:12px 16px;border-bottom:1px solid var(--border)}
+.pc-change{flex:none;align-self:flex-start;margin:8px 16px 0}
+.dlg.pc-picker{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);display:flex;flex-direction:column}
+.pc-picker .dlg__title,.pc-picker .dlg__sub,.pc-picker .pc-modes,.pc-picker .dlg__actions{flex:none}
+.pc-status{font-size:13px;line-height:1.5;color:var(--muted)}
+.pc-status .dlg-ring{display:inline-block;width:24px;height:24px;margin:4px 6px 4px 0;vertical-align:middle}
+.pc-status .dlg-ring svg{width:100%;height:100%}
+.pc-workouts{display:grid;gap:8px;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin-top:8px}
+.pc-workout{display:grid;gap:4px;width:100%;padding:12px;text-align:left;border:1px solid var(--border);border-radius:12px;background:var(--input);color:var(--text);cursor:pointer;overflow-wrap:anywhere}
+.pc-workout strong{font-size:14px}.pc-workout span,.pc-workout small{font-size:12px;color:var(--muted);line-height:1.5}
+.pc-workout:hover:not(:disabled){border-color:var(--coral)}
+.pc-workout:focus-visible,.pc-modes .btn:focus-visible{outline:2px solid var(--coral);outline-offset:2px}
+.pc-workout:disabled{opacity:.65;cursor:progress}
+.pc-list-actions{display:flex;justify-content:center;flex:none;margin-top:10px}

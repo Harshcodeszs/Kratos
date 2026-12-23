@@ -16,7 +16,7 @@ const server = createServer(async (req,res) => {
       res.setHeader('Content-Type','text/html');
       return res.end(`<!doctype html><html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <link rel="stylesheet" href="/css/main.css"><link rel="stylesheet" href="/css/pages/workout-session.css">
-        <body style="background:#161616;padding:16px"><button id="open">Share to Feed</button><button id="ordinary">Ordinary post</button>
+        <body style="background:#161616;padding:16px"><button id="open">Share to Feed</button><button id="ordinary">Ordinary post</button><button id="community">Community new post</button>
         <div id="modal-root"></div><div id="published"></div><script type="module">
         import {openPostDialog} from '/js/features/post-dialog.js';
         import {workoutAchievementHtml} from '/js/components/workout-achievement.js';
@@ -28,6 +28,10 @@ const server = createServer(async (req,res) => {
             document.querySelector('#published').innerHTML=workoutAchievementHtml(a,last.photo?{src:last.photo.url}:null);
           }});
         document.querySelector('#ordinary').onclick=()=>openPostDialog({trigger:document.querySelector('#ordinary')});
+        window.eligibleMode='normal';window.failMore=false;window.concurrentShared=false;window.listCalls=[];
+        document.querySelector('#community').onclick=()=>openPostDialog({trigger:document.querySelector('#community'),
+          allowAchievements:true,onDone:result=>{window.communityResult=result;
+            if(result.publication?.state==='visible')location.hash='#post-'+encodeURIComponent(result.publication.postId);}});
         </script></body></html>`);
     }
     if (url.pathname === '/js/core/config.js') {
@@ -43,7 +47,22 @@ const server = createServer(async (req,res) => {
         return {id:'fixture-photo',url:location.origin+'/photo.svg'};
       }
       export async function createPost(options){window.last=options;if(window.failPublish)throw Error('Offline');
-        return {publication:{state:'visible',postId:'fixture-post',created:true}};}
+        return options.achievement?{publication:{state:'visible',postId:'fixture-post',created:true}}:{post:{id:'ordinary',text:options.text}};}
+      export async function getEligibleWorkouts({cursor,signal}={}){
+        window.listCalls.push(cursor||'first');
+        if(window.eligibleMode==='hold')return new Promise((resolve,reject)=>signal.addEventListener('abort',()=>{
+          window.listCancelled=true;reject(new DOMException('Cancelled','AbortError'));}));
+        if(window.eligibleMode==='error'||cursor&&window.failMore)throw Error('Offline');
+        if(window.eligibleMode==='empty')return {items:[],nextCursor:null};
+        const legacy={...sample,title:'Historical workout',completedAt:'2025-12-01T10:00:00Z',timeZone:null,
+          durationSeconds:null,exercisesDone:null,setsDone:null,streak:null};
+        return {items:[{logId:cursor?'old-log':'fixture-log',summary:cursor?legacy:{...sample,completedAt:'2026-12-22T10:00:00Z',timeZone:'UTC'}}],
+          nextCursor:cursor?null:'cursor-1'};
+      }
+      export async function getWorkoutAchievement(logId,{signal}={}){
+        signal?.throwIfAborted();
+        return {logId,summary:sample,publication:{state:window.concurrentShared?'visible':'unshared',postId:window.concurrentShared?'existing':null}};
+      }
       export async function updatePost(){return {post:{id:'fixture'}};}`);
     }
     if (url.pathname === '/photo.svg') {
@@ -103,9 +122,93 @@ const server = createServer(async (req,res) => {
     await call('Network.setBlockedURLs',{urls:['https://*','http://127.0.0.1:8000/*','http://127.0.0.1:54321/*']});
     await call('Page.navigate',{url:base});
     await until(`!!document.querySelector('#open')?.onclick`);
+    await click('#community');await until(`!!document.querySelector('[data-post-mode="achievement"]')`);
+    await run(`document.querySelector('#pd-text').value='Regular draft';document.querySelector('#pd-text').dispatchEvent(new Event('input'));`);
+    await click('[data-post-mode="achievement"]');
+    await until(`!!document.querySelector('[data-workout="fixture-log"]')`);
+    assert.match(await run(`document.querySelector('#wa-workouts').textContent`),/Full Body/);
+    await screenshot('community-workout-selector-desktop');
+    await click('[data-post-mode="regular"]');
+    assert.equal(await run(`document.querySelector('#pd-text').value`),'Regular draft');
+    await click('[data-post-mode="achievement"]');await until(`!!document.querySelector('[data-workout="fixture-log"]')`);
+    await run('window.failMore=true');await click('#wa-more');
+    await until(`!!document.querySelector('#wa-list-retry')`);
+    assert.equal(await run(`!!document.querySelector('[data-workout="fixture-log"]')`),true);
+    await run('window.failMore=false');await click('#wa-list-retry');
+    await until(`!!document.querySelector('[data-workout="old-log"]')`);
+    const historicalStats=await run(`document.querySelector('[data-workout="old-log"]').textContent`);
+    assert.match(historicalStats,/2025/);
+    assert.match(historicalStats,/5 planned/);
+    assert.match(historicalStats,/15 planned/);
+    assert.match(historicalStats,/Streak: Not recorded/);
+    await click('[data-workout="fixture-log"]');await until(`!!document.querySelector('#wa-publish')`);
+    await click('[data-template="min"]');await attach();await until(`!document.querySelector('#wa-photo-controls').hidden`);
+    await run(`document.querySelector('#wa-caption').value='Achievement draft';document.querySelector('#wa-caption').dispatchEvent(new Event('input'));`);
+    const sameShell=await run(`window.savedShell=document.querySelector('.modal');true`);
+    await click('[data-post-mode="regular"]');
+    assert.equal(await run(`document.querySelector('#pd-text').value`),'Regular draft');
+    assert.equal(await run(`savedShell===document.querySelector('.modal')`),true);
+    await click('[data-post-mode="achievement"]');
+    assert.equal(await run(`document.querySelector('#wa-caption').value`),'Achievement draft');
+    assert.equal(await run(`document.querySelector('[data-template="min"]').getAttribute('aria-pressed')`),'true');
+    assert.equal(await run(`!document.querySelector('#wa-photo-controls').hidden`),true);
+    await run('window.failPublish=true');await click('#wa-publish');
+    await until(`!document.querySelector('#wa-error').hidden`);
+    assert.equal(await run(`document.querySelector('#wa-caption').value`),'Achievement draft');
+    await run('window.failPublish=false');await click('#wa-publish');
+    await until(`location.hash==='#post-fixture-post'&&!document.querySelector('.modal')`);
+    for(const mode of ['empty','error']){
+      await run(`window.eligibleMode=${JSON.stringify(mode)}`);
+      await click('#community');await click('[data-post-mode="achievement"]');
+      await until(mode==='empty'?`!!document.querySelector('#wa-list-empty')`:`!!document.querySelector('#wa-list-retry')`);
+      await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
+    }
+    await run(`window.eligibleMode='normal';window.concurrentShared=true`);
+    await click('#community');await click('[data-post-mode="achievement"]');
+    await until(`!!document.querySelector('[data-workout="fixture-log"]')`);
+    await click('[data-workout="fixture-log"]');
+    await until(`!document.querySelector('[data-workout="fixture-log"]')`);
+    assert.equal(await run(`!!document.querySelector('#wa-publish')`),false);
+    assert.match(await run(`document.querySelector('#wa-list-status').textContent`),/already shared/);
+    await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
+    await run(`window.eligibleMode='hold';window.concurrentShared=false;window.listCancelled=false`);
+    await click('#community');await click('[data-post-mode="achievement"]');
+    await until(`!!document.querySelector('#wa-list-loading')`);
+    await click('[data-post-mode="regular"]');
+    await until(`window.listCancelled`);
+    assert.equal(await run(`!!document.querySelector('#pd-text')`),true);
+    await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
+    await run(`window.eligibleMode='normal'`);
+    await click('#community');
+    await run(`(()=>{window.holdUpload=true;window.cancelled=false;
+      const input=document.querySelector('#pd-file'),dt=new DataTransfer();
+      dt.items.add(new File(['fixture'],'regular.png',{type:'image/png'}));input.files=dt.files;input.dispatchEvent(new Event('change'));})()`);
+    await until(`!!document.querySelector('#pd-cancel-up')`);
+    await click('[data-post-mode="achievement"]');await until('window.cancelled');
+    await until(`!!document.querySelector('[data-workout="fixture-log"]')`);
+    await click('[data-workout="fixture-log"]');await until(`!!document.querySelector('#wa-publish')`);
+    await run('window.cancelled=false');await attach();
+    await until(`!document.querySelector('#wa-cancel-upload').hidden`);
+    await click('[data-post-mode="regular"]');await until('window.cancelled');
+    assert.equal(await run(`!!document.querySelector('#pd-text') && !document.querySelector('#wa-error')`),true,'Late upload must not affect another mode');
+    await run(`(()=>{window.holdUpload=false;
+      const input=document.querySelector('#pd-file'),dt=new DataTransfer();
+      dt.items.add(new File(['fixture'],'regular.png',{type:'image/png'}));input.files=dt.files;input.dispatchEvent(new Event('change'));})()`);
+    await until(`!!document.querySelector('#pd-rm')`);
+    await click('[data-post-mode="achievement"]');await click('[data-post-mode="regular"]');
+    assert.equal(await run(`!!document.querySelector('#pd-rm')`),true,'Regular photo survives mode switch');
+    await click('#pd-go');await until(`!document.querySelector('.modal')`);
+    assert.equal(await run(`last.achievement===undefined && last.text==='Regular draft'`),true,'Ordinary posting remains ordinary');
     for(const [width,reduced] of [[1280,false],[390,false],[320,true]]){
       await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<700});
       await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:reduced?'reduce':'no-preference'}]});
+      await click('#community');await click('[data-post-mode="achievement"]');
+      await until(`!!document.querySelector('[data-workout="fixture-log"]')`);
+      await click('#wa-more');await until(`!!document.querySelector('[data-workout="old-log"]')`);
+      assert.equal(await run(`document.documentElement.scrollWidth<=${width}`),true,'Compact selector has no horizontal overflow');
+      assert.ok(await run(`document.querySelector('.pc-picker').getBoundingClientRect().height<=window.innerHeight-24`),'Selector fits viewport');
+      await screenshot(`community-selector-${width}`);
+      await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
       for(const withPhoto of [false,true]){
         for(const template of ['perf','min','streak']){
           await click('#open');await until(`!!document.querySelector('#wa-publish')`);
@@ -119,7 +222,7 @@ const server = createServer(async (req,res) => {
           assert.equal(await run(`document.documentElement.scrollWidth<=${width}`),true,'Horizontal overflow');
           assert.ok(await run(`(()=>{const r=document.querySelector('.wa-card').getBoundingClientRect();return Math.abs(r.height/r.width-1.25)<.001})()`),'4:5 card ratio');
           assert.equal(await run(`document.querySelector('[aria-pressed=true]').dataset.template`),template);
-          assert.equal(await run(`document.querySelector('.wa-brand img').naturalWidth>0`),true,'Official logo loaded');
+          await until(`document.querySelector('.wa-brand img').naturalWidth>0`);
           await screenshot(`${template}-${withPhoto?'photo':'plain'}-${width}`);
           await run(`document.querySelector('#wa-caption').value='A saved workout';document.querySelector('#wa-caption').dispatchEvent(new Event('input'));window.failPublish=true;`);
           await click('#wa-publish');await until(`!document.querySelector('#wa-error').hidden`);

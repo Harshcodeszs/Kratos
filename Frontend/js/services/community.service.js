@@ -339,6 +339,14 @@ export async function uploadPhoto({file, onProgress, signal}) {
  * Share a post. `photo` is what uploadPhoto resolved ({id, url}) or null. `streakBadge` asks for the verified streak badge on the post.
  * Resolves {post} (same shape as getFeed).
  */
+export function getEligibleWorkouts({cursor, signal} = {}) {
+  return api(`/community/workout-achievements?limit=10${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, {signal});
+}
+
+export function getWorkoutAchievement(logId, {signal} = {}) {
+  return api(`/community/workout-achievements/${encodeURIComponent(logId)}`, {signal});
+}
+
 export async function createPost({text, photo = null, streakBadge = false, achievement}) {
   if (USE_MOCK) {
     await wait(500);

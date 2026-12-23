@@ -14,6 +14,8 @@ def client(monkeypatch):
         http = None
         def rpc(self, name, token, payload):
             calls.append((name, token, payload))
+            if name == "list_eligible_workout_achievements":
+                return {"items": [], "nextCursor": {"completedAt": "2026-12-22T10:00:00.123456+00:00", "id": "00000000-0000-4000-8000-000000000001"}}
             if name == "read_workout_achievement":
                 return {"logId": payload["p_log_id"], "summary": {"title": "Saved"},
                         "publication": {"state": "unshared", "postId": None}}
@@ -80,4 +82,25 @@ def test_deleted_duplicate_short_circuits_photo_lookup_and_never_exposes_hidden_
 def test_rejects_forged_stats_and_unknown_template(client, achievement):
     http, calls = client
     assert http.post("/api/community/posts", json={"text": "", "achievement": achievement}).status_code == 422
+    assert calls == []
+
+
+def test_eligible_get_is_private_owner_scoped_and_preserves_cursor_precision(client):
+    http, calls = client
+    cursor = "2026-12-22T10:00:00.123456+00:00|00000000-0000-4000-8000-000000000001"
+    response = http.get("/api/community/workout-achievements", params={"limit": 3, "cursor": cursor})
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.json()["nextCursor"] == cursor
+    name, token, payload = calls[-1]
+    assert name == "list_eligible_workout_achievements" and token == "local-service"
+    assert payload["p_limit"] == 3 and payload["p_cursor_at"] == cursor.split("|")[0]
+    assert payload["p_user_id"] and payload["p_cursor_id"] == cursor.split("|")[1]
+
+
+@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 21}, {"cursor": "bad"},
+    {"cursor": f"2026-01-01T00:00:00|{uuid4()}"}, {"cursor": f"not-a-date|{uuid4()}"}])
+def test_eligible_invalid_cursor_and_limit_never_call_rpc(client, params):
+    http, calls = client
+    assert http.get("/api/community/workout-achievements", params=params).status_code == 422
     assert calls == []

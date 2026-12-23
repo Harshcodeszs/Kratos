@@ -632,9 +632,15 @@ function syncLaunch(text = getPostDraft()) {
 
 function openComposer(trigger, {streakOn = false} = {}) {
   openPostDialog({
-    mode: 'new', trigger, streak, streakOn,
+    mode: 'new', trigger, streak, streakOn, allowAchievements: !USE_MOCK,
     onDraft: syncLaunch,
    onDone: (post) => {
+  if (post?.publication) {
+    if (post.publication.state === 'visible' && post.publication.postId) {
+      location.hash = `#post-${encodeURIComponent(post.publication.postId)}`;
+    }
+    return;
+  }
   syncLaunch('');
 
   if (!USE_MOCK) {

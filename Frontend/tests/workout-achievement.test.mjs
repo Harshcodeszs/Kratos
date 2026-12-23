@@ -194,3 +194,20 @@ test('removed publication replaces Share with a persistent unavailable message',
   assert.match(f.root.innerHTML,/already shared.*no longer available/i);
   assert.equal(f.location.href,'workout-session.html?log=log');
 });
+
+test('eligible-workout service preserves opaque cursors and forwards cancellation',async()=>{
+  const calls=[];
+  const module=await load('../js/services/community.service.js',{
+    '../core/config.js':{USE_MOCK:false},'../mock/mock-data.js':{MOCK:{}},
+    '../core/api.js':{api:async(path,options)=>{calls.push([path,options]);return {items:[],nextCursor:null};}},
+    './profile.service.js':{currentPublicProfile(){},tenureOf(){},coverCssOf(){},followListsOf(){},
+      setFollowEdge(){},onProfileChange(){},COVER_PRESETS:{}},
+    './admin.service.js':{addMockReport(){},getHiddenContent(){}},
+  });
+  const signal={};
+  const cursor='2026-12-22T10:00:00.123456+00:00|saved-log';
+  const result=await module.getEligibleWorkouts({cursor,signal});
+  assert.equal(result.nextCursor,null);
+  assert.equal(calls[0][0],`/community/workout-achievements?limit=10&cursor=${encodeURIComponent(cursor)}`);
+  assert.equal(calls[0][1].signal,signal);
+});
