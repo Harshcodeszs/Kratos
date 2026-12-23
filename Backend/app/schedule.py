@@ -359,7 +359,7 @@ def shortening_context(schedule_id: UUID, account, rest, trusted, *, allow_compl
     if not day:
         raise HTTPException(409, detail="Original workout unavailable")
     snapshots = rest.get("plan_exercise", token, {
-        "select": "schedule_id,exercise_id,exercise_order,sets,repetitions,rest_seconds",
+        "select": "plan_exercise_id,schedule_id,exercise_id,exercise_order,sets,repetitions,rest_seconds",
         "schedule_id": f"eq.{schedule_id}", "order": "exercise_order.asc",
     })
     if not snapshots or any(item["schedule_id"] != str(schedule_id) for item in snapshots):
@@ -494,7 +494,7 @@ def get_occurrence(schedule_id: UUID, account=Depends(current_profile),
                   "exercises": entries, "shortened": bool(row.get("shortened_from_id"))}
         if row["status"] == "completed":
             logs = rest.get("workout_log", account[0], {
-                "select": "schedule_id,duration,completed_at",
+                "select": "log_id,schedule_id,duration,completed_at,achievement_summary",
                 "schedule_id": f"eq.{schedule_id}", "limit": 2,
             })
             if len(logs) != 1 or logs[0]["schedule_id"] != str(schedule_id):
@@ -502,6 +502,8 @@ def get_occurrence(schedule_id: UUID, account=Depends(current_profile),
             result["completion"] = {
                 "duration_minutes": logs[0]["duration"],
                 "completed_at": logs[0]["completed_at"],
+                "log_id": logs[0].get("log_id"),
+                "summary": logs[0].get("achievement_summary"),
                 "streak": schedule_streak(account[0], account[1],
                                           date.fromisoformat(row["scheduled_date"]), rest),
             }
@@ -517,11 +519,33 @@ def complete_occurrence(schedule_id: UUID, body: dict = Body(...),
                         account=Depends(current_profile),
                         rest: SupabaseREST = Depends(get_rest),
                         trusted: TrustedSchedule = Depends(get_trusted_schedule)):
-    if set(body) != {"revision", "durationMinutes"} or type(body["revision"]) is not int \
+    if not {"revision", "durationMinutes"} <= set(body) \
+            or set(body) - {"revision", "durationMinutes", "durationSeconds", "progress"} \
+            or type(body["revision"]) is not int \
             or body["revision"] < 1 or (body["durationMinutes"] is not None
             and (type(body["durationMinutes"]) is not int
                  or not 1 <= body["durationMinutes"] <= 600)):
         raise HTTPException(422, detail="Preview revision and valid duration required")
+    detailed = bool({"durationSeconds", "progress"} & set(body))
+    if detailed:
+        seconds = body.get("durationSeconds")
+        progress = body.get("progress")
+        if type(seconds) is not int or not 0 <= seconds <= 36000 \
+                or type(progress) is not list or not 1 <= len(progress) <= 100:
+            raise HTTPException(422, "Valid duration and exercise progress required")
+        ids = set()
+        for item in progress:
+            if not isinstance(item, dict) or set(item) != {"id", "setsDone", "skipped"} \
+                    or type(item["setsDone"]) is not int or not 0 <= item["setsDone"] <= 1000 \
+                    or type(item["skipped"]) is not bool:
+                raise HTTPException(422, "Invalid exercise progress")
+            try:
+                item_id = str(UUID(str(item["id"])))
+            except ValueError:
+                raise HTTPException(422, "Invalid exercise progress") from None
+            if item_id in ids:
+                raise HTTPException(422, "Duplicate exercise progress")
+            ids.add(item_id)
     token, user_id, _ = account
     try:
         plan, _, pref, today, rows = schedule_context(token, user_id, rest, trusted)
@@ -543,11 +567,17 @@ def complete_occurrence(schedule_id: UUID, body: dict = Body(...),
             raise HTTPException(409, detail="Workout unavailable for completion")
         if matching["status"] == "planned" and body["revision"] != pref["revision"]:
             raise HTTPException(409, detail="Schedule changed; reload and retry")
-        result = trusted.complete({
+        payload = {
             "p_user_id": user_id, "p_plan_id": plan, "p_today": today.isoformat(),
             "p_schedule_id": str(schedule_id), "p_expected_revision": body["revision"],
             "p_duration_minutes": body["durationMinutes"],
-        })
+        }
+        if detailed:
+            result = trusted.complete_achievement({
+                **payload, "p_duration_seconds": seconds, "p_progress": progress,
+            })
+        else:
+            result = trusted.complete(payload)
         return {**result, "streak": schedule_streak(token, user_id, today, rest)}
     except httpx.HTTPStatusError as exc:
         schedule_failure(exc)

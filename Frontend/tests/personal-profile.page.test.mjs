@@ -61,6 +61,13 @@ async function profilePage({search = '', getMember} = {}) {
   }, location: {search, replace() {}}, URLSearchParams, Set, Map, Number, Date, Object});
   const module = new SourceTextModule(source, {context});
   await module.link(async (specifier) => {
+    if (specifier === '../components/workout-achievement.js') {
+      const card = new SourceTextModule(await readFile(new URL('../js/components/workout-achievement.js', import.meta.url), 'utf8'), {context});
+      await card.link(() => new SyntheticModule(['esc'], function() {
+        this.setExport('esc', deps['../core/utils.js'].esc);
+      }, {context}));
+      return card;
+    }
     const exports = deps[specifier];
     assert.ok(exports, `Unexpected import ${specifier}`);
     return new SyntheticModule(Object.keys(exports), function () {

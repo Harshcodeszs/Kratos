@@ -112,6 +112,10 @@ def setup():
             return {"schedule_id": payload["p_schedule_id"], "duration_minutes": payload["p_duration_minutes"],
                     "completed_at": "2026-12-03T10:00:00Z", "created": True,
                     "revision": payload["p_expected_revision"] + 1}
+        def complete_achievement(self, payload):
+            state["calls"].append(("complete_achievement", payload))
+            return {"log_id": "saved-log", "summary": {"setsDone": 2, "durationSeconds": 2538},
+                    "duration_minutes": 42}
     app.dependency_overrides[profile.current_profile] = lambda: ("user-token", USER, {"timezone": "UTC"})
     app.dependency_overrides[profile.get_rest] = lambda: Rest()
     app.dependency_overrides[schedule.get_trusted_schedule] = lambda: Trusted()
@@ -750,11 +754,28 @@ def test_completion_uses_owned_occurrence_and_service_rpc_and_returns_streak(set
     assert response.json()["streak"] == {"current": 0, "best": 0}
 
 
+def test_detailed_completion_validates_and_forwards_progress_to_atomic_rpc(setup):
+    client, state = setup
+    today = _completion_fixture(state)
+    progress = [{"id": str(uuid4()), "setsDone": 2, "skipped": False}]
+    url = f"/api/schedule/occurrences/{today['schedule_id']}/complete"
+    body = {"revision": 3, "durationMinutes": 42, "durationSeconds": 2538, "progress": progress}
+    assert client.post(url, json={**body, "progress": progress * 2}).status_code == 422
+    assert client.post(url, json={**body, "durationSeconds": True}).status_code == 422
+    response = client.post(url, json=body)
+    assert response.status_code == 200
+    assert response.json()["summary"] == {"setsDone": 2, "durationSeconds": 2538}
+    payload = next(value for name, value in state["calls"] if name == "complete_achievement")
+    assert payload["p_progress"] == progress and payload["p_duration_seconds"] == 2538
+    assert not any(name == "complete" for name, _ in state["calls"])
+
+
 def test_completed_occurrence_read_requires_matching_log_and_never_completes_again(setup):
     client, state = setup
     completed = _completion_fixture(state)
     completed["status"] = "completed"
-    state["logs"] = [{"schedule_id": completed["schedule_id"],
+    log_id = str(uuid4())
+    state["logs"] = [{"log_id": log_id, "achievement_summary": None, "schedule_id": completed["schedule_id"],
                       "duration": 5, "completed_at": "2026-12-03T10:00:00Z"}]
     state["history"] = [{"scheduled_date": "2026-12-03",
                          "schedule_type": "workout", "status": "completed"}]
@@ -763,6 +784,7 @@ def test_completed_occurrence_read_requires_matching_log_and_never_completes_aga
     assert result.status_code == 200, result.json()
     assert result.json()["completion"] == {
         "duration_minutes": 5, "completed_at": "2026-12-03T10:00:00Z",
+        "log_id": log_id, "summary": None,
         "streak": {"current": 1, "best": 1}}
     assert result.json()["exercises"][0]["name"] == "Press"
     assert not any(name == "complete" for name, _ in state["calls"])

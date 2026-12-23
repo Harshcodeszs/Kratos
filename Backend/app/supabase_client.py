@@ -154,6 +154,9 @@ class TrustedSchedule:
 
     def complete(self, payload: dict) -> dict:
         return self._post("complete_workout_occurrence", payload)
+
+    def complete_achievement(self, payload: dict) -> dict:
+        return self._post("complete_workout_achievement", payload)
     
 
 

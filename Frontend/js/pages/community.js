@@ -8,6 +8,7 @@ import {openDialog} from '../components/dialog.js';
 import {avatarHtml} from '../core/avatar.js';
 import {openReportDialog} from '../features/report-dialog.js';
 import {openPostDialog, getPostDraft} from '../features/post-dialog.js';
+import {workoutAchievementHtml} from '../components/workout-achievement.js';
 import {getFeed, getPost, likePost, followAuthor, savePost, getSavedPosts, getStreak, addComment, deleteComment, deletePost} from '../services/community.service.js';
 import {USE_MOCK} from '../core/config.js';
 
@@ -73,7 +74,7 @@ function headHtml(p, pfx = '') {
 function bodyHtml(p) {
   return `
       <p class="cm-post__text">${esc(p.text)}</p>
-      ${p.image ? `<img class="cm-post__img" src="${esc(p.image.src)}" alt="${esc(p.image.alt)}" loading="lazy">` : ''}
+      ${p.achievement ? workoutAchievementHtml(p.achievement, p.image) : p.image ? `<img class="cm-post__img" src="${esc(p.image.src)}" alt="${esc(p.image.alt)}" loading="lazy">` : ''}
       ${p.streak ? `<p class="cm-badge">${Number(p.streak)}-session streak</p>` : ''}`;
 }
 
@@ -631,9 +632,15 @@ function syncLaunch(text = getPostDraft()) {
 
 function openComposer(trigger, {streakOn = false} = {}) {
   openPostDialog({
-    mode: 'new', trigger, streak, streakOn,
+    mode: 'new', trigger, streak, streakOn, allowAchievements: !USE_MOCK,
     onDraft: syncLaunch,
    onDone: (post) => {
+  if (post?.publication) {
+    if (post.publication.state === 'visible' && post.publication.postId) {
+      location.hash = `#post-${encodeURIComponent(post.publication.postId)}`;
+    }
+    return;
+  }
   syncLaunch('');
 
   if (!USE_MOCK) {
